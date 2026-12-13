@@ -1,6 +1,6 @@
 //! The bundled Option is resolved, specialized, inspected and called as an enum.
 use std::{fs, path::Path, process::Command};
-use neocogi_idl::{Declaration, DeclarationKind, IdlType, Method, ParameterPassing, ReturnPassing, ReturnProjection, parse_module, resolve_modules};
+use neocogi_idl::{Declaration, DeclarationKind, IdlType, Method, ParameterPassing, ReturnPassing, parse_module, resolve_modules};
 
 /// Builds a source under a chosen module name without explicit standard imports.
 fn graph(name: &str, source: &str) -> neocogi_idl::ResolvedModules {
@@ -36,16 +36,16 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         interface IItem {}
         interface ICatalog {
             fn required(&self, item: &IItem) -> &IItem;
-            fn optional(&self, item: OPTIONAL<&IItem>) -> Result<OPTIONAL<&IItem>>;
+            fn optional(&self, item: OPTIONAL<&IItem>) -> OPTIONAL<&IItem>;
             fn required_mut(&mut self, item: &mut IItem) -> &mut IItem;
             fn optional_mut(&mut self, item: OPTIONAL<&mut IItem>) -> OPTIONAL<&mut IItem>;
             #[scoped]
             fn visit(&self) -> OPTIONAL<&IItem>;
             #[scoped]
-            fn visit_mut(&self) -> Result<OPTIONAL<&mut IItem>>;
+            fn visit_mut(&self) -> OPTIONAL<&mut IItem>;
         }
         interface ILookup<T> {
-            fn lookup(&mut self, item: OPTIONAL<T>) -> Result<OPTIONAL<T>>;
+            fn lookup(&mut self, item: OPTIONAL<T>) -> OPTIONAL<T>;
         }
         struct Use { lookup: ComArc<ILookup<&mut IItem>> }
     "#;
@@ -77,8 +77,6 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         let module = graph.module("proof.slots").unwrap();
         let closed = methods(module.declaration_model("ICatalog").unwrap());
         assert_eq!(closed.iter().map(Method::return_passing).collect::<Vec<_>>(), expected.map(Some));
-        assert_eq!(closed[1].return_projection, ReturnProjection::Fallible);
-        assert_eq!(closed[4].return_projection, ReturnProjection::Direct);
         assert!(closed[4].is_scoped());
         assert!(matches!(closed[1].output, IdlType::Borrowed(_)));
         assert_eq!(
@@ -157,7 +155,7 @@ fn ordinary_optional_payload_rules_apply_at_every_use_site() {
     for source in [
         "struct Invalid { value: Option<&IUnknown> }",
         "struct Invalid { value: Option<&mut IUnknown> }",
-        "interface Invalid { fn text(&self) -> Result<Option<String>>; }",
+        "interface Invalid { fn text(&self) -> Option<String>; }",
         "struct Invalid { child: Option<Invalid> }",
         "struct Invalid { value: Option<[u8]> }",
     ] {

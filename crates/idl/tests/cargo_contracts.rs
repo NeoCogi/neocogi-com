@@ -103,7 +103,7 @@ fn selected_contracts_execute() {
             }
             text.push_str(
                 "struct Combined { left: Left, right: Right, upper: Upper, lower: Lower }\n\
-                 interface Host { fn sum(&self, value: Combined) -> Result<u32>; fn read_remote(&self, source: &IRemote) -> Result<u32>; }\n",
+                 interface Host { fn sum(&self, value: Combined) -> u32; fn read_remote(&self, source: &IRemote) -> u32; }\n",
             );
             text
         } else if package == "remote" {
@@ -116,7 +116,7 @@ impl IRemote for Remote { fn read(&self) -> Result<u32, NcStatus> { Ok(73) } }
 pub fn open() -> ComArc<IRemoteAbi> { ComArc::new(Remote) }
 "#,
             );
-            "interface IRemote { fn read(&self) -> Result<u32>; }".into()
+            "interface IRemote { fn read(&self) -> u32; }".into()
         } else {
             format!("struct {name} {{ value: u32 }}\n")
         };
@@ -147,7 +147,7 @@ pub fn open() -> ComArc<IRemoteAbi> { ComArc::new(Remote) }
         .map(|message| std::path::PathBuf::from(message["out_dir"].as_str().unwrap()))
         .unwrap();
     let source = format!("{}.ncidl", long_module.replace('.', "/"));
-    let parsed = neocogi_idl::parse_module(Path::new(&source), "interface IRemote { fn read(&self) -> Result<u32>; }").unwrap();
+    let parsed = neocogi_idl::parse_module(Path::new(&source), "interface IRemote { fn read(&self) -> u32; }").unwrap();
     let resolved = neocogi_idl::resolve_modules(vec![parsed]).unwrap();
     let id = resolved.module(&long_module).unwrap().module_id;
     let generated = format!("module_{}.rs", id.to_string().replace('-', ""));
@@ -177,8 +177,8 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
             vec![],
             r#"
             struct Fixed { count: u32 }
-            interface Service { fn read(&self) -> Result<Fixed>; }
-            interface Common { fn common(&self) -> Result<u32>; #[scoped] fn observe(&self) -> Option<&Service>; }
+            interface Service { fn read(&self) -> Fixed; }
+            interface Common { fn common(&self) -> u32; #[scoped] fn observe(&self) -> Option<&Service>; }
         "#,
         ),
         (
@@ -190,7 +190,7 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
             extern proof.leaf;
             struct Wrapper<T> { fixed: proof::leaf::Fixed, value: T }
             interface Reader<T>: proof::leaf::Common {
-                fn read(&self, source: &proof::leaf::Service, extra: T) -> Result<proof::leaf::Fixed>;
+                fn read(&self, source: &proof::leaf::Service, extra: T) -> proof::leaf::Fixed;
             }
         "#,
         ),
@@ -202,7 +202,7 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
             r#"
             extern proof.leaf;
             struct Other<T> { fixed: proof::leaf::Fixed, value: T }
-            interface Tail { fn tail(&self) -> Result<u32>; }
+            interface Tail { fn tail(&self) -> u32; }
             interface Branch: proof::leaf::Common + Tail {}
         "#,
         ),
@@ -229,7 +229,7 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
             extern proof.bridge;
             struct Input { value: proof::bridge::Combined<u32> }
             interface Client: proof::bridge::Root<u32> {
-                fn sum(&self, input: Input) -> Result<u32>;
+                fn sum(&self, input: Input) -> u32;
             }
         "#,
         ),
@@ -311,8 +311,8 @@ impl Service for Source {{ fn read(&self) -> Result<Fixed, NcStatus> {{ Ok(Fixed
 #[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComArc<ServiceAbi> }}
 impl Common for Controller {{
     fn common(&self) -> Result<u32, NcStatus> {{ Ok(11) }}
-    fn observe<R>(&self, callback: impl for<'a> FnOnce(Option<ComRef<'a, ServiceAbi>>) -> R) -> R {{
-        callback(Some(self.source.as_com_ref()))
+    fn observe<R>(&self, callback: impl for<'a> FnOnce(Result<Option<ComRef<'a, ServiceAbi>>, NcStatus>) -> R) -> R {{
+        callback(Ok(Some(self.source.as_com_ref())))
     }}
 }}
 impl Tail for Controller {{ fn tail(&self) -> Result<u32, NcStatus> {{ Ok(29) }} }}
@@ -333,7 +333,7 @@ impl Client for Controller {{
     let controller = ::neocogi_com_sdk::ComArc::<ClientAbi>::new(Controller {{ source: source.clone() }});
     assert_eq!(controller.read(source.as_com_ref(), 2).unwrap(), Fixed {{ count: 42 }});
     assert_eq!(controller.common(), Ok(11));
-    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| source.read().unwrap().count), Some(40));
+    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| source.read().unwrap().count), Ok(Some(40)));
     assert_eq!(controller.query::<TailAbi>().unwrap().tail(), Ok(29));
     assert_eq!(controller.query::<BranchAbi>().unwrap().common(), Ok(11));
     assert_eq!(ClientAbi::INTERFACE_CHAIN[3..].iter().map(|row| row.interface_id).collect::<Vec<_>>(), [

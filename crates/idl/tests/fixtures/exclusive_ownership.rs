@@ -52,11 +52,11 @@ mod exclusive_tests {
             self.child = Some(child);
             Ok(())
         }
-        fn child(&self) -> Option<ComRef<'_, IValueAbi>> {
-            self.child.as_ref().map(ComBox::as_com_ref)
+        fn child(&self) -> Result<Option<ComRef<'_, IValueAbi>>, NcStatus> {
+            Ok(self.child.as_ref().map(ComBox::as_com_ref))
         }
-        fn child_mut(&mut self) -> Option<ComMut<'_, IValueAbi>> {
-            self.child.as_mut().map(ComBox::as_com_mut)
+        fn child_mut(&mut self) -> Result<Option<ComMut<'_, IValueAbi>>, NcStatus> {
+            Ok(self.child.as_mut().map(ComBox::as_com_mut))
         }
         fn edit(&self, child: Option<ComMut<'_, IValueAbi>>) -> Result<(), NcStatus> {
             if let Some(mut child) = child {
@@ -86,19 +86,19 @@ mod exclusive_tests {
         assert_eq!(projection.value(), Ok(42));
         assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls + 1);
         parent.insert(child).unwrap();
-        let borrow = parent.child().unwrap();
+        let borrow = parent.child().unwrap().unwrap();
         assert_eq!(borrow.as_raw(), selected);
         assert_eq!(borrow.value(), Ok(42));
-        let mut borrow = parent.child_mut().unwrap();
+        let mut borrow = parent.child_mut().unwrap().unwrap();
         assert_eq!(borrow.as_raw(), selected);
         borrow.set(62).unwrap();
-        assert_eq!(parent.child().unwrap().value(), Ok(62));
+        assert_eq!(parent.child().unwrap().unwrap().value(), Ok(62));
         let mut other = factory.create().unwrap();
         parent.edit(None).unwrap();
         parent.edit(Some(other.as_com_mut())).unwrap();
         assert_eq!(other.value(), Ok(57));
         parent.remove().unwrap();
-        assert!(parent.child().is_none());
+        assert!(parent.child().unwrap().is_none());
         for (descriptor, expected) in [
             (&FactoryAbi::METHOD_DESCRIPTORS[0], "com_box_out"),
             (&IContainerAbi::METHOD_DESCRIPTORS[0], "com_box_in"),

@@ -2,9 +2,9 @@
 /// Test contract with closure distinct from object destruction.
 interface IValue {
     /// Reads only while the domain is open.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
     /// Logically closes a retained object without changing COM lifetime.
-    fn close(&self) -> Result<()>;
+    fn close(&self);
 }
 
 #[id("ec2fde94-50bc-55c7-96d0-6fac60425d4f")]
@@ -18,5 +18,5 @@ interface IDerived: IValue {
 /// Minimal shared contract used to race final release with promotion.
 interface IShared {
     /// Reads the initialized object through a live shared receiver.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }

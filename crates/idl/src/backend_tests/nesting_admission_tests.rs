@@ -65,7 +65,7 @@ fn recursive_model_installation_is_private_to_the_compiler() {
 fn reparsed_optional_owner_contract_negotiates_and_calls() {
     let path = Path::new("proof/store.ncidl");
     let text = "struct Slot<T> { item: T } struct Record { item: Slot<u32> }\n\
-        interface Item {} interface Store { fn get(&self) -> Result<Option<ComArc<Item>>>; }";
+        interface Item {} interface Store { fn get(&self) -> Option<ComArc<Item>>; }";
     let first = crate::resolve_modules(vec![crate::parse_module(path, text).unwrap()]).unwrap();
     let part = &first.module("proof.store").unwrap().sources()[0];
     let second = crate::resolve_modules(vec![
@@ -104,12 +104,49 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("test optional_call ... ok"));
 }
 
+/// Ordinary Result data and call failure use separate channels through a real COM call.
+#[test]
+fn tagged_result_value_and_call_status_round_trip_independently() {
+    let source = "enum Result<T, E> { Ok(T), Err(E) } interface Store { fn lookup(&self, fail: bool) -> Result<u32, Status>; }";
+    let parsed = crate::parse_module(Path::new("proof/result_wire.ncidl"), source).unwrap();
+    let graph = crate::resolve_modules(vec![parsed]).unwrap();
+    let module = graph.module("proof.result_wire").unwrap();
+    let result = module.declarations().iter().find(|declaration| declaration.name.starts_with("ResultInstance")).unwrap();
+    let consumer = Consumer::new("result-value-status");
+    let root = consumer.directory.path();
+    fs::write(root.join("src/bindings.rs"), crate::generate_rust(&graph, "proof.result_wire").unwrap()).unwrap();
+    let fixture = r#"
+        mod bindings;
+        use neocogi_com_sdk::{ComArc, NcStatus, NC_E_CLOSED, NC_OK};
+        use bindings::RESULT_VALUE as Value;
+
+        #[neocogi_com_sdk::com_object(bindings::Store)]
+        struct Object;
+
+        impl bindings::Store for Object {
+            fn lookup(&self, fail: bool) -> Result<Value, NcStatus> {
+                if fail { Err(NC_E_CLOSED) } else { Ok(Value::Err(NC_OK)) }
+            }
+        }
+
+        #[test]
+        fn call() {
+            let store = ComArc::<bindings::StoreAbi>::new(Object);
+            assert_eq!(store.lookup(false), Ok(Value::Err(NC_OK)));
+            assert_eq!(store.lookup(true), Err(NC_E_CLOSED));
+        }
+    "#;
+    fs::write(root.join("src/lib.rs"), fixture.replace("RESULT_VALUE", &result.name)).unwrap();
+    let output = Command::new("cargo").args(["test", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml")).output().unwrap();
+    assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+}
+
 /// Flat field breadth must stay flat in the emitted borrowed-layout proof. Two
 /// independently generated bindings still negotiate and execute a real COM call.
 #[test]
 fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
     let fields = (0..512).map(|index| format!("field_{index}: u8,")).collect::<String>();
-    let source = format!("struct Wide {{ {fields} }} interface Echo {{ fn echo(&self, value: Wide) -> Result<Wide>; }}");
+    let source = format!("struct Wide {{ {fields} }} interface Echo {{ fn echo(&self, value: Wide) -> Wide; }}");
     let emit = || {
         let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/wide.ncidl"), &source).unwrap()]).unwrap();
         crate::generate_rust_with_source_map(&graph, "proof.wide").unwrap().source
@@ -209,7 +246,7 @@ fn maximum_inline_height_generates_and_drops_on_small_callers() {
             let element = format!("{}u8{}", "[".repeat(94), "; 1]".repeat(94));
             for text in [
                 format!("struct Deep {{ value: [{element}; 1] }}"),
-                format!("interface Deep {{ fn read(&self, output: &mut [{element}]) -> Result<()>; }}"),
+                format!("interface Deep {{ fn read(&self, output: &mut [{element}]); }}"),
             ] {
                 let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/max.ncidl"), &text).unwrap()]).unwrap();
                 let normal = crate::generate_rust_with_source_map(&graph, "proof.max").unwrap();

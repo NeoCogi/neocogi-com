@@ -654,9 +654,9 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        137u8, 242u8, 39u8, 25u8, 251u8, 122u8, 140u8, 18u8, 243u8, 141u8, 132u8, 190u8,
-        28u8, 199u8, 219u8, 158u8, 150u8, 79u8, 26u8, 192u8, 196u8, 39u8, 189u8, 202u8,
-        0u8, 51u8, 143u8, 111u8, 101u8, 189u8, 120u8, 79u8,
+        33u8, 204u8, 112u8, 22u8, 56u8, 39u8, 36u8, 204u8, 208u8, 209u8, 86u8, 186u8,
+        252u8, 122u8, 72u8, 81u8, 96u8, 18u8, 190u8, 94u8, 30u8, 239u8, 198u8, 175u8,
+        211u8, 128u8, 50u8, 69u8, 203u8, 191u8, 105u8, 1u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
@@ -2589,9 +2589,9 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        125u8, 181u8, 18u8, 131u8, 133u8, 166u8, 131u8, 158u8, 65u8, 65u8, 204u8, 65u8,
-        38u8, 171u8, 25u8, 42u8, 59u8, 108u8, 153u8, 149u8, 243u8, 166u8, 143u8, 148u8,
-        231u8, 93u8, 204u8, 92u8, 252u8, 10u8, 155u8, 82u8,
+        230u8, 56u8, 122u8, 134u8, 72u8, 125u8, 23u8, 24u8, 135u8, 167u8, 17u8, 162u8,
+        81u8, 86u8, 252u8, 37u8, 79u8, 246u8, 228u8, 232u8, 159u8, 79u8, 47u8, 205u8,
+        252u8, 126u8, 82u8, 14u8, 24u8, 220u8, 34u8, 4u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
@@ -2962,9 +2962,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        127u8, 57u8, 239u8, 146u8, 250u8, 149u8, 17u8, 82u8, 55u8, 158u8, 144u8, 41u8,
-        162u8, 39u8, 11u8, 195u8, 22u8, 65u8, 231u8, 190u8, 139u8, 91u8, 211u8, 225u8,
-        177u8, 55u8, 47u8, 146u8, 161u8, 117u8, 199u8, 216u8,
+        53u8, 219u8, 191u8, 131u8, 131u8, 106u8, 202u8, 53u8, 239u8, 177u8, 130u8, 136u8,
+        7u8, 243u8, 156u8, 176u8, 12u8, 48u8, 182u8, 119u8, 251u8, 14u8, 46u8, 6u8,
+        157u8, 220u8, 137u8, 210u8, 142u8, 13u8, 11u8, 174u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3364,9 +3364,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        65u8, 116u8, 153u8, 47u8, 186u8, 121u8, 94u8, 246u8, 221u8, 47u8, 93u8, 195u8,
-        242u8, 84u8, 252u8, 8u8, 82u8, 124u8, 223u8, 99u8, 151u8, 206u8, 219u8, 149u8,
-        231u8, 171u8, 180u8, 146u8, 118u8, 171u8, 180u8, 44u8,
+        132u8, 71u8, 243u8, 92u8, 53u8, 84u8, 82u8, 195u8, 76u8, 149u8, 246u8, 14u8,
+        22u8, 93u8, 78u8, 167u8, 242u8, 155u8, 47u8, 212u8, 66u8, 136u8, 190u8, 24u8,
+        55u8, 236u8, 187u8, 154u8, 102u8, 237u8, 173u8, 52u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3636,9 +3636,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        217u8, 63u8, 55u8, 171u8, 224u8, 11u8, 193u8, 141u8, 7u8, 4u8, 27u8, 64u8, 24u8,
-        49u8, 41u8, 36u8, 14u8, 228u8, 104u8, 98u8, 68u8, 102u8, 99u8, 51u8, 60u8, 45u8,
-        178u8, 219u8, 47u8, 221u8, 36u8, 217u8,
+        92u8, 190u8, 142u8, 147u8, 249u8, 107u8, 161u8, 221u8, 75u8, 25u8, 7u8, 91u8,
+        171u8, 13u8, 102u8, 224u8, 198u8, 197u8, 55u8, 245u8, 9u8, 235u8, 205u8, 244u8,
+        56u8, 246u8, 112u8, 55u8, 97u8, 51u8, 9u8, 15u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3908,9 +3908,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        132u8, 205u8, 200u8, 203u8, 216u8, 105u8, 87u8, 40u8, 190u8, 198u8, 104u8, 35u8,
-        196u8, 170u8, 200u8, 150u8, 54u8, 198u8, 32u8, 77u8, 199u8, 221u8, 127u8, 59u8,
-        7u8, 128u8, 43u8, 127u8, 213u8, 213u8, 93u8, 155u8,
+        189u8, 213u8, 112u8, 45u8, 194u8, 199u8, 34u8, 253u8, 252u8, 79u8, 103u8, 255u8,
+        171u8, 176u8, 191u8, 88u8, 109u8, 149u8, 156u8, 102u8, 210u8, 159u8, 227u8, 95u8,
+        214u8, 142u8, 66u8, 238u8, 24u8, 195u8, 14u8, 89u8,
     ];
 }
 /// An optional serializer capability for producing values before their sequence order is known.
@@ -4317,9 +4317,9 @@ impl ISerializationSequenceAssemblyAbi {
 impl ISerializationSequenceAssemblyAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        161u8, 183u8, 161u8, 245u8, 135u8, 236u8, 64u8, 192u8, 92u8, 104u8, 76u8, 155u8,
-        7u8, 41u8, 184u8, 0u8, 29u8, 72u8, 199u8, 112u8, 167u8, 63u8, 204u8, 93u8, 138u8,
-        198u8, 126u8, 117u8, 25u8, 144u8, 248u8, 209u8,
+        28u8, 169u8, 198u8, 185u8, 166u8, 59u8, 36u8, 28u8, 196u8, 170u8, 80u8, 86u8,
+        34u8, 193u8, 240u8, 148u8, 23u8, 154u8, 210u8, 130u8, 73u8, 94u8, 102u8, 30u8,
+        253u8, 100u8, 12u8, 29u8, 181u8, 152u8, 33u8, 75u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -6077,8 +6077,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        247u8, 15u8, 220u8, 29u8, 156u8, 108u8, 18u8, 73u8, 102u8, 154u8, 200u8, 27u8,
-        137u8, 229u8, 113u8, 112u8, 152u8, 114u8, 86u8, 235u8, 181u8, 157u8, 33u8, 208u8,
-        226u8, 119u8, 215u8, 101u8, 94u8, 29u8, 205u8, 47u8,
+        68u8, 220u8, 170u8, 207u8, 165u8, 208u8, 6u8, 166u8, 16u8, 158u8, 201u8, 92u8,
+        168u8, 53u8, 253u8, 50u8, 76u8, 99u8, 161u8, 245u8, 66u8, 212u8, 165u8, 18u8,
+        223u8, 191u8, 176u8, 254u8, 61u8, 161u8, 116u8, 44u8,
     ];
 }

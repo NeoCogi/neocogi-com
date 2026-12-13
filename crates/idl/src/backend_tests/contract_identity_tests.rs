@@ -39,13 +39,13 @@ fn peer(name: &str, graph: &ResolvedModules) -> String {
 #[test]
 fn versionless_peers_negotiate_exact_transitive_contracts() {
     let value = "struct Duration { ticks: u32 }";
-    let interface = "interface Clock { fn read(&self) -> Result<Duration>; }";
+    let interface = "interface Clock { fn read(&self) -> Duration; }";
     let plain = graph(value, interface);
     let iid = plain.module("proof.clock").unwrap().declaration("Clock").unwrap().id;
     let legacy = graph(&format!("#[version(19)] {value}"), &format!("#[version(44)] #[id(72, \"{iid}\")] {interface}"));
     let explicit = graph(value, &format!("#[id(\"{iid}\")] {interface}"));
     let changed = graph("struct Duration { milliseconds: u32 }", interface);
-    let renamed = graph(value, "interface ClockMilliseconds { fn read(&self) -> Result<Duration>; }");
+    let renamed = graph(value, "interface ClockMilliseconds { fn read(&self) -> Duration; }");
     let mut source = "extern crate self as identity_consumer;\n".to_owned();
     for (name, graph) in [
         ("plain", plain),
@@ -132,7 +132,7 @@ fn cargo_build_apis_report_deprecated_versions_without_rejecting_calls() {
         r#"
         #[version(1)] struct Value { count: u32 }
         #[id(7, "9be73186-f123-47bc-8140-4a57825eeb21")]
-        interface Reader { fn read(&self) -> Result<Value>; }
+        interface Reader { fn read(&self) -> Value; }
     "#,
     )
     .unwrap();

@@ -11,7 +11,7 @@ fn deeply_nested_output_types_generate_and_map_on_a_one_mebibyte_stack() {
         .spawn(|| {
             let element = (0..65).fold(String::from("u8"), |element, _| format!("[{element}; 1]"));
             let methods = format!(
-                "interface Deep {{\nfn ordinary(&self, output: &mut [{element}]) -> Result<()>;\nfn consuming(&self, owner: ComBox<Owned>, output: &mut [{element}]) -> Result<ComBox<Owned>>;\n}}"
+                "interface Deep {{\nfn ordinary(&self, output: &mut [{element}]);\nfn consuming(&self, owner: ComBox<Owned>, output: &mut [{element}]) -> ComBox<Owned>;\n}}"
             );
             let owner = "interface Owned {}";
             let single = crate::parse_module(Path::new("proof/deep.ncidl"), &format!("{methods}\n{owner}")).unwrap();
@@ -51,7 +51,7 @@ fn deeply_nested_duplicate_parameters_keep_their_source_after_worker_exit() {
         .stack_size(1024 * 1024)
         .spawn(|| {
             let element = (0..65).fold(String::from("u8"), |element, _| format!("[{element}; 1]"));
-            let source = format!("interface Deep {{\nfn ordinary(&self,\noutput: &mut [{element}],\noutput: u8) -> Result<()>;\n}}");
+            let source = format!("interface Deep {{\nfn ordinary(&self,\noutput: &mut [{element}],\noutput: u8);\n}}");
             crate::parse_module(Path::new("proof/deep.ncidl"), &source).unwrap_err()
         })
         .unwrap()
@@ -103,10 +103,10 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
         struct Payload { text: String }
         interface Shapes {
             /// Authored method documentation stays before generated descriptions.
-            fn echo(&self, raw_0: [u8; 2]) -> Result<[u8; 2]>;
-            fn borrow(&self, value: &Payload, object: &Owned) -> Result<()>;
-            fn buffers(&self, input: &[u32], output: &mut [u32]) -> Result<ComArc<Owned>>;
-            fn consume(&mut self, owner: ComBox<Owned>) -> Result<u32>;
+            fn echo(&self, raw_0: [u8; 2]) -> [u8; 2];
+            fn borrow(&self, value: &Payload, object: &Owned);
+            fn buffers(&self, input: &[u32], output: &mut [u32]) -> ComArc<Owned>;
+            fn consume(&mut self, owner: ComBox<Owned>) -> u32;
         }
     "#;
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/docs.ncidl"), source).unwrap()]).unwrap();
@@ -170,7 +170,7 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
             )
             .replace(
                 "$CALL_BINDING",
-                &super::name_ownership_tests::contract("interface Call { fn echo(&self, raw_0: [u8;2]) -> Result<[u8;2]>; }"),
+                &super::name_ownership_tests::contract("interface Call { fn echo(&self, raw_0: [u8;2]) -> [u8;2]; }"),
             );
             (format!("{poison}, printed={printed}"), source)
         })
@@ -188,10 +188,9 @@ fn definition_docs(attributes: &[syn::Attribute]) -> String {
     docs.text.join("\n")
 }
 
-/// Both scoped caller projections document the effect of a callback panic on
-/// their own public generated helper.
+/// The public scoped caller helper documents the callback panic boundary.
 #[test]
-fn scoped_caller_projections_document_the_callback_panic_boundary() {
+fn scoped_caller_documents_the_callback_panic_boundary() {
     /// The printed helpers live inside a private binding scope.
     #[derive(Default)]
     struct Methods<'a>(Vec<&'a syn::ImplItemFn>);
@@ -202,8 +201,7 @@ fn scoped_caller_projections_document_the_callback_panic_boundary() {
     }
 
     let source = "interface Loan {} interface Service {
-        #[scoped] fn direct(&self) -> Option<&Loan>;
-        #[scoped] fn checked(&self) -> Result<Option<&Loan>>;
+        #[scoped] fn loan(&self) -> Option<&Loan>;
     }";
     let module = crate::parse_module(Path::new("proof/scoped.ncidl"), source).unwrap();
     let graph = crate::resolve_modules(vec![module]).unwrap();
@@ -211,18 +209,17 @@ fn scoped_caller_projections_document_the_callback_panic_boundary() {
     let file = syn::parse_file(&generated).unwrap();
     let mut methods = Methods::default();
     methods.visit_file(&file);
-    for helper in ["with_direct", "with_checked"] {
-        let method = methods
-            .0
-            .iter()
-            .find(|method| method.sig.ident == helper)
-            .unwrap_or_else(|| panic!("missing generated {helper}"));
-        let docs = definition_docs(&method.attrs);
-        let lines = docs.lines().map(str::trim).collect::<Vec<_>>();
-        assert!(lines.windows(3).any(|lines| lines == ["", "# Panics", ""]), "{docs}");
-        assert!(docs.contains("An uncaught panic in the Rust callback terminates the process"), "{docs}");
-        assert!(docs.contains("non-unwinding C callback boundary"), "{docs}");
-    }
+    let helper = "with_loan";
+    let method = methods
+        .0
+        .iter()
+        .find(|method| method.sig.ident == helper)
+        .unwrap_or_else(|| panic!("missing generated {helper}"));
+    let docs = definition_docs(&method.attrs);
+    let lines = docs.lines().map(str::trim).collect::<Vec<_>>();
+    assert!(lines.windows(3).any(|lines| lines == ["", "# Panics", ""]), "{docs}");
+    assert!(docs.contains("An uncaught panic in the Rust callback terminates the process"), "{docs}");
+    assert!(docs.contains("non-unwinding C callback boundary"), "{docs}");
 }
 
 /// The exact parsed ABI slot supplies expected physical types. Native-enum and
@@ -237,22 +234,22 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         struct Payload { value: u32 }
         interface Owned {}
         interface Shapes {
-            fn actions(&self, input: &[Action], output: &mut [Action]) -> Result<()>;
-            fn modes(&self, input: &[Mode]) -> Result<Mode>;
-            fn borrow(&self, value: &Payload, object: &Owned) -> Result<()>;
-            fn borrow_optional(&self, object: Option<&Owned>) -> Result<bool>;
-            fn consume(&self, owner: ComBox<Owned>) -> Result<()>;
-            fn number(&self, value: u32) -> Result<u32>;
-            fn shared(&self) -> Result<ComArc<Owned>>;
-            fn optional_shared(&self, present: bool) -> Result<Option<ComArc<Owned>>>;
-            fn exclusive(&self) -> Result<ComBox<Owned>>;
-            fn weak_shared(&self) -> Result<ComWeak<Owned>>;
-            fn borrowed(&self) -> Result<&Owned>;
+            fn actions(&self, input: &[Action], output: &mut [Action]);
+            fn modes(&self, input: &[Mode]) -> Mode;
+            fn borrow(&self, value: &Payload, object: &Owned);
+            fn borrow_optional(&self, object: Option<&Owned>) -> bool;
+            fn consume(&self, owner: ComBox<Owned>);
+            fn number(&self, value: u32) -> u32;
+            fn shared(&self) -> ComArc<Owned>;
+            fn optional_shared(&self, present: bool) -> Option<ComArc<Owned>>;
+            fn exclusive(&self) -> ComBox<Owned>;
+            fn weak_shared(&self) -> ComWeak<Owned>;
+            fn borrowed(&self) -> &Owned;
         }
         interface ExclusiveLoans {
             fn borrowed_mut(&mut self) -> Option<&mut Owned>;
             #[scoped]
-            fn scoped_mut(&self) -> Result<Option<&mut Owned>>;
+            fn scoped_mut(&self) -> Option<&mut Owned>;
         }
     "#;
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/physical.ncidl"), source).unwrap()]).unwrap();
@@ -446,7 +443,7 @@ fn crate_relative_bootstrap_with_boxed_input_builds_against_core_only() {
     let source = r#"
         /// Literal :: neocogi_com text; link [`::neocogi_com::ComBox`](crate::ComBox).
         interface Owned {}
-        interface Takes { fn take(&mut self, owner: ComBox<Owned>, output: &mut [u32]) -> Result<u32>; }
+        interface Takes { fn take(&mut self, owner: ComBox<Owned>, output: &mut [u32]) -> u32; }
     "#;
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/bootstrap.ncidl"), source).unwrap()]).unwrap();
     let generated = crate::generate::generate_bootstrap(&graph, "proof.bootstrap").unwrap();

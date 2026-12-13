@@ -29,7 +29,6 @@ pub(super) fn methods(graph: &mut Generation<'_>, module: &ResolvedModule, metho
                     .map(|parameter| argument(graph, module, parameter))
                     .collect::<Result<_, _>>()?,
                 ok: result(graph, module, method)?,
-                projection: method.return_projection,
             })
         })
         .collect()

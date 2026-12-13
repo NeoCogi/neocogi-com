@@ -2,7 +2,7 @@
 /// Shared base whose schema name must disappear unless inspection is requested.
 interface MetadataRetentionSentinelBase {
     /// The method name is another marker which dispatch itself does not need.
-    fn metadata_retention_sentinel_method(&self) -> Result<u32>;
+    fn metadata_retention_sentinel_method(&self) -> u32;
 }
 
 #[id("94a7225a-f748-549a-92ac-08b74c3b9641")]
@@ -30,7 +30,7 @@ struct NameTableRetentionValue { value: u32 }
 interface ILoan {}
 
 interface ILookup<T> {
-    fn loan_optional_mut(&mut self, arg: Option<T>) -> Result<Option<T>>;
+    fn loan_optional_mut(&mut self, arg: Option<T>) -> Option<T>;
 }
 
 #[threading(send)]
@@ -44,7 +44,7 @@ interface ILoanMethods: ILookup<&mut ILoan> {
     #[scoped]
     fn loan_visit(&self, arg: Option<&ILoan>) -> Option<&ILoan>;
     #[scoped]
-    fn loan_visit_mut(&self) -> Result<Option<&mut ILoan>>;
+    fn loan_visit_mut(&self) -> Option<&mut ILoan>;
     fn transfer_read(&self) -> &ITransferLoan;
     #[scoped]
     fn transfer_visit(&self) -> Option<&ITransferLoan>;

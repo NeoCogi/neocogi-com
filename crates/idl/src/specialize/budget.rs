@@ -325,7 +325,6 @@ impl Budget {
                     receiver: _,
                     parameters,
                     output,
-                    return_projection: _,
                     scoped: _,
                     return_passing: _,
                 } in methods

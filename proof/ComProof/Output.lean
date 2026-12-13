@@ -13,8 +13,8 @@ the group for this call and reports the counts or the first error and cleanup.
 The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
 result transfers. Successful status-only and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
-before this group model. NCIDL requires a checked `Result` for writable buffers
-and excludes borrowed and scoped returns with buffers. The implementation contract
+before this group model. The native call status also covers writable buffers.
+Borrowed and scoped returns require a method without writable outputs. The implementation contract
 initializes the exact required or present owner on success, and both null words
 for absent shared success. A negative status leaves the output unread. The model proves when the caller reads and settles that
 owner. Rust and C tests check the actual storage and owner destruction.

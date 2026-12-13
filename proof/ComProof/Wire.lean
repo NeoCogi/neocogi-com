@@ -26,8 +26,7 @@ On a full pair, the model's optional lookup represents Rust's separate check
 for a null identity pointer. Rust reports `NC_E_POINTER` for missing identity.
 The model's `.wrongIdentity` groups the distinct IID and signature errors.
 
-`completeResult` models an ordinary borrowed return before the SDK applies a direct
-Rust return projection. `safe_wrapper_method_body` in
+`completeResult` models an ordinary borrowed return and its checked status. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
 the output. The generated caller takes the declared pair directly. `completeNativeFactory` models
 an explicit raw factory importer. Its active arm uses
@@ -36,8 +35,7 @@ an explicit raw factory importer. Its active arm uses
 `ComBox::try_from_raw`
 in `crates/core/src/boxed.rs` selects dispatch through the implementation’s own table when converting a raw boxed input.
 An established generated boxed input moves its exact pair directly. A raw
-proposal can use `tryBoxFromRaw` before that typed call. The caller applies the return projection after
-completing the declared result.
+proposal can use `tryBoxFromRaw` before that typed call. The caller reads the declared result after a successful status.
 -/
 
 namespace ComProof.Wire

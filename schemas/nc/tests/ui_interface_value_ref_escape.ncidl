@@ -8,5 +8,5 @@ struct Message {
 /// The supported declaration provides the value only for the current call.
 interface IValueReceiver {
     /// Retention requires an owned value acquired during this method.
-    fn retain(&mut self, value: &Message) -> Result<()>;
+    fn retain(&mut self, value: &Message);
 }

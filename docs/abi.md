@@ -238,13 +238,11 @@ instantiates its generic continuation with a private completion value scoped
 to that invocation. Only its single-use continuation can return that value. The borrow cannot escape the callback, and any workers using it must
 join before it returns. Neither callback may unwind across the ABI.
 
-Direct and checked Rust projections of the same native slot share its ABI
-signature. Optional absence in an ordinary borrowed or copied result is a
-successful output value.
-
-Resolved NCIDL methods with writable output buffers require an explicit `Result`.
-The Rust implementation can propagate writer failure, and the caller can observe
-preparation, dispatch, and result validation errors.
+Generated Rust methods expose the native call status as `Result<T, NcStatus>`.
+The NCIDL return type declares the successful value `T`. Successful optional
+absence is a value. Writable output buffers use the same status channel, so
+implementations can propagate writer failure. Borrowed results require a method
+without writable output buffers.
 
 Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
@@ -328,11 +326,9 @@ Writable buffer arguments can already contain modified bytes on failure. Their
 publication rules are described under [Raw output parameter](#raw-output-parameter).
 Panics must not cross an `extern "C"` boundary.
 
-Generated Rust callers can fail during input preparation, dispatch or output
-completion. Checked methods return the failure. Direct unit methods discard
-it. Direct copied and ordinary borrowed results panic on failure. Direct
-optional owned and scoped results map failure to `None`. If preparation fails
-before dispatch, the caller drops its moved inputs locally.
+Generated Rust callers return failures from input preparation, dispatch
+and output completion. If preparation fails before dispatch, the caller drops
+its moved inputs locally.
 
 Mutable IDL methods lower from `&mut self` and require exclusive access
 to the target. That access comes from the live boxed owner or its
@@ -580,7 +576,7 @@ owned result still uses a separate output pair. The inspection tag
 `NC_ABI_PASSING_COM_BOX_IN` is `0x17`. Tag `0x09` is reserved for the retired
 writable-slot layout.
 
-NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32) -> Result<()>`.
+NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32)`.
 The generated caller and Rust implementation both take those arguments in declaration
 order and return `Result<(), NcStatus>`.
 
@@ -611,8 +607,7 @@ Once it has the box, the implementation may drop, store, forward, or return the 
 a declared owned output. Status describes the operation. An owner stored before
 an error stays stored, and an implementation-local owner drops when its scope ends.
 A caller that needs continued access can keep the owner and pass a borrow or
-an application handle with its own lifetime contract. The usual return shapes
-and status projections apply. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
+an application handle with its own lifetime contract. The method return type determines which successful output is initialized. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
 
 `ComBox::query` returns the original owner when dynamic lookup fails.
 `ComBox::query`, `ComBox::query_ref`, `ComBox::query_mut`, and
@@ -676,8 +671,7 @@ the exact sixteen bytes `neocogi.unit:v1\0` (hex
 This core-owned intrinsic differs from U8 and Void. Its checked wire is one byte,
 valid only as zero; its native Rust layout is zero-sized and grants no direct
 wire borrowing. Arrays include this element identity even at length zero.
-Named unit-containing results have output storage; root `Result<()>` remains
-status-only. Canonical IDL Unit tags, closed-type identity encoding and structural
+Named unit-containing results have output storage; a method returning unit has only a call status. Canonical IDL Unit tags, closed-type identity encoding and structural
 Unit metadata retain their existing encodings.
 
 IDL supports public `struct`, `enum`, `bitenum` and ordinary `interface`

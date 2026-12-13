@@ -13,10 +13,10 @@ fn graph(parameters: (&str, &str), base: &str, event: &str, instantiate: bool) -
     let templates = format!(
         r#"
 
-        interface IBase {{ fn value(&self) -> Result<u32>; }}
-        interface IChanged {{ fn number(&self) -> Result<u32>; }}
+        interface IBase {{ fn value(&self) -> u32; }}
+        interface IChanged {{ fn number(&self) -> u32; }}
         interface ForwardBase<{base_parameter}>: {base} {{}}
-        interface ForwardCapability<{event_parameter}>: {event} {{ fn forwarded(&self) -> Result<u32>; }}
+        interface ForwardCapability<{event_parameter}>: {event} {{ fn forwarded(&self) -> u32; }}
     "#
     );
     let consumer = if instantiate {
@@ -75,7 +75,7 @@ fn switching_base_or_method_parameter_changes_revision_without_changing_nominal_
     for event in [false, true] {
         let resolve = |selected: &str| {
             let declaration = if event {
-                format!("interface Select<A, B> {{ fn selected(&self) -> Result<ComArc<{selected}>>; }}")
+                format!("interface Select<A, B> {{ fn selected(&self) -> ComArc<{selected}>; }}")
             } else {
                 format!("interface Select<A, B>: {selected} {{}}")
             };

@@ -5,16 +5,16 @@ use neocogi.lang::Option;
 /// Ordinary owned state with separate shared and exclusive receiver access.
 interface IValue {
     /// Returns state without acquiring an owning reference.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
     /// Mutates state through an exclusive receiver.
-    fn set(&mut self, value: u32) -> Result<()>;
+    fn set(&mut self, value: u32);
 }
 
 #[id("3bd939d7-5ee1-5ae7-acf7-2e0f3ce5fe9c")]
 /// A real ABI container transfers the only owner and provides its child.
 interface IContainer {
     /// Moves the child into the call, including on rejection.
-    fn insert(&mut self, child: ComBox<IValue>, reject: bool) -> Result<()>;
+    fn insert(&mut self, child: ComBox<IValue>, reject: bool);
     /// Moves an owner on the status-only path.
     fn store(&mut self, child: ComBox<IValue>);
     /// Stores the child before providing it under the receiver borrow.
@@ -29,7 +29,7 @@ interface IContainer {
     /// Provides read access while the exclusive borrow of the parent remains active.
     fn child_read(&mut self) -> Option<&IValue>;
     /// Removes the child permanently; there is no detach or close operation.
-    fn remove(&mut self) -> Result<()>;
+    fn remove(&mut self);
 }
 
 /// A first base that provides a child under an exclusive receiver.
@@ -38,48 +38,48 @@ interface IExclusiveChild {
     fn child_read(&mut self) -> Option<&IValue>;
     /// Provides exclusive child access only inside the callback.
     #[scoped]
-    fn child_visit(&mut self) -> Result<Option<&mut IValue>>;
+    fn child_visit(&mut self) -> Option<&mut IValue>;
 }
 
 /// A derived receiver can call the first base through its physical prefix.
 interface IDerivedExclusiveChild: IExclusiveChild {
     /// Mutates the owner after any child borrow ends.
-    fn reset(&mut self) -> Result<()>;
+    fn reset(&mut self);
 }
 
 #[id("ea9e614b-1113-5181-bde5-12d72143ce2a")]
 /// Two owners move with a copied argument between them.
 interface IPair {
     /// False rejects both local owners. True stores them before reporting an error.
-    fn offer(&mut self, left: ComBox<IValue>, retain: bool, right: ComBox<IValue>) -> Result<u32>;
+    fn offer(&mut self, left: ComBox<IValue>, retain: bool, right: ComBox<IValue>) -> u32;
 }
 
 #[threading(send)]
 /// A target movable under an owner or exclusive borrow, but not a shared borrow.
 interface ITransferCell {
-    fn value(&self) -> Result<u32>;
-    fn set(&mut self, value: u32) -> Result<()>;
+    fn value(&self) -> u32;
+    fn set(&mut self, value: u32);
 }
 
 #[threading(sync)]
 /// A target shareable by reference while its unique owner stays local.
 interface ILocalLock {
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }
 
 /// A shared implementation provides a replaceable boxed child under a field guard.
 interface IGuardedCell {
     /// Replaces the sole child owner once exclusive field access is available.
-    fn replace(&self, child: ComBox<ITransferCell>) -> Result<()>;
+    fn replace(&self, child: ComBox<ITransferCell>);
     /// Supplies exclusive child access only during synchronous callback delivery.
     #[scoped]
-    fn child_mut(&self) -> Result<Option<&mut ITransferCell>>;
+    fn child_mut(&self) -> Option<&mut ITransferCell>;
 }
 
 #[threading(shared)]
 /// A shared parent provides a child and transfers ownership through ordinary slots.
 interface ISharedParent {
-    fn exchange(&mut self, child: ComBox<IValue>) -> Result<ComBox<IValue>>;
+    fn exchange(&mut self, child: ComBox<IValue>) -> ComBox<IValue>;
     fn child(&self) -> &ITransferCell;
 }
 
@@ -91,7 +91,7 @@ interface ISameAllocationBorrow {
 
 #[threading(shared)]
 interface ISharedRead {
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }
 
 /// Two distinct signed views come from the same boxed child.
@@ -103,13 +103,13 @@ interface IChildFacets {
 /// The implementation relays the call's live mutable argument.
 interface IMutableRelay {
     #[scoped]
-    fn relay_mut(&self, target: &mut IValue) -> Result<Option<&mut IValue>>;
+    fn relay_mut(&self, target: &mut IValue) -> Option<&mut IValue>;
 }
 
 /// The implementation relays the call's live shared argument.
 interface ISharedRelay {
     #[scoped]
-    fn relay_read(&self, target: &IValue) -> Result<Option<&IValue>>;
+    fn relay_read(&self, target: &IValue) -> Option<&IValue>;
 }
 
 /// Two shared child borrows from the same parent authority.

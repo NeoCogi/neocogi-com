@@ -12,7 +12,7 @@ fn rust_locations_only_change_import_paths() {
         Path::new("example/contract.ncidl"),
         r#"
         struct Value { number: u32 }
-        interface IBase { fn value(&self) -> Result<Value>; }
+        interface IBase { fn value(&self) -> Value; }
         struct Changed { value: u32 }
     "#,
     )
@@ -23,8 +23,8 @@ fn rust_locations_only_change_import_paths() {
         extern example.contract;
         use example.contract::{Value, IBase, Changed};
         interface IConsumer: IBase {
-            fn changed(&mut self, value: &Changed) -> Result<()>;
-            fn set(&mut self, value: Value, source: &IBase) -> Result<()>;
+            fn changed(&mut self, value: &Changed);
+            fn set(&mut self, value: Value, source: &IBase);
         }
     "#,
     )

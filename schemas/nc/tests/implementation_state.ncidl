@@ -2,9 +2,9 @@
 /// The foreign projection deliberately exposes less than the concrete model.
 interface ICounter {
     /// Reads the authoritative value under the shared COM gate.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
     /// Changes that same value under the exclusive COM gate.
-    fn set_value(&self, value: u32) -> Result<()>;
+    fn set_value(&self, value: u32);
 }
 
 #[id("2097ce5e-b2ba-5d0d-aa9c-1f0d1afd13fb")]
@@ -12,5 +12,5 @@ interface ICounter {
 /// Shared service used to prove that typed weak observers preserve thread capability.
 interface IShared {
     /// Reads ordinary state under the generated shared gate.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }

@@ -64,10 +64,10 @@ fn deprecated_versions_do_not_enter_module_or_closed_contract_signatures() {
         "struct Value { count: u32 }",
         "enum Value: u8 { Empty = 0, Ready = 7 }",
         "bitenum Value: u8 { ACTIVE = 1 }",
-        "interface Value { fn read(&self) -> Result<u32>; }",
+        "interface Value { fn read(&self) -> u32; }",
         "struct Value<T> { count: T } struct Closed { value: Value<u32> }",
         "enum Value<T> { Empty, Present(T) } struct Closed { value: Value<u32> }",
-        "interface Value<T> { fn read(&self) -> Result<T>; } interface Closed: Value<u32> {}",
+        "interface Value<T> { fn read(&self) -> T; } interface Closed: Value<u32> {}",
     ] {
         for explicit in [false, true] {
             let uuid = "9be73186-f123-47bc-8140-4a57825eeb21";
@@ -119,11 +119,11 @@ fn canonical_interfaces_keep_exact_identities() {
     let sources = [
         (
             "proof/base.ncidl",
-            "struct Value { number: u32 } interface Base<T> { fn echo(&self, value: T) -> Result<T>; }",
+            "struct Value { number: u32 } interface Base<T> { fn echo(&self, value: T) -> T; }",
         ),
         (
             "proof/derived.ncidl",
-            "extern proof.base; interface Derived: proof::base::Base<u32> { fn set_value(&mut self, value: u32) -> Result<()>; } interface Client { fn call(&self) -> Result<u32>; }",
+            "extern proof.base; interface Derived: proof::base::Base<u32> { fn set_value(&mut self, value: u32); } interface Client { fn call(&self) -> u32; }",
         ),
     ];
     let graph = resolve_modules(
@@ -213,8 +213,8 @@ fn old_boxed_call_slots_fail_exact_interface_admission() {
         parse_module(
             Path::new("proof/loans.ncidl"),
             r#"
-            interface ISink<T> { fn take(&self, value: T) -> Result<()>; }
-            interface IBoxSink { fn take(&self, value: ComBox<INcString>) -> Result<()>; }
+            interface ISink<T> { fn take(&self, value: T); }
+            interface IBoxSink { fn take(&self, value: ComBox<INcString>); }
             struct Use { sink: ComArc<ISink<ComBox<INcString>>> }
         "#,
         )

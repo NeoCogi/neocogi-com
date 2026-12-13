@@ -147,7 +147,7 @@ fn semantic_budget_preserves_recursive_reuse_at_admission_limit() {
 #[test]
 fn semantic_budget_covers_bases_and_borrowed_slice_substitutions() {
     for text in [
-        "interface IBase<T> { fn take(&self, value: &T) -> Result<()>; } interface IDerived: IBase<[u8]> {}",
+        "interface IBase<T> { fn take(&self, value: &T); } interface IDerived: IBase<[u8]> {}",
         "interface IBase<T> {} interface IDerived: IBase<u8> {}",
     ] {
         let error = resolve(
@@ -170,7 +170,7 @@ fn semantic_budget_covers_bases_and_borrowed_slice_substitutions() {
 fn authored_slice_template_copy_uses_raw_descent() {
     for template in ["ABuffer", "ZBuffer"] {
         let text = format!(
-            "interface {template}<T> {{ fn put(&self, values: &[u8]) -> Result<()>; }}
+            "interface {template}<T> {{ fn put(&self, values: &[u8]); }}
              interface Main: {template}<u8> {{}}"
         );
         let mut module = source("proof/budget.ncidl", &text);
@@ -201,7 +201,7 @@ fn reparsing_directory_module_preserves_specializations_and_optional_results() {
     let directory = Path::new("proof/service");
     let path = Path::new("proof/service/objects.ncidl");
     let text = "struct Slot<T> { item: T } struct Record { item: Slot<u32> }\n\
-        interface Item {} interface Store { fn get(&self) -> Result<Option<ComArc<Item>>>; }";
+        interface Item {} interface Store { fn get(&self) -> Option<ComArc<Item>>; }";
     let parse = |path, text| crate::parse_module_parts(directory, &[crate::ModuleSource { path, text }]).unwrap();
     let first = crate::resolve_modules(vec![parse(path, text)]).unwrap();
     let original = first.module("proof.service").unwrap();
@@ -334,8 +334,8 @@ fn composed_inline_height_is_checked_before_generated_copies() {
         format!("struct Place<T> {{ value: {} }}", wrap("T", 48)),
         format!("enum Place<T> {{ Value({}) }}", wrap("T", 48)),
         format!("enum Place<T> {{ Value {{ item: {} }} }}", wrap("T", 48)),
-        format!("interface Place<T> {{ fn get(&self) -> Result<{}>; }}", wrap("T", 48)),
-        format!("interface Place<T> {{ fn put(&self, value: &[{}]) -> Result<()>; }}", wrap("T", 47)),
+        format!("interface Place<T> {{ fn get(&self) -> {}; }}", wrap("T", 48)),
+        format!("interface Place<T> {{ fn put(&self, value: &[{}]); }}", wrap("T", 47)),
         format!("interface Base<T> {{}} interface Place<T>: Base<{}> {{}}", wrap("T", 47)),
     ] {
         let interface = declaration.contains("interface");
@@ -367,7 +367,7 @@ fn composed_inline_height_is_checked_before_generated_copies() {
 #[test]
 fn composed_height_preserves_slice_normalization_and_phantom_arguments() {
     let element = format!("{}u8{}", "[".repeat(93), "; 1]".repeat(93));
-    let text = format!("interface View<T> {{ fn take(&self, value: &T) -> Result<()>; }} interface Root: View<[{element}]> {{}}");
+    let text = format!("interface View<T> {{ fn take(&self, value: &T); }} interface Root: View<[{element}]> {{}}");
     resolve(&text, Limits::default()).unwrap();
     let argument = format!("{}u8{}", "Vec<".repeat(94), ">".repeat(94));
     resolve(

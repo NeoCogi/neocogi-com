@@ -1,110 +1,110 @@
 /// A mutable format session. Failures poison it; finish commits one complete document.
 interface ISerializer {
     /// Writes a unit value.
-    fn serialize_unit(&mut self) -> Result<()>;
+    fn serialize_unit(&mut self);
     /// Writes a bool value with its declared width.
-    fn serialize_bool(&mut self, value: bool) -> Result<()>;
+    fn serialize_bool(&mut self, value: bool);
     /// Writes a u8 value with its declared width.
-    fn serialize_u8(&mut self, value: u8) -> Result<()>;
+    fn serialize_u8(&mut self, value: u8);
     /// Writes a u16 value with its declared width.
-    fn serialize_u16(&mut self, value: u16) -> Result<()>;
+    fn serialize_u16(&mut self, value: u16);
     /// Writes a u32 value with its declared width.
-    fn serialize_u32(&mut self, value: u32) -> Result<()>;
+    fn serialize_u32(&mut self, value: u32);
     /// Writes a u64 value with its declared width.
-    fn serialize_u64(&mut self, value: u64) -> Result<()>;
+    fn serialize_u64(&mut self, value: u64);
     /// Writes a i8 value with its declared width.
-    fn serialize_i8(&mut self, value: i8) -> Result<()>;
+    fn serialize_i8(&mut self, value: i8);
     /// Writes a i16 value with its declared width.
-    fn serialize_i16(&mut self, value: i16) -> Result<()>;
+    fn serialize_i16(&mut self, value: i16);
     /// Writes a i32 value with its declared width.
-    fn serialize_i32(&mut self, value: i32) -> Result<()>;
+    fn serialize_i32(&mut self, value: i32);
     /// Writes a i64 value with its declared width.
-    fn serialize_i64(&mut self, value: i64) -> Result<()>;
+    fn serialize_i64(&mut self, value: i64);
     /// Writes a f32 value with its declared width.
-    fn serialize_f32(&mut self, value: f32) -> Result<()>;
+    fn serialize_f32(&mut self, value: f32);
     /// Writes a f64 value with its declared width.
-    fn serialize_f64(&mut self, value: f64) -> Result<()>;
+    fn serialize_f64(&mut self, value: f64);
     /// Copies one UTF-8 string during this call.
-    fn serialize_string(&mut self, value: &str) -> Result<()>;
+    fn serialize_string(&mut self, value: &str);
     /// Opens optional presence; the present child completes the option.
-    fn write_option(&mut self, present: bool) -> Result<()>;
+    fn write_option(&mut self, present: bool);
     /// Opens a named record containing exactly fields members.
-    fn write_record(&mut self, fields: u32) -> Result<()>;
+    fn write_record(&mut self, fields: u32);
     /// Selects the next named field before writing its typed value.
-    fn field(&mut self, name: &str) -> Result<()>;
+    fn field(&mut self, name: &str);
     /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
-    fn write_sequence(&mut self, length: u32) -> Result<()>;
+    fn write_sequence(&mut self, length: u32);
     /// Opens a map; keys and values alternate for exactly pairs entries.
-    fn write_map(&mut self, pairs: u32) -> Result<()>;
+    fn write_map(&mut self, pairs: u32);
     /// Writes a case identified by ordinal and name. A present payload completes the case.
-    fn write_variant(&mut self, index: u32, name: &str, has_payload: bool) -> Result<()>;
+    fn write_variant(&mut self, index: u32, name: &str, has_payload: bool);
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    fn fail(&mut self, status: Status, message: &str) -> Result<()>;
+    fn fail(&mut self, status: Status, message: &str);
     /// Commits a complete document; repeated finish and further writes fail.
-    fn finish(&mut self) -> Result<()>;
+    fn finish(&mut self);
 }
 
 /// A mutable typed source; each value scope constructs one caller-owned value.
 interface IDeserializer {
     /// Opens one typed value, charging nesting and construction limits.
-    fn enter_value(&mut self) -> Result<()>;
+    fn enter_value(&mut self);
     /// Validates complete consumption, including the children of a selected container.
-    fn leave_value(&mut self) -> Result<()>;
+    fn leave_value(&mut self);
     /// Reads a unit value.
-    fn deserialize_unit(&mut self) -> Result<()>;
+    fn deserialize_unit(&mut self);
     /// Acquires one validated bool value.
-    fn deserialize_bool(&mut self) -> Result<bool>;
+    fn deserialize_bool(&mut self) -> bool;
     /// Acquires one validated u8 value.
-    fn deserialize_u8(&mut self) -> Result<u8>;
+    fn deserialize_u8(&mut self) -> u8;
     /// Acquires one validated u16 value.
-    fn deserialize_u16(&mut self) -> Result<u16>;
+    fn deserialize_u16(&mut self) -> u16;
     /// Acquires one validated u32 value.
-    fn deserialize_u32(&mut self) -> Result<u32>;
+    fn deserialize_u32(&mut self) -> u32;
     /// Acquires one validated u64 value.
-    fn deserialize_u64(&mut self) -> Result<u64>;
+    fn deserialize_u64(&mut self) -> u64;
     /// Acquires one validated i8 value.
-    fn deserialize_i8(&mut self) -> Result<i8>;
+    fn deserialize_i8(&mut self) -> i8;
     /// Acquires one validated i16 value.
-    fn deserialize_i16(&mut self) -> Result<i16>;
+    fn deserialize_i16(&mut self) -> i16;
     /// Acquires one validated i32 value.
-    fn deserialize_i32(&mut self) -> Result<i32>;
+    fn deserialize_i32(&mut self) -> i32;
     /// Acquires one validated i64 value.
-    fn deserialize_i64(&mut self) -> Result<i64>;
+    fn deserialize_i64(&mut self) -> i64;
     /// Acquires one validated f32 value.
-    fn deserialize_f32(&mut self) -> Result<f32>;
+    fn deserialize_f32(&mut self) -> f32;
     /// Acquires one validated f64 value.
-    fn deserialize_f64(&mut self) -> Result<f64>;
+    fn deserialize_f64(&mut self) -> f64;
     /// Admits a complete UTF-8 string and reports its byte length before allocation.
-    fn string_len(&mut self) -> Result<u32>;
+    fn string_len(&mut self) -> u32;
     /// Copies exactly the admitted string into fresh caller-owned output.
-    fn copy_string(&mut self, output: &mut [u8]) -> Result<u32>;
+    fn copy_string(&mut self, output: &mut [u8]) -> u32;
     /// Reads optional presence; a present child follows within this value scope.
-    fn read_option(&mut self) -> Result<bool>;
+    fn read_option(&mut self) -> bool;
     /// Opens a record and rejects more than maximum fields.
-    fn read_record(&mut self, maximum: u32) -> Result<u32>;
+    fn read_record(&mut self, maximum: u32) -> u32;
     /// Selects a named field in schema order; false means genuinely absent.
-    fn field(&mut self, name: &str) -> Result<bool>;
+    fn field(&mut self, name: &str) -> bool;
     /// Opens an ordered collection and reports its bounded element count.
-    fn read_sequence(&mut self) -> Result<u32>;
+    fn read_sequence(&mut self) -> u32;
     /// Opens a map and reports its bounded pair count.
-    fn read_map(&mut self) -> Result<u32>;
+    fn read_map(&mut self) -> u32;
     /// Tests one declared case by ordinal and name. A match selects its declared payload.
     /// A nonmatch leaves the payload unselected.
-    fn variant_is(&mut self, index: u32, name: &str, has_payload: bool) -> Result<bool>;
+    fn variant_is(&mut self, index: u32, name: &str, has_payload: bool) -> bool;
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    fn fail(&mut self, status: Status, message: &str) -> Result<()>;
+    fn fail(&mut self, status: Status, message: &str);
     /// Requires a complete root with no trailing input and closes the session.
-    fn finish(&mut self) -> Result<()>;
+    fn finish(&mut self);
 }
 
 /// Byte output of a completed serializer, independent of its document format.
 interface ISerializationOutput {
     /// Reports the complete document length after successful finish.
-    fn byte_len(&self) -> Result<u64>;
+    fn byte_len(&self) -> u64;
     /// Copies the complete document; insufficient capacity publishes no prefix.
-    fn copy_to(&self, output: &mut [u8]) -> Result<u64>;
+    fn copy_to(&self, output: &mut [u8]) -> u64;
 }
 
 /// An optional serializer capability for producing values before their sequence order is known.
@@ -112,30 +112,30 @@ interface ISerializationSequenceAssembly {
     /// Starts a sequence of captured values. A false result leaves the writer unchanged.
     /// If last_first is true, the pristine three-member root moves its last completed member to the front.
     /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> Result<bool>;
+    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> bool;
     /// Writes a u32 at the selected value position, to be resolved from the supplied table.
     /// Only available inside an assembly, including its trailing sibling.
-    fn serialize_deferred_u32(&mut self, index: u32) -> Result<()>;
+    fn serialize_deferred_u32(&mut self, index: u32);
     /// Finishes with a permutation of the completed sequence value indices, starting at zero.
     /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
     /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-    fn end_sequence_assembly(&mut self, order: &[u32], values: &[u32]) -> Result<()>;
+    fn end_sequence_assembly(&mut self, order: &[u32], values: &[u32]);
 }
 
 /// A format plugin's shared root; each document receives its own exclusive session.
 interface ISerializationFormat {
     /// Creates a bounded serializer with format-owned output storage.
-    fn create_serializer(&self, max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> Result<ComBox<ISerializer>>;
+    fn create_serializer(&self, max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> ComBox<ISerializer>;
     /// Copies the complete borrowed document into a new bounded source session.
-    fn create_deserializer(&self, input: &[u8], max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> Result<ComBox<IDeserializer>>;
+    fn create_deserializer(&self, input: &[u8], max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> ComBox<IDeserializer>;
 }
 
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
 interface ISerializationPlugin {
     /// Returns the unconditional default NCB format factory.
-    fn default_format(&self) -> Result<ComArc<ISerializationFormat>>;
+    fn default_format(&self) -> ComArc<ISerializationFormat>;
     /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-    fn format(&self, name: &str) -> Result<ComArc<ISerializationFormat>>;
+    fn format(&self, name: &str) -> ComArc<ISerializationFormat>;
 }
 
 /// Copied status, source coordinates and UTF-8 lengths for one failed operation.
@@ -157,9 +157,9 @@ struct DiagnosticInfo {
 /// Immutable first-failure details on an owning serializer/deserializer session.
 interface ISerializationDiagnostics {
     /// Copies the first failure's status, coordinates and both text lengths.
-    fn metadata(&self) -> Result<DiagnosticInfo>;
+    fn metadata(&self) -> DiagnosticInfo;
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    fn copy_message(&self, output: &mut [u8]) -> Result<u32>;
+    fn copy_message(&self, output: &mut [u8]) -> u32;
     /// Copies the complete logical path, rooted at $, into fresh output.
-    fn copy_path(&self, output: &mut [u8]) -> Result<u32>;
+    fn copy_path(&self, output: &mut [u8]) -> u32;
 }

@@ -5,15 +5,15 @@ enum Choice { Idle, Filled(Details) }
 /// One stored byte with ten logical values in its checked representation.
 struct CountAtom { value: [[[[[[[[bool; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1] }
 /// Exclusive input with observable destruction.
-interface IItem { fn value(&self) -> Result<u32>; }
+interface IItem { fn value(&self) -> u32; }
 /// Owned inputs and converted outputs follow the ordinary result protocol.
 interface IComplete {
     fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>,
-        choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Result<Choice>;
-    fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> Result<u32>;
-    fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
+        choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Choice;
+    fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> u32;
+    fn excessive(&mut self, first: ComBox<IItem>) -> [CountAtom; 100000];
     /// Replaces one owner and completes a direct and a converted output together.
-    fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> Result<ComBox<IItem>>;
+    fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> ComBox<IItem>;
     #[scoped]
     fn visit_input(&self, item: ComBox<IItem>, flags: &[bool]) -> Option<&IItem>;
 }

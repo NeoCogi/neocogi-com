@@ -43,7 +43,7 @@ fn transport_and_local_deserialization_are_separate_capabilities() {
     let source = r#"
         interface IToken {}
         struct Snapshot { token: ComArc<IToken> }
-        interface IInput { fn accept(&mut self, value: &Snapshot) -> Result<()>; }
+        interface IInput { fn accept(&mut self, value: &Snapshot); }
         struct Unused<T> { value: T }
     "#;
     let module = parse_module(Path::new("proof/operations.ncidl"), source).unwrap();

@@ -116,7 +116,7 @@ fn printed_object_bindings_keep_storage_and_support_names_private() {
         struct ExclusiveComObject;
     "#,
     );
-    generated += &super::name_ownership_tests::contract("interface IValue { fn value(&self) -> Result<u32>; }");
+    generated += &super::name_ownership_tests::contract("interface IValue { fn value(&self) -> u32; }");
     for (name, options) in [
         ("Shared", quote! { interfaces(IValue) }),
         ("Exclusive", quote! { IValue, ownership = exclusive }),

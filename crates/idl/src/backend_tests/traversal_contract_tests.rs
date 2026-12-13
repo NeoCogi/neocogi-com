@@ -7,10 +7,10 @@ use std::{fmt::Write, fs, path::Path, process::Command};
 #[test]
 fn metadata_diamond_order_and_independent_com_calls() {
     let source = "struct Alpha { value: u32 } struct Zeta { nested: Alpha }
-        interface Base { fn base(&self) -> Result<u32>; }
-        interface Left: Base { fn left(&self) -> Result<u32>; fn get(&self) -> Result<u32>; }
-        interface Right: Base { fn get(&self) -> Result<u32>; fn right(&self) -> Result<u32>; }
-        interface Leaf: Left + Right { fn echo(&self, value: Zeta) -> Result<Zeta>; }";
+        interface Base { fn base(&self) -> u32; }
+        interface Left: Base { fn left(&self) -> u32; fn get(&self) -> u32; }
+        interface Right: Base { fn get(&self) -> u32; fn right(&self) -> u32; }
+        interface Leaf: Left + Right { fn echo(&self, value: Zeta) -> Zeta; }";
     let emit = || {
         let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/order.ncidl"), source).unwrap()]).unwrap();
         crate::generate_rust_with_source_map(&graph, "proof.order").unwrap().source
@@ -100,8 +100,8 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
     let mut implementations = String::new();
     for parent in 0..PARENTS {
         let method = match parent {
-            0 => "fn first(&self) -> Result<u32>;",
-            383 => "fn last(&self) -> Result<u32>;",
+            0 => "fn first(&self) -> u32;",
+            383 => "fn last(&self) -> u32;",
             _ => "",
         };
         writeln!(schema, "interface I{parent} {{ {method} }}").unwrap();

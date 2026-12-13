@@ -22,19 +22,20 @@ impl contracts::Calculator for Calculator {
         left.checked_add(right).ok_or(NC_E_OUT_OF_RANGE)
     }
 
-    fn find_label(&self, found: bool) -> Option<ComArc<INcStringAbi>> {
-        (found && self.labeled.get()).then(|| NcString::from_utf8_str("calculator"))
+    fn find_label(&self, found: bool) -> Result<Option<ComArc<INcStringAbi>>, NcStatus> {
+        Ok((found && self.labeled.get()).then(|| NcString::from_utf8_str("calculator")))
     }
 
     fn load_label(&self, key: i32) -> Result<Option<ComArc<INcStringAbi>>, NcStatus> {
         if key < 0 {
             return Err(NC_E_INVALID_ARG);
         }
-        Ok(self.find_label(key == 0))
+        self.find_label(key == 0)
     }
 
-    fn invalidate(&self) {
+    fn invalidate(&self) -> Result<(), NcStatus> {
         self.labeled.set(false);
+        Ok(())
     }
 }
 

@@ -10,5 +10,5 @@ struct ConsumerOptions {
 /// Factory proving cross-module value, interface, and class references.
 interface ConsumerFactory: IMeasured {
     /// Creates an object declared by the exact linked dependency revision.
-    fn create(&self, options: ConsumerOptions, events: &ExtentBinding) -> Result<ComArc<ExampleObject>>;
+    fn create(&self, options: ConsumerOptions, events: &ExtentBinding) -> ComArc<ExampleObject>;
 }

@@ -2,7 +2,7 @@
 /// Consumer expects a 32-bit value.
 interface ConsumerIBaseValue {
     /// Reads the old contract's scalar.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }
 
 #[id("06f55665-a092-519b-816f-0fb1c71966b4")]
@@ -15,7 +15,7 @@ interface ConsumerIValue: ConsumerIBaseValue {
 /// The surrounding local contract only names the value IID.
 interface ConsumerIExchange {
     /// Calls must validate the value against the producer's full contract.
-    fn accept(&self, value: &ConsumerIValue) -> Result<()>;
+    fn accept(&self, value: &ConsumerIValue);
     /// Returned values must be checked against the consumer's full contract.
-    fn produce(&self) -> Result<ComArc<ConsumerIValue>>;
+    fn produce(&self) -> ComArc<ConsumerIValue>;
 }

@@ -61,10 +61,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
             quote! { ComRef }
         };
         let borrow = quote! { ::core::option::Option<#nc::#handle<#lifetime, #interface_ty>> };
-        let delivery = match method.projection {
-            crate::ReturnProjection::Direct => borrow,
-            crate::ReturnProjection::Fallible => quote! { ::core::result::Result<#borrow, #nc::NcStatus> },
-        };
+        let delivery = quote! { ::core::result::Result<#borrow, #nc::NcStatus> };
         return quote! {
             #(#docs)*
             fn #name<#result>(
@@ -74,11 +71,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         };
     }
     let output = &method.ok.rust_ty;
-    let returns = match (method.projection, &method.ok.kind) {
-        (crate::ReturnProjection::Fallible, _) => quote! { -> ::core::result::Result<#output, #nc::NcStatus> },
-        (crate::ReturnProjection::Direct, model::AbiReturnKind::Void) => quote! {},
-        (crate::ReturnProjection::Direct, _) => quote! { -> #output },
-    };
+    let returns = quote! { -> ::core::result::Result<#output, #nc::NcStatus> };
     quote! { #(#docs)* fn #name (#receiver, #(#parameters),*) #returns; }
 }
 

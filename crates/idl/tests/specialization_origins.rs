@@ -41,7 +41,7 @@ fn specialization_cache_checks_meaning_before_reusing_a_uuid() {
                     #[id("{id}")] struct Alias {{ owned: String }}
                     struct Boxed<T> {{ {fields} }}
                     struct BSecond {{ value: Boxed<{second}> }}
-                    interface Calls {{ fn send(&mut self, value: BSecond) -> Result<()>; }}
+                    interface Calls {{ fn send(&mut self, value: BSecond); }}
                 "#
                 );
                 let unrelated = format!("struct AFirst {{ value: Boxed<{first}> }}");
@@ -60,7 +60,7 @@ fn specialization_cache_checks_meaning_before_reusing_a_uuid() {
         #[id("{scalar}")] struct Alias {{ owned: String }}
         struct Boxed<T> {{ value: T }}
         struct BSecond {{ value: Boxed<Alias> }}
-        interface Calls {{ fn send(&mut self, value: BSecond) -> Result<()>; }}
+        interface Calls {{ fn send(&mut self, value: BSecond); }}
     "#
     );
     let error = resolve_modules(vec![module("proof/collision.ncidl", &source)]).unwrap_err().to_string();

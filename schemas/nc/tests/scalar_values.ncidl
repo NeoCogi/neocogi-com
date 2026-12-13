@@ -30,11 +30,11 @@ struct Values {
 /// Production generated wrappers and thunks exercise scalars through actual ABI slots.
 interface IScalars {
     /// Preserves valid byte values and rejects all undeclared wire values.
-    fn byte(&self, value: Byte) -> Result<Byte>;
+    fn byte(&self, value: Byte) -> Byte;
     /// Every combination of the two known bits is valid.
-    fn flags(&self, value: TestOptions) -> Result<TestOptions>;
+    fn flags(&self, value: TestOptions) -> TestOptions;
     /// High unsigned flag bits survive raw calls.
-    fn tiny(&self, value: TinyFlags) -> Result<TinyFlags>;
+    fn tiny(&self, value: TinyFlags) -> TinyFlags;
     /// Aggregate conversion cannot bypass its scalar fields' checks.
-    fn values(&self, value: Values) -> Result<Values>;
+    fn values(&self, value: Values) -> Values;
 }

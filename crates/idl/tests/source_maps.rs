@@ -20,12 +20,12 @@ struct Changed { text: String }
 enum Completed { Accepted { text: String }, Cancelled }
 "#;
 /// Both authored and synthesized interfaces originate in this separate part.
-const WIDGETS: &str = r#"interface IStream<T> { fn post(&mut self, value: &T) -> Result<()>; }
+const WIDGETS: &str = r#"interface IStream<T> { fn post(&mut self, value: &T); }
 interface Textbox: IStream<Changed> {
-    fn resize(&mut self, size: Size) -> Result<()>;
+    fn resize(&mut self, size: Size);
 }
 interface Widgets {
-    fn textbox(&self) -> Result<ComArc<Textbox>>;
+    fn textbox(&self) -> ComArc<Textbox>;
 }
 "#;
 
@@ -106,7 +106,7 @@ fn source_maps_are_deterministic_and_round_trip() {
 #[test]
 fn shared_reflection_keeps_supplier_origins_and_requesting_interfaces() {
     let provider = "struct Record { item: u32 } enum Choice: u8 { Named { key: u32 }, Tuple(Record) }
-        interface Base { fn get(&self) -> Result<Choice>; }";
+        interface Base { fn get(&self) -> Choice; }";
     let requester = "extern proof.provider;
         interface First: proof::provider::Base {}
         interface Second: proof::provider::Base {}";
@@ -160,7 +160,7 @@ fn wide_value_reflection_is_emitted_once_per_projection() {
     }
     schema.push_str(" } ");
     for interface in 0..32 {
-        write!(schema, "interface Face{interface} {{ fn get(&self) -> Result<Common>; }}").unwrap();
+        write!(schema, "interface Face{interface} {{ fn get(&self) -> Common; }}").unwrap();
     }
     let graph = resolve_modules(vec![neocogi_idl::parse_module(Path::new("audit/wide.ncidl"), &schema).unwrap()]).unwrap();
     let rust = neocogi_idl::generate_rust(&graph, "audit.wide").unwrap();
@@ -237,7 +237,7 @@ fn pure_generation_keeps_distinct_native_parts_and_rejects_true_duplicates() {
 #[test]
 fn imported_bindings_keep_their_local_import_origin() {
     let dependency = neocogi_idl::parse_module(Path::new("example/value.ncidl"), "struct Value { value: u32 }").unwrap();
-    let text = "extern example.value;\nuse example.value::Value;\ninterface Reader { fn read(&self) -> Result<Value>; }";
+    let text = "extern example.value;\nuse example.value::Value;\ninterface Reader { fn read(&self) -> Value; }";
     let consumer = neocogi_idl::parse_module(Path::new("example/consumer.ncidl"), text).unwrap();
     let graph = resolve_modules(vec![dependency, consumer]).unwrap();
     let generated = generate_rust_with_source_map(&graph, "example.consumer").unwrap();
@@ -305,7 +305,7 @@ fn cargo_maps_resolve_transitive_templates_and_bundled_sources() {
         "[workspace]\nresolver='2'\nmembers=['maps-implementation','maps-bridge','maps-host']\n",
     )
     .unwrap();
-    let first = "extern origin.bridge; use origin.bridge::{Derived, First};\ninterface Counter: Derived<u32> {}\nstruct Item { value: Option<u32> }\nextern neocogi.com.serialization; use neocogi.com.serialization::DiagnosticInfo;\nstruct Diagnostic { value: DiagnosticInfo }\ninterface Plain { fn read(&self) -> Result<u32>; }\n";
+    let first = "extern origin.bridge; use origin.bridge::{Derived, First};\ninterface Counter: Derived<u32> {}\nstruct Item { value: Option<u32> }\nextern neocogi.com.serialization; use neocogi.com.serialization::DiagnosticInfo;\nstruct Diagnostic { value: DiagnosticInfo }\ninterface Plain { fn read(&self) -> u32; }\n";
     let second = "use origin.bridge::Second;\nstruct Both { first: First, second: Second }\n";
     let implementation_root = if cfg!(unix) { r"idl\implementation" } else { "idl" };
     let source_part = if cfg!(unix) { r"body\template.ncidl" } else { "template.ncidl" };
@@ -314,7 +314,7 @@ fn cargo_maps_resolve_transitive_templates_and_bundled_sources() {
             "maps-implementation",
             "origin.generic",
             "origin/generic",
-            "interface Value<T> { fn get(&self) -> Result<T>; }",
+            "interface Value<T> { fn get(&self) -> T; }",
             None,
         ),
         (
@@ -643,7 +643,7 @@ fn projected_weak_members_keep_their_authored_source_locations() {
 /// origins may move independently of complete application spans used by diagnostics.
 #[test]
 fn imported_and_phantom_specializations_separate_definitions_from_use_sites() {
-    let templates = "/* café 😀 */ struct Stored<T> { item: T }\ninterface Phantom<T> {}\ninterface Getter<T> { fn get(&self) -> Result<T>; }";
+    let templates = "/* café 😀 */ struct Stored<T> { item: T }\ninterface Phantom<T> {}\ninterface Getter<T> { fn get(&self) -> T; }";
     let consumer = "extern origins.templates; use origins.templates::{Stored, Phantom, Getter};\nstruct Size { width: u32 }\nstruct Bundle { stored: Stored<Size> }\ninterface Reader: Getter<Size> + Phantom<Size> {}";
     let mut first_fingerprint = None;
     // Shifts in both authored files and the template's physical path must change
@@ -735,7 +735,7 @@ fn imported_and_phantom_specializations_separate_definitions_from_use_sites() {
 #[test]
 fn grouped_interface_imports_preserve_each_origin_and_later_member_offsets() {
     let owner = neocogi_idl::parse_module(Path::new("proof/base.ncidl"), "interface IBase {} struct Value { value: u32 }").unwrap();
-    let a = "extern proof.base; use proof.base::IBase; interface Later { fn get(&self) -> Result<u32>; }";
+    let a = "extern proof.base; use proof.base::IBase; interface Later { fn get(&self) -> u32; }";
     let z = "use proof.base::Value;";
     let consumer = parse_module_parts(
         Path::new("proof/consumer"),

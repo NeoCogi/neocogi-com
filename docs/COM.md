@@ -148,15 +148,15 @@ struct Extent {
 }
 
 interface IMeasured {
-    fn extent(&self) -> Result<Extent>;
+    fn extent(&self) -> Extent;
 }
 
 interface ExampleObject: IMeasured {
-    fn resize(&self, extent: Extent) -> Result<()>;
+    fn resize(&self, extent: Extent);
 }
 
 interface ExampleFactory {
-    fn create(&self, extent: Extent) -> Result<ComArc<ExampleObject>>;
+    fn create(&self, extent: Extent) -> ComArc<ExampleObject>;
 }
 ```
 
@@ -347,9 +347,9 @@ shared storage and take the needed field access inside the implementation. Use
   allocation header manages shared lifetime. Inherited views keep the original
   pair and use the checked base interface's wrapper and signed permissions. A shared query or a consuming boxed upcast selects
   an owning view with the exact base table.
-- `fn invalidate(&mut self)` and `fn flush(&mut self) -> Result<()>` both
-  use only the native status. The direct method discards the status and the
-  checked method returns it.
+- A unit method uses only the native status. Rust exposes it with
+  `Result<(), NcStatus>`. An authored `T` return uses `Result<T, NcStatus>`
+  in Rust.
 - `fn count(&self) -> u32` uses an ordinary result slot on success. A scoped
   getter gives a `ComRef` or `ComMut` to a synchronous Rust callback.
   Successful absence leaves the Rust callback uncalled.

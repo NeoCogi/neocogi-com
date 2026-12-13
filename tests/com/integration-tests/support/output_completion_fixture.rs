@@ -109,10 +109,10 @@ impl IComplete for Receiver {
         &self,
         item: ComBox<IItemAbi>,
         flags: NcCopyFromBufferOffset<'_, bool>,
-        callback: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IItemAbi>>) -> R,
+        callback: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
     ) -> R {
         self.calls.fetch_add(1, SeqCst);
-        callback(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()))
+        callback(Ok(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref())))
     }
 }
 
@@ -164,11 +164,11 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
     let probe = Probe::start(Some(0));
     let failed = ICompleteAbi::with_visit_input(receiver.as_com_ref(), first, flags, visit);
     assert!(probe.finish().attempts > 0);
-    assert_eq!(failed, None);
+    assert_eq!(failed, Err(neocogi_com_sdk::NC_E_OUT_OF_MEMORY));
     assert_eq!(calls.load(SeqCst), 0);
     assert_eq!(visits.load(SeqCst), 0);
     assert_eq!(drops.load(SeqCst), 1);
-    assert_eq!(ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit), Some(42));
+    assert_eq!(ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit), Ok(Some(42)));
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(visits.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 2);

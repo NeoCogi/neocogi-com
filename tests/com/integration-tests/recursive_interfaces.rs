@@ -138,15 +138,15 @@ pub struct Pair {
 }
 
 impl ILeft for Pair {
-    fn right(&self) -> Option<ComArc<IRightAbi>> {
-        self.right.clone()
+    fn right(&self) -> Result<Option<ComArc<IRightAbi>>, NcStatus> {
+        Ok(self.right.clone())
     }
 }
 
 impl IRight for Pair {
     /// Leaves ownership acyclic while exercising the second thunk.
-    fn left(&self) -> Option<ComArc<ILeftAbi>> {
-        None
+    fn left(&self) -> Result<Option<ComArc<ILeftAbi>>, NcStatus> {
+        Ok(None)
     }
 }
 
@@ -158,11 +158,11 @@ fn self_and_mutual_references_compile_and_preserve_identity() {
     assert_eq!(node.query::<IUnknown>().unwrap().as_raw(), echoed.query::<IUnknown>().unwrap().as_raw());
     let right = ComArc::<IRightAbi>::new(Pair { right: None });
     let left = ComArc::<ILeftAbi>::new(Pair { right: Some(right.clone()) });
-    assert!(right.query::<ILeftAbi>().unwrap().right().is_none());
-    let returned = left.right().unwrap();
+    assert!(right.query::<ILeftAbi>().unwrap().right().unwrap().is_none());
+    let returned = left.right().unwrap().unwrap();
     drop(left);
     assert_eq!(returned.as_raw(), right.as_raw());
-    assert!(returned.left().is_none());
+    assert!(returned.left().unwrap().is_none());
 }
 
 /// Deliberately inconsistent dependency metadata exercises the raw boundary

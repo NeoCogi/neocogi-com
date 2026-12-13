@@ -12,8 +12,8 @@ fn templates() -> Module {
     module(
         "test/transport.ncidl",
         r#"
-        interface IReceiver<T> { fn post(&mut self, message: &T) -> Result<()>; }
-        interface IStream<T> { fn attach(&mut self, queue: &IReceiver<T>) -> Result<()>; }
+        interface IReceiver<T> { fn post(&mut self, message: &T); }
+        interface IStream<T> { fn attach(&mut self, queue: &IReceiver<T>); }
     "#,
     )
 }
@@ -33,9 +33,9 @@ fn consumer(name: &str, extra: &str) -> Module {
         extern test.messages;
         use test.transport::IStream;
         use test.messages::Event;
-        interface IObject {{ fn value(&self) -> Result<u32>; }}
+        interface IObject {{ fn value(&self) -> u32; }}
         interface Object: IObject + IStream<Event> {{}}
-        interface Factory {{ fn create(&self) -> Result<ComArc<Object>>; }}
+        interface Factory {{ fn create(&self) -> ComArc<Object>; }}
         {extra}
     "#
         ),
@@ -108,7 +108,7 @@ fn generic_interface_accepts_scalar_arguments_in_valid_positions() {
     let source = module(
         "test/scalars.ncidl",
         r#"
-        interface IValue<T> { fn get(&self) -> Result<T>; fn set(&self, value: T) -> Result<()>; }
+        interface IValue<T> { fn get(&self) -> T; fn set(&self, value: T); }
         interface Counter: IValue<u32> {}
     "#,
     );
@@ -123,7 +123,7 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
     use std::{fs, process::Command};
     let template = module(
         "proof/contracts.ncidl",
-        "interface IValue<T> { fn get(&self) -> Result<T>; fn set(&self, value: T) -> Result<()>; }",
+        "interface IValue<T> { fn get(&self) -> T; fn set(&self, value: T); }",
     );
     let source = "extern proof.contracts; use proof.contracts::IValue; interface Counter: IValue<u32> {}";
     let graph = resolve_modules(vec![template, module("proof/producer.ncidl", source), module("proof/consumer.ncidl", source)]).unwrap();
@@ -216,7 +216,7 @@ fn generic_values_reject_invalid_closed_layout_and_ownership() {
         "enum Choice<T> { Value(T) } struct Bad { value: Choice<u32, bool> }",
         "struct Grow<T> { children: Vec<Grow<Option<T>>> } struct Bad { value: Grow<u32> }",
         "struct Marker<T> { value: u32 } struct Bad { value: Marker<ComArc<u32>> }",
-        "struct Boxed<T> { value: T } interface IBad { fn get(&self) -> Result<Boxed<String>>; }",
+        "struct Boxed<T> { value: T } interface IBad { fn get(&self) -> Boxed<String>; }",
     ] {
         let source = module("proof/bad.ncidl", &format!("interface IToken {{}} {body}"));
         assert!(resolve_modules(vec![source]).is_err(), "must reject {body}");
@@ -237,8 +237,8 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         struct Node<T> { value: T, children: Vec<Node<T>> }
         enum Change<T>: u8 { Set(T), Clear }
         struct Handle<I> { object: ComArc<I> }
-        interface IValueReceiver<T> { fn accept(&mut self, value: &T) -> Result<()>; }
-        interface IExchange<T> { fn roundtrip(&self, value: T) -> Result<T>; }
+        interface IValueReceiver<T> { fn accept(&mut self, value: &T); }
+        interface IExchange<T> { fn roundtrip(&self, value: T) -> T; }
     "#;
     // Each declaration selects its own binder names, including recursive uses.
     // Only spelling changes; the consumer is compiled from a separate graph.
@@ -247,17 +247,17 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         struct Node<Item> { value: Item, children: Vec<Node<Item>> }
         enum Change<Payload>: u8 { Set(Payload), Clear }
         struct Handle<Object> { object: ComArc<Object> }
-        interface IValueReceiver<Item> { fn accept(&mut self, value: &Item) -> Result<()>; }
-        interface IExchange<Value> { fn roundtrip(&self, value: Value) -> Result<Value>; }
+        interface IValueReceiver<Item> { fn accept(&mut self, value: &Item); }
+        interface IExchange<Value> { fn roundtrip(&self, value: Value) -> Value; }
     "#;
     let consumer_source = r#"
         extern proof.templates;
         use proof.templates::{Pair, Node, Change, Handle, IExchange, IValueReceiver};
 
-        interface ExchangeFactory { fn create(&self, events: &Option<u32>) -> Result<ComArc<Exchange>>; }
+        interface ExchangeFactory { fn create(&self, events: &Option<u32>) -> ComArc<Exchange>; }
         interface Exchange: IExchange<Pair<bool, bool>> {}
         interface Receiver: IValueReceiver<Change<Node<String>>> {}
-        interface IData { fn inspect(&self, owner: &Handle<IUnknown>) -> Result<()>; }
+        interface IData { fn inspect(&self, owner: &Handle<IUnknown>); }
     "#;
     // Resolve independently: accidental dependence on the other consumer's
     // generated declarations cannot make this ABI compatibility proof pass.

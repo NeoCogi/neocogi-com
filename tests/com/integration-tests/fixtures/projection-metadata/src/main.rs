@@ -60,7 +60,7 @@ fn print_inspection() {
 /// Both compiled descriptor formats must describe each authored borrow.
 #[cfg(feature = "inspect")]
 fn check_borrow_metadata() {
-    use neocogi_com_sdk::idl_metadata::{MethodType, ReturnProjection};
+    use neocogi_com_sdk::idl_metadata::MethodType;
     use neocogi_com_sdk::{
         NcAbiPassingDescriptor, NcAbiReceiver, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
         NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
@@ -82,7 +82,6 @@ fn check_borrow_metadata() {
         (
             "loan_optional_mut",
             NcAbiReceiver::Mutable,
-            ReturnProjection::Fallible,
             Some((NC_ABI_PASSING_OPTIONAL_COM_MUT, MethodType::OptionalMutableBorrowedInterface(borrow))),
             NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
             MethodType::OptionalMutableBorrowedInterfaceResult(borrow),
@@ -91,7 +90,6 @@ fn check_borrow_metadata() {
         (
             "loan_read",
             NcAbiReceiver::Shared,
-            ReturnProjection::Direct,
             None,
             NC_ABI_PASSING_COM_REF_OUT,
             MethodType::BorrowedInterfaceResult(borrow),
@@ -100,7 +98,6 @@ fn check_borrow_metadata() {
         (
             "loan_find",
             NcAbiReceiver::Shared,
-            ReturnProjection::Direct,
             Some((NC_ABI_PASSING_COM_REF, MethodType::BorrowedInterface(borrow))),
             NC_ABI_PASSING_OPTIONAL_COM_REF_OUT,
             MethodType::OptionalBorrowedInterfaceResult(borrow),
@@ -109,7 +106,6 @@ fn check_borrow_metadata() {
         (
             "loan_write",
             NcAbiReceiver::Mutable,
-            ReturnProjection::Direct,
             Some((NC_ABI_PASSING_COM_MUT, MethodType::MutableBorrowedInterface(borrow))),
             NC_ABI_PASSING_COM_MUT_OUT,
             MethodType::MutableBorrowedInterfaceResult(borrow),
@@ -118,7 +114,6 @@ fn check_borrow_metadata() {
         (
             "loan_visit",
             NcAbiReceiver::Shared,
-            ReturnProjection::Direct,
             Some((NC_ABI_PASSING_OPTIONAL_COM_REF, MethodType::OptionalBorrowedInterface(borrow))),
             NC_ABI_PASSING_SCOPED_COM_REF_OUT,
             MethodType::ScopedBorrowedInterface(borrow),
@@ -127,7 +122,6 @@ fn check_borrow_metadata() {
         (
             "loan_visit_mut",
             NcAbiReceiver::Shared,
-            ReturnProjection::Fallible,
             None,
             NC_ABI_PASSING_SCOPED_COM_MUT_OUT,
             MethodType::ScopedMutableBorrowedInterface(borrow),
@@ -136,7 +130,6 @@ fn check_borrow_metadata() {
         (
             "transfer_read",
             NcAbiReceiver::Shared,
-            ReturnProjection::Direct,
             None,
             NC_ABI_PASSING_COM_REF_OUT,
             MethodType::BorrowedInterfaceResult(transfer),
@@ -145,7 +138,6 @@ fn check_borrow_metadata() {
         (
             "transfer_visit",
             NcAbiReceiver::Shared,
-            ReturnProjection::Direct,
             None,
             NC_ABI_PASSING_SCOPED_COM_REF_OUT,
             MethodType::ScopedBorrowedInterface(transfer),
@@ -170,7 +162,7 @@ fn check_borrow_metadata() {
     assert_eq!(rust.names.interface(borrow), Some((ILoanAbi::IDL_INTERFACE.identity, "test.projection.ILoan")));
     assert_eq!(rust.names.interface(transfer), Some((ITransferLoanAbi::IDL_INTERFACE.identity, "test.projection.ITransferLoan")));
 
-    for ((native, rust), (name, receiver, projection, input, native_result, rust_result, (threading, identity))) in
+    for ((native, rust), (name, receiver, input, native_result, rust_result, (threading, identity))) in
         inherited.iter().chain(own).zip(rust.methods).zip(expected)
     {
         let passing = |tag| NcAbiPassingDescriptor { tag, threading };
@@ -181,7 +173,6 @@ fn check_borrow_metadata() {
         assert_eq!(native.returns.ty, identity, "{name}");
         assert_eq!(rust.name, name);
         assert_eq!(rust.receiver, receiver, "{name}");
-        assert_eq!(rust.return_projection, projection, "{name}");
         assert_eq!(rust.returns, rust_result, "{name}");
         let count = usize::from(input.is_some());
         assert_eq!(native.param_count as usize, count, "{name}");

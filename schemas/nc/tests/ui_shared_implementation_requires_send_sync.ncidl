@@ -1,5 +1,5 @@
 #[threading(shared)]
 #[id("9c43d209-3ae4-5865-9d8f-62a8f3a616b3")]
 interface ISharedRequiresSendSync {
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }

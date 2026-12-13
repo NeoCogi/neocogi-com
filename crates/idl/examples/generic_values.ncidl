@@ -5,7 +5,7 @@ use neocogi.lang::Option;
 /// A live capability whose implementation is not a persistence value.
 interface IToken {
     /// Reads a value from the supplied implementation.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }
 
 /// The same generic enum can contain copied scalars, owned text, or owned COM refs.
@@ -23,11 +23,11 @@ struct OptionalValues {
 /// Demonstrates copied and borrowed use sites of the same ordinary enum template.
 interface IValues {
     /// Copies a finite optional scalar in both directions.
-    fn number(&self, value: Option<u32>) -> Result<Option<u32>>;
+    fn number(&self, value: Option<u32>) -> Option<u32>;
     /// Borrows the active text; the receiver acquires data before retaining it.
-    fn text(&self, value: &Option<String>) -> Result<()>;
+    fn text(&self, value: &Option<String>);
     /// Borrows a tagged capability; absence has its own enum tag.
-    fn capability(&self, value: &Option<ComArc<IToken>>) -> Result<u32>;
+    fn capability(&self, value: &Option<ComArc<IToken>>) -> u32;
     /// Borrows an array of independently checked optional boolean elements.
-    fn flags(&self, values: &[Option<bool>]) -> Result<u32>;
+    fn flags(&self, values: &[Option<bool>]) -> u32;
 }

@@ -42,7 +42,7 @@ Every boundary conversion follows the same rules:
   the target expires. Decoding acquires one strong or weak reference,
   respectively, while the producer's borrow is live.
 
-Root `Result<()>` remains a status-only method result with no output slot. A
+An omitted return or an explicit `-> ()` has only a call status. A
 named unit-containing result has real checked output storage. Bare unit method
 parameters remain excluded; nested value support does not add that input form.
 
@@ -439,7 +439,7 @@ struct Node {
 }
 
 interface ITreeSink {
-    fn accept(&mut self, value: &Node) -> Result<()>;
+    fn accept(&mut self, value: &Node);
 }
 ```
 

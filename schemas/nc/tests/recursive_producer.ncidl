@@ -2,7 +2,7 @@
 /// The producer's revision returns 64 bits, so its full signature differs.
 interface ProducerIBaseValue {
     /// Reads the producer's scalar.
-    fn value(&self) -> Result<u64>;
+    fn value(&self) -> u64;
 }
 
 #[id("06f55665-a092-519b-816f-0fb1c71966b4")]
@@ -15,7 +15,7 @@ interface ProducerIValue: ProducerIBaseValue {
 /// Same local method contract as the consumer, with producer-side checks.
 interface ProducerIExchange {
     /// Rejects a borrowed value with the wrong full identity before dispatch.
-    fn accept(&self, value: &ProducerIValue) -> Result<()>;
+    fn accept(&self, value: &ProducerIValue);
     /// Transfers a reference which the consumer must reject and release.
-    fn produce(&self) -> Result<ComArc<ProducerIValue>>;
+    fn produce(&self) -> ComArc<ProducerIValue>;
 }

@@ -252,7 +252,7 @@ references may be borrowed as `&Record` and recursively acquired by the receiver
 
 `ComWeak<I>` names shared weak ownership. Its target follows the same
 closed-contract and threading rules as `ComArc<I>`. Use `&ComWeak<I>` for a
-required checked owner borrow and `Result<ComWeak<I>>` to return a weak credit.
+required checked owner borrow and `ComWeak<I>` to return a weak credit.
 Borrowed records can carry weak fields nested through arrays, sequences, options
 and generic values. Decoding such a field retains one weak credit from its
 already admitted wire value. Both kinds of borrow can carry an expired token.
@@ -260,8 +260,8 @@ By-value weak inputs and copied weak values are rejected. Weak fields have no
 implicit persistence codec and retain their ownership in design metadata.
 
 Core capabilities `IUnknown`, `INcBytes`, and `INcString` need no imported module.
-For example, `Result<ComArc<INcString>>` returns an owned COM string object;
-`String` in a record is owned text data. `Result<String>` is rejected rather than
+For example, `ComArc<INcString>` returns an owned COM string object;
+`String` in a record is owned text data. a method result declared as `-> String` is rejected rather than
 silently changing its meaning to an object. Exact core interface signatures are
 included in contract signatures. `Guid` is the copied `NcGuid` type. These names
 and `ComArc` are reserved and cannot be shadowed.
@@ -340,7 +340,7 @@ types for semantic distinctions that the IDL cannot express.
 
 `Option<T>` comes from the bundled [ordinary IDL enum](stdlib/neocogi/lang.ncidl).
 It follows lexical lookup and normal specialization in values. Method-root
-optional interface slots use the [two-word optional call contract](../../docs/contracts/IDL_MODULES.md#interface-borrows-and-return-projections). See the
+optional interface slots use the [two-word optional call contract](../../docs/contracts/IDL_MODULES.md#interface-borrows-and-method-results). See the
 [generic value guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/IDL_GENERIC_VALUES.md) and
 [compiled example](examples/generic_values.ncidl) for collection constructors,
 borrowed optional COM capabilities, and the remaining explicit limitations.

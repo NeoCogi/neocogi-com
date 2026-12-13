@@ -19,8 +19,6 @@ pub struct AbiMethod {
     pub args: Vec<AbiArg>,
     /// Successful payload; failure is always represented by `NcStatus`.
     pub ok: AbiReturn,
-    /// Rust projection of the raw call status, independent of the C slot.
-    pub projection: crate::ReturnProjection,
 }
 
 /// Borrowing mode declared by one COM method receiver.
@@ -103,7 +101,7 @@ pub enum InterfaceBorrow {
 
 /// Successful method return and its ABI lowering.
 pub struct AbiReturn {
-    /// Success type exposed directly or through the authored `Result`.
+    /// NCIDL success type carried by the generated Rust result.
     pub rust_ty: Type,
     /// Raw output-pointee type, or unit for a status-only method.
     pub abi_ty: Type,

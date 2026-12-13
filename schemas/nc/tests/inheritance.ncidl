@@ -2,42 +2,42 @@
 /// A predicate whose method used to collide with `ComArc::is`.
 interface PredicateIPredicate {
     /// Exercises ordinary generated dispatch for the verb `is`.
-    fn is(&self) -> Result<bool>;
+    fn is(&self) -> bool;
 }
 
 #[id("32227985-ee04-56c2-95ca-eb3807117b58")]
 /// Common widget contract, including a recursive return to its derived type.
 interface ContractIWidget {
     /// Observes the shared concrete state.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
     /// Returns another button without making ABI signatures recursively expand.
-    fn button(&self) -> Result<ComArc<IButton>>;
+    fn button(&self) -> ComArc<IButton>;
 }
 
 #[id("ad99d1d8-360d-5cda-aa4f-59453f44a31b")]
 /// Required sibling projection inherited transitively by the toggle contract.
 interface IAudit {
     /// Observes whether the allocation's authoritative value is nonzero.
-    fn active(&self) -> Result<bool>;
+    fn active(&self) -> bool;
 }
 
 #[id("397bf76d-0a92-5656-93ae-1921414a3e2a")]
 /// Adds one slot after the complete widget prefix.
 interface IButton: ContractIWidget + IAudit {
     /// Changes state observed through all projections.
-    fn set_value(&self, value: u32) -> Result<()>;
+    fn set_value(&self, value: u32);
 }
 
 #[id("220bfbc8-9bcb-5c0c-aed3-f6901a00c6c1")]
 /// A second level verifies recursive vtables and inherited wrapper lookup.
 interface IToggle: IButton {
     /// Copies a base value through a checked borrowed argument.
-    fn copy_value(&self, source: &ContractIWidget) -> Result<()>;
+    fn copy_value(&self, source: &ContractIWidget);
 }
 
 #[id("cdd59aae-c8a3-57cb-a507-36da69d84fda")]
 /// A fixture for forwarding an established required borrow to its implementation.
 interface PairInputsIAcceptPair {
     /// Reports whether the implementation received the expected object and table.
-    fn accept(&self, value: &IUnknown) -> Result<bool>;
+    fn accept(&self, value: &IUnknown) -> bool;
 }

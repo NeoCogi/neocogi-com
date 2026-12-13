@@ -36,7 +36,7 @@ fn nominal_metadata_collectors_fit_a_small_stack() {
                 let mut source = String::new();
                 for i in 0..=edges {
                     let base = if i < edges { format!(": I{}", i + 1) } else { String::new() };
-                    writeln!(source, "interface I{i}{base} {{ fn m{i}(&self) -> Result<u32>; }}").unwrap();
+                    writeln!(source, "interface I{i}{base} {{ fn m{i}(&self) -> u32; }}").unwrap();
                 }
                 let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/metadata.ncidl"), &source).unwrap()]).unwrap();
                 let module = graph.module("proof.metadata").unwrap();
@@ -126,11 +126,11 @@ fn reachable_values_graphs_fit_a_small_stack() {
                 _ => panic!("unknown reachability case"),
             };
             let source = match case.as_str() {
-                "cycle" => "struct Zeta { next: Vec<Zeta>, later: Alpha } struct Alpha { value:u32 } interface Root { fn read(&self, value: &Zeta) -> Result<()>; }".into(),
+                "cycle" => "struct Zeta { next: Vec<Zeta>, later: Alpha } struct Alpha { value:u32 } interface Root { fn read(&self, value: &Zeta); }".into(),
                 "phantom" => "struct Alpha { value:u32 } interface Phantom<T> {} interface Root: Phantom<Alpha> {}".into(),
-                "enum" => "struct Alpha { value:u32 } struct Zeta { value:u32 } enum Event { Empty, First(Alpha), Second { value: Zeta } } interface Root { fn read(&self, value: &Event) -> Result<()>; }".into(),
+                "enum" => "struct Alpha { value:u32 } struct Zeta { value:u32 } enum Event { Empty, First(Alpha), Second { value: Zeta } } interface Root { fn read(&self, value: &Event); }".into(),
                 _ => {
-                    let mut source = String::from("interface Root { fn read(&self, value: &S0) -> Result<()>; }\n");
+                    let mut source = String::from("interface Root { fn read(&self, value: &S0); }\n");
                     for i in 0..count {
                         if i+1 == count {
                             writeln!(source,"struct S{i} {{ value: bool }}").unwrap();

@@ -3,5 +3,5 @@
 /// Ordinary service whose state is initialized in Rust.
 interface ServiceRootIService {
     /// Reads the sequence assigned to this acquisition.
-    fn sequence(&self) -> Result<u32>;
+    fn sequence(&self) -> u32;
 }

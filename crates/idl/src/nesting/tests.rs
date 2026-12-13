@@ -27,7 +27,7 @@ fn normalized_type_height_preserves_boundaries_for_slices() {
         format!("&[{element}]"),
         format!("&mut [{element}]"),
     ] {
-        let text = format!("interface Probe {{ fn put(&self, value: {wrapper}) -> Result<()>; }}");
+        let text = format!("interface Probe {{ fn put(&self, value: {wrapper}); }}");
         parse_module(Path::new("proof/limits.ncidl"), &text).unwrap();
     }
 }
@@ -139,7 +139,7 @@ fn excessive_and_unsupported_syntax_returns_errors_on_small_callers() {
                 format!("#[unknown = {}true] struct Deep {{ value: u8 }}", "!".repeat(4096)),
                 format!("enum Code: i32 {{ Bad = {}1 }}", "1 + ".repeat(4096)),
                 format!("interface Bad {{ fn read(&self) -> Result<()> {{ {}true; }} }}", "!".repeat(4096)),
-                format!("interface Bad {{ fn read(&self, {}value: u8) -> Result<()>; }}", "value @ ".repeat(4096)),
+                format!("interface Bad {{ fn read(&self, {}value: u8); }}", "value @ ".repeat(4096)),
                 format!("{}u8{}", "(".repeat(groups), ")".repeat(groups)),
                 format!("{}u8", "(".repeat(groups)),
             ] {

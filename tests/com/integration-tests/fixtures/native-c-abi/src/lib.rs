@@ -83,12 +83,12 @@ impl INativeChoice for Choice {
         Ok(2)
     }
 
-    fn copied(&self, _mode: u32) -> NativeChoice {
-        NativeChoice::Flag(true)
+    fn copied(&self, _mode: u32) -> Result<NativeChoice, NcStatus> {
+        Ok(NativeChoice::Flag(true))
     }
 
     fn checked_copied(&self, mode: u32) -> Result<NativeChoice, NcStatus> {
-        Ok(self.copied(mode))
+        self.copied(mode)
     }
 }
 
@@ -496,7 +496,6 @@ mod callable_slots {
     use core::ffi::c_void;
     use std::{
         cell::{Cell, RefCell},
-        panic::{AssertUnwindSafe, catch_unwind},
     };
     use neocogi_com_sdk::{
         ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER,
@@ -514,8 +513,8 @@ mod callable_slots {
     }
 
     impl INativeCapability for Capability {
-        fn find(&self, mode: u32) -> Option<ComArc<INativeValueAbi>> {
-            (mode == 0).then(|| self.value.try_borrow().ok()?.clone()).flatten()
+        fn find(&self, mode: u32) -> Result<Option<ComArc<INativeValueAbi>>, NcStatus> {
+            self.load(mode)
         }
 
         fn load(&self, mode: u32) -> Result<Option<ComArc<INativeValueAbi>>, NcStatus> {
@@ -547,8 +546,8 @@ mod callable_slots {
             Ok(())
         }
 
-        fn invalidate_borrowed(&self, mut target: ComMut<'_, INativeBoxedActionsAbi>) {
-            target.invalidate();
+        fn invalidate_borrowed(&self, mut target: ComMut<'_, INativeBoxedActionsAbi>) -> Result<(), NcStatus> {
+            target.invalidate()
         }
 
         fn stable(&self, mode: u32) -> Result<Option<ComRef<'_, INativeValueAbi>>, NcStatus> {
@@ -559,8 +558,8 @@ mod callable_slots {
             }
         }
 
-        fn direct_loan(&self, mode: u32) -> Option<ComRef<'_, INativeValueAbi>> {
-            (mode == 0).then(|| self.stable.as_com_ref())
+        fn direct_loan(&self, mode: u32) -> Result<Option<ComRef<'_, INativeValueAbi>>, NcStatus> {
+            self.stable(mode)
         }
     }
 
@@ -574,12 +573,13 @@ mod callable_slots {
     }
 
     impl INativeBoxedActions for BoxedActions {
-        fn find(&self) -> Option<ComArc<INativeValueAbi>> {
-            self.value.clone()
+        fn find(&self) -> Result<Option<ComArc<INativeValueAbi>>, NcStatus> {
+            Ok(self.value.clone())
         }
 
-        fn invalidate(&mut self) {
+        fn invalidate(&mut self) -> Result<(), NcStatus> {
             self.value = None;
+            Ok(())
         }
 
         fn child(&self) -> Result<ComRef<'_, INativeBoxedActionsAbi>, NcStatus> {
@@ -590,8 +590,8 @@ mod callable_slots {
             self.child.as_mut().map(ComBox::as_com_mut).ok_or(NC_E_DROPPED)
         }
 
-        fn visit_child<R>(&mut self, callback: impl for<'borrow> FnOnce(Option<ComMut<'borrow, INativeBoxedActionsAbi>>) -> R) -> R {
-            callback(self.child.as_mut().map(ComBox::as_com_mut))
+        fn visit_child<R>(&mut self, callback: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, INativeBoxedActionsAbi>>, NcStatus>) -> R) -> R {
+            callback(Ok(self.child.as_mut().map(ComBox::as_com_mut)))
         }
 
         fn replace_child(&mut self, child: ComBox<INativeBoxedActionsAbi>, position: u32) -> Result<(), NcStatus> {
@@ -614,7 +614,7 @@ mod callable_slots {
         });
         assert_eq!(observed, Ok(Some(42)));
         alias.invalidate().unwrap();
-        assert!(receiver.find(0).is_none());
+        assert!(receiver.find(0).unwrap().is_none());
     }
 
     unsafe extern "C" {
@@ -788,7 +788,7 @@ mod callable_slots {
             1
         );
         let receiver = capability();
-        let mut root = boxed_actions(receiver.find(0).unwrap());
+        let mut root = boxed_actions(receiver.find(0).unwrap().unwrap());
         let borrow = root.as_com_mut();
         // SAFETY: the C fixture borrows the live shared and exclusive receivers,
         // calls the exact slots, and uses each child only within its providing borrow.
@@ -798,7 +798,7 @@ mod callable_slots {
         );
         // SAFETY: The exact receiver and all its borrow sources outlive the C call.
         assert_eq!(unsafe { nc_c_exercise_callable_slots(receiver.as_raw(), native_thread) }, 0);
-        assert!(receiver.find(0).is_none());
+        assert!(receiver.find(0).unwrap().is_none());
 
         let value = ComArc::new(NativeValue { value: 73 });
         let child = ComBox::<INativeBoxedActionsAbi>::new(BoxedActions { value: Some(value), child: None });
@@ -809,7 +809,7 @@ mod callable_slots {
         assert_eq!(status, neocogi_com_sdk::NC_OK);
         let child = root.child().unwrap();
         assert_eq!(child.as_raw(), identity);
-        assert_eq!(child.find().unwrap().value(), Ok(73));
+        assert_eq!(child.find().unwrap().unwrap().value(), Ok(73));
     }
 
     #[test]
@@ -820,20 +820,20 @@ mod callable_slots {
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and implementation storage.
         let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw(raw) };
-        assert!(receiver.find(0).is_none());
+        assert!(receiver.find(0).unwrap().is_none());
         assert!(receiver.load(0).unwrap().is_none());
         assert!(receiver.stable(0).unwrap().is_none());
-        assert!(receiver.direct_loan(0).is_none());
+        assert!(receiver.direct_loan(0).unwrap().is_none());
         for (mode, expected) in [(1, NC_E_POINTER), (2, NC_E_DROPPED), (4, NC_E_POINTER)] {
-            assert!(receiver.find(mode).is_none());
+            assert_eq!(receiver.find(mode).unwrap_err(), expected);
             assert_eq!(receiver.load(mode).unwrap_err(), expected);
         }
         assert_eq!(receiver.stable(2).unwrap_err(), NC_E_DROPPED);
-        assert!(catch_unwind(AssertUnwindSafe(|| receiver.direct_loan(2))).is_err());
-        assert_eq!(receiver.find(6).unwrap().value(), Ok(42));
+        assert_eq!(receiver.direct_loan(2).unwrap_err(), NC_E_DROPPED);
+        assert_eq!(receiver.find(6).unwrap().unwrap().value(), Ok(42));
         let owner = receiver.load(6).unwrap().unwrap();
         let borrow = receiver.stable(6).unwrap().unwrap();
-        assert_eq!(receiver.direct_loan(6).unwrap().as_raw(), borrow.as_raw());
+        assert_eq!(receiver.direct_loan(6).unwrap().unwrap().as_raw(), borrow.as_raw());
         assert_eq!(owner.as_raw(), borrow.as_raw());
         assert_eq!(borrow.value(), Ok(42));
         // SAFETY: into_raw transfers the one returned credit. The two
@@ -842,7 +842,7 @@ mod callable_slots {
         OWNED_REJECTIONS.with(|count| count.set(0));
         assert_eq!(receiver.load(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 1);
-        assert!(receiver.find(3).is_none());
+        assert_eq!(receiver.find(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 2);
 
         let mut choice = ComArc::<INativeChoiceAbi>::new(Choice).into_raw();
@@ -850,14 +850,14 @@ mod callable_slots {
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.
         let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw(choice) };
-        assert!(matches!(choice.copied(0), NativeChoice::Flag(true)));
+        assert!(matches!(choice.copied(0), Ok(NativeChoice::Flag(true))));
         assert!(matches!(choice.checked_copied(0), Ok(NativeChoice::Flag(true))));
         for (mode, expected) in [(1, NC_E_INVALID_TAG), (2, NC_E_DROPPED)] {
             assert!(matches!(choice.checked_copied(mode), Err(status) if status == expected));
-            assert!(catch_unwind(AssertUnwindSafe(|| choice.copied(mode))).is_err());
+            assert!(matches!(choice.copied(mode), Err(status) if status == expected));
         }
 
-        assert_eq!(receiver.find(0).map(|owner| owner.value()), None);
+        assert_eq!(receiver.find(0).unwrap().map(|owner| owner.value()), None);
         assert!(receiver.read(None).is_ok());
         fn unexpected_callback(_: ComRef<'_, INativeValueAbi>) {
             panic!("a delivery without a present borrow must skip the Rust callback");

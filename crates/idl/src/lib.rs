@@ -34,7 +34,7 @@ pub use standard::is_bundled_module;
 
 pub use model::{
     PersistencePolicy, IdlType, BitEnum, BitFlag, Declaration, DeclarationKind, Enum, EnumNames, EnumRepr, EnumVariant, ExternalModule, Field, Import,
-    Interface, Method, NamedType, OwnerBorrowKind, Parameter, ParameterPassing, Receiver, ReturnPassing, ReturnProjection, Struct, Threading, VariantFields,
+    Interface, Method, NamedType, OwnerBorrowKind, Parameter, ParameterPassing, Receiver, ReturnPassing, Struct, Threading, VariantFields,
     Specialization,
 };
 pub use diagnostic::{Diagnostic, DiagnosticLabel, DiagnosticSeverity, LabelStyle, SourceFile, SourcePosition, SourceSpan};

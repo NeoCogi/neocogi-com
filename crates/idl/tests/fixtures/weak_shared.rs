@@ -61,7 +61,7 @@ mod tests {
             Ok(())
         }
         fn shared(&self) -> Result<ComWeak<SharedAbi>, NcStatus> { Ok(self.shared.clone()) }
-        fn optional_shared(&self) -> Option<ComArc<SharedAbi>> { self.shared.upgrade().unwrap() }
+        fn optional_shared(&self) -> Result<Option<ComArc<SharedAbi>>, NcStatus> { self.shared.upgrade() }
         fn text_len(&self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<u32, NcStatus> {
             let text = std::str::from_utf8(value.as_slice()).map_err(|_| NC_E_INVALID_ARG)?;
             Ok(text.len() as u32)
@@ -217,11 +217,11 @@ mod tests {
             let method = StoreAbi::METHOD_DESCRIPTORS.iter().find(|method| unsafe { method.name.as_str().unwrap() } == name).unwrap();
             assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
         }
-        let projected = store.optional_shared().unwrap();
+        let projected = store.optional_shared().unwrap().unwrap();
         assert!(projected.as_com_ref().same_object(shared.as_com_ref()));
         std::thread::spawn(move || assert_eq!(projected.value(), Ok(73))).join().unwrap();
         drop(shared);
-        assert!(store.optional_shared().is_none());
+        assert!(store.optional_shared().unwrap().is_none());
         assert!(store.shared().unwrap().upgrade().unwrap().is_none());
         let payload = SharedReferences { owner: ::neocogi_com_sdk::ComArc::new(SharedObject), observer: store.shared().unwrap() };
         assert_eq!(store.check_shared(NcValueRef::new(&payload).unwrap()), Ok(73));

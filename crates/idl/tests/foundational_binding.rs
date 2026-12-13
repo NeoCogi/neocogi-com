@@ -14,10 +14,10 @@ fn qualified_local_references_do_not_depend_on_unused_templates() {
 
         struct Local { value: u32 }
         struct Holder { value: proof::binding::Local }
-        interface IBase { fn read(&self) -> Result<proof::binding::Local>; }
-        interface Fact { fn value(&self) -> Result<proof::binding::Local>; }
+        interface IBase { fn read(&self) -> proof::binding::Local; }
+        interface Fact { fn value(&self) -> proof::binding::Local; }
         interface Receiver: proof::binding::IBase {
-            fn echo(&self, value: &proof::binding::Holder) -> Result<proof::binding::Local>;
+            fn echo(&self, value: &proof::binding::Holder) -> proof::binding::Local;
         }
     "#;
     for unused in ["", "struct Unused<T> { value: T }"] {
@@ -143,7 +143,7 @@ fn intrinsic_iids_are_reserved_in_the_callable_namespace() {
             r#"
             #[id("{id}")]
             struct Value {{ number: u32 }}
-            interface Ordinary {{ fn borrow(&self, value: &{name}) -> Result<Value>; }}
+            interface Ordinary {{ fn borrow(&self, value: &{name}) -> Value; }}
             "#
         );
         let graph = resolve_modules(vec![module("proof/reserved.ncidl", &source)]).unwrap();
@@ -193,24 +193,24 @@ fn projection_graph(bystander: bool, local: bool) -> ResolvedModules {
         module(
             "demo/ext.ncidl",
             "struct Inner<T> { value:T } struct Boxed<T> { nested:Inner<T> }
-             interface IGeneric<T> { fn identify(&self) -> Result<T>; }",
+             interface IGeneric<T> { fn identify(&self) -> T; }",
         ),
         module(
             "demo/mid.ncidl",
             r#"
             extern demo.ext;
-            interface IBase { fn get(&self) -> Result<demo::ext::Boxed<u32>>; }
-            interface Fact { fn value(&self) -> Result<demo::ext::Boxed<u32>>; }
+            interface IBase { fn get(&self) -> demo::ext::Boxed<u32>; }
+            interface Fact { fn value(&self) -> demo::ext::Boxed<u32>; }
             interface IGenericRoot: demo::ext::IGeneric<u32> {}
         "#,
         ),
         module(
             "demo/mirror.ncidl",
             "extern demo.ext;
-             interface IMirrorBase { fn get(&self) -> Result<demo::ext::Boxed<u32>>; }
+             interface IMirrorBase { fn get(&self) -> demo::ext::Boxed<u32>; }
              interface IGenericRoot: demo::ext::IGeneric<u32> {}
              struct OnlyPeer { value: u32 }
-             interface IPeer { fn outside(&self) -> Result<OnlyPeer>; }",
+             interface IPeer { fn outside(&self) -> OnlyPeer; }",
         ),
         module(
             "demo/leaf.ncidl",
@@ -221,7 +221,7 @@ fn projection_graph(bystander: bool, local: bool) -> ResolvedModules {
                  interface IGenericMid: demo::mid::IGenericRoot {}
                  interface IGenericMirror: demo::mirror::IGenericRoot {}
                  struct Holder { target: ComArc<demo::mirror::IPeer> }
-                 interface Materializer { fn keep(&self) -> Result<demo::ext::Boxed<u32>>; }"
+                 interface Materializer { fn keep(&self) -> demo::ext::Boxed<u32>; }"
             } else {
                 "extern demo.mid; extern demo.mirror;
                  interface IChild: demo::mid::IBase + demo::mid::Fact {}
@@ -235,7 +235,7 @@ fn projection_graph(bystander: bool, local: bool) -> ResolvedModules {
     if bystander {
         modules.push(module(
             "aaa/other.ncidl",
-            "extern demo.ext; interface Other { fn get(&self) -> Result<demo::ext::Boxed<u32>>; }",
+            "extern demo.ext; interface Other { fn get(&self) -> demo::ext::Boxed<u32>; }",
         ));
     }
     resolve_modules(modules).unwrap()

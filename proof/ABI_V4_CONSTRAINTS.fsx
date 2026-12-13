@@ -650,19 +650,16 @@ module BorrowCall =
     type View = { Place: Place; Object: nativeint; Mode: Threading; Access: Access }
     type Edge = { Key: uint64; View: View; Origin: Origin; Depends: (uint64 * Access option) list }
     type Frame = { Edges: Map<uint64, Edge>; Next: uint64; Issued: Set<uint64>; Delivered: Set<uint64> }
-    /// The Rust binding determines the projection of a native status for this invocation.
-    [<RequireQualifiedAccess>]
-    type Projection = Direct | Fallible
     // Arguments names the caller's source edge for each borrowed interface
     // parameter in declaration order. E.g. Option<ComMut<I>> uses
     // { Access = Exclusive; Optional = true } and None or Some source.
     type Selection =
         { Receiver: uint64; BorrowSource: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery
-          Arguments: uint64 option list; Projection: Projection }
+          Arguments: uint64 option list }
     type Parameter = { Access: Access; Optional: bool }
     type Context =
         { Results: CheckedResults; Selected: uint64 -> Selection option
-          Parameters: SlotId -> Parameter list; UnwindEnabled: bool
+          Parameters: SlotId -> Parameter list
           FieldAt: Edge -> Place -> nativeint option }
     type Call =
         // Each pair records a present caller argument and its invocation-local reborrow.
@@ -819,11 +816,11 @@ module BorrowCall =
 
     /// Observation by the Rust binding once an ordinary slot returns without a borrow.
     [<RequireQualifiedAccess>]
-    type EmptyOutcome = Absent | Error of int32 | Panic of int32
+    type EmptyOutcome = Absent | Error of int32
 
     let ordinaryOutcome (call: Call) status =
         if status < 0 then
-            Some (if call.Selection.Projection = Projection.Fallible then EmptyOutcome.Error status else EmptyOutcome.Panic status)
+            Some (EmptyOutcome.Error status)
         elif call.Selection.Grant.Optional then Some EmptyOutcome.Absent
         else None
 
@@ -835,8 +832,6 @@ module BorrowCall =
         | OrdinaryPresent of invocation: uint64
         | EndOrdinary of resultKey: uint64
         | OrdinaryEmpty of invocation: uint64 * status: int32
-        // A local catch_unwind handles a direct binding's panic after native return.
-        | CatchDirectError of invocation: uint64 * status: int32
         | Nested of invocation: uint64 * status: int32 * ScopedReturn
     and ScopedReturn =
         | Refusal of beforeReturn: RustStep list
@@ -896,14 +891,11 @@ module BorrowCall =
                 beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
                     if call.Selection.Delivery <> Delivery.Ordinary then None
                     else deliver ctx call reserved |> Option.bind (releaseArguments call))
-            | (OrdinaryEmpty (invocation, status) | CatchDirectError (invocation, status)) as observation ->
+            | OrdinaryEmpty (invocation, status) ->
                 beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
-                    if call.Selection.Delivery <> Delivery.Ordinary then None
-                    else
-                        match ordinaryOutcome call status, observation with
-                        | Some (EmptyOutcome.Error _ | EmptyOutcome.Absent), OrdinaryEmpty _ -> returnFrom call reserved
-                        | Some (EmptyOutcome.Panic _), CatchDirectError _ when ctx.UnwindEnabled -> returnFrom call reserved
-                        | _ -> None)
+                    if call.Selection.Delivery = Delivery.Ordinary && (ordinaryOutcome call status).IsSome then
+                        returnFrom call reserved
+                    else None)
             | Nested (invocation, status, outcome) ->
                 beginFrom actor ctx invocation current |> Option.bind (fun (nested, reserved) ->
                     scopedReturnTo [] ctx nested status outcome reserved
@@ -2131,11 +2123,10 @@ module BorrowExamples =
                     Identity = identity 4 9uy; Pair = pair target.Object 42n
                     Optional = (delivery = Delivery.Callback) }
             let selected: BorrowCall.Selection =
-                { Receiver = receiver; BorrowSource = borrowSource; Taken = taken; Grant = grant; Delivery = delivery; Arguments = []; Projection = BorrowCall.Projection.Direct }
+                { Receiver = receiver; BorrowSource = borrowSource; Taken = taken; Grant = grant; Delivery = delivery; Arguments = [] }
             let context: BorrowCall.Context =
                 { Results = fixtures [(slot, declaration grant delivery)] [(grant, delivery)]
                   Parameters = fun _ -> []
-                  UnwindEnabled = false
                   Selected = fun id -> if id = invocation then Some selected else None
                   FieldAt = fun _ _ -> Some target.Object }
             context, selected
@@ -2268,7 +2259,6 @@ module BorrowExamples =
             { Results = fixtures (grants |> List.map (fun (g, d) -> g.Slot, declaration g d)) grants
               Selected = fun invocation -> selections |> List.tryFind (fun s -> s.Grant.Invocation = invocation)
               Parameters = fun slot -> if slot = outer.Grant.Slot then [mutableInput] else []
-              UnwindEnabled = false
               FieldAt = fun source place ->
                   if source.View.Place = root 0UL && place = container.Place then Some 84n
                   elif source.View.Place = container.Place && place = descend container.Place [0UL] then Some 42n
@@ -2297,25 +2287,20 @@ module BorrowExamples =
             (run [getter; read; join; lastUse] |> Option.exists (fun (_, _, f) -> BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive f |> Option.isSome))
         require "outstanding ordinary child or worker prevents outer callback return"
             (run [getter] = None && run [getter; read; lastUse] = None)
-        let checkedChild =
-            { inner with Projection = BorrowCall.Projection.Fallible; Grant = { inner.Grant with Invocation = 24UL } }
-        let projections = { withOuter [outer; inner; checkedChild] with UnwindEnabled = true }
-        let observe context events = BorrowCall.runCall context 20UL 0 (present events) baseFrame
-        let directError = BorrowCall.OrdinaryEmpty (21UL, -7)
-        let checkedError = BorrowCall.OrdinaryEmpty (24UL, -7)
-        let catchDirect = BorrowCall.CatchDirectError (21UL, -7)
-        let directCall, _ = BorrowCall.beginCall projections 21UL during |> Option.get
-        let checkedCall, _ = BorrowCall.beginCall projections 24UL during |> Option.get
-        require "both Rust projections of one slot see the same native error in a single outer callback"
-            (inner.Grant.Slot = checkedChild.Grant.Slot
-             && BorrowCall.ordinaryOutcome checkedCall -7 = Some (BorrowCall.EmptyOutcome.Error -7)
-             && BorrowCall.ordinaryOutcome directCall -7 = Some (BorrowCall.EmptyOutcome.Panic -7)
-             && (observe projections [checkedError; catchDirect] |> Option.exists (fun (_, _, after) ->
+        let secondChild =
+            { inner with Grant = { inner.Grant with Invocation = 24UL } }
+        let repeated = withOuter [outer; inner; secondChild]
+        let observe events = BorrowCall.runCall repeated 20UL 0 (present events) baseFrame
+        let firstCall, _ = BorrowCall.beginCall repeated 21UL during |> Option.get
+        let secondCall, _ = BorrowCall.beginCall repeated 24UL during |> Option.get
+        require "failed Rust getters return the status and release their reservations"
+            (inner.Grant.Slot = secondChild.Grant.Slot
+             && BorrowCall.ordinaryOutcome firstCall -7 = Some (BorrowCall.EmptyOutcome.Error -7)
+             && BorrowCall.ordinaryOutcome secondCall -7 = Some (BorrowCall.EmptyOutcome.Error -7)
+             && (observe [BorrowCall.OrdinaryEmpty (24UL, -7); BorrowCall.OrdinaryEmpty (21UL, -7)]
+                 |> Option.exists (fun (_, _, after) ->
                     after.Edges = baseFrame.Edges && after.Issued = Set.ofList [20UL; 21UL; 24UL]))
-             && observe projections [checkedError; directError] = None
-             && observe { projections with UnwindEnabled = false } [checkedError; catchDirect] = None
-             && observe projections [BorrowCall.CatchDirectError (24UL, -7)] = None
-             && (observe projections [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome))
+             && (observe [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome))
 
         // A nested getter can obtain its own argument or an independent borrow source.
         // It cannot steal the outer call's private ComMut, even with an exact grant.

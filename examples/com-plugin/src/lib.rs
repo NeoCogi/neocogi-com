@@ -146,8 +146,8 @@ impl ICompositionFactory for DynamicExampleFactory {
         Ok(ComBox::new(MountedComposition { child }))
     }
 
-    fn destroyed_widgets(&self) -> u32 {
-        self.destroyed_widgets.get()
+    fn destroyed_widgets(&self) -> Result<u32, NcStatus> {
+        Ok(self.destroyed_widgets.get())
     }
 }
 
@@ -159,12 +159,12 @@ struct MountedComposition {
 }
 
 impl IMountedComposition for MountedComposition {
-    fn widget(&self) -> ComRef<'_, IEditableWidgetAbi> {
-        self.child.as_com_ref()
+    fn widget(&self) -> Result<ComRef<'_, IEditableWidgetAbi>, NcStatus> {
+        Ok(self.child.as_com_ref())
     }
 
-    fn widget_mut(&mut self) -> ComMut<'_, IEditableWidgetAbi> {
-        self.child.as_com_mut()
+    fn widget_mut(&mut self) -> Result<ComMut<'_, IEditableWidgetAbi>, NcStatus> {
+        Ok(self.child.as_com_mut())
     }
 }
 
@@ -179,12 +179,13 @@ struct EditableWidget {
 }
 
 impl IEditableWidget for EditableWidget {
-    fn extent(&self) -> Extent {
-        self.extent
+    fn extent(&self) -> Result<Extent, NcStatus> {
+        Ok(self.extent)
     }
 
-    fn set_extent(&mut self, extent: Extent) {
+    fn set_extent(&mut self, extent: Extent) -> Result<(), NcStatus> {
         self.extent = extent;
+        Ok(())
     }
 }
 

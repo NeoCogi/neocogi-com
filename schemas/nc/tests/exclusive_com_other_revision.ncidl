@@ -3,5 +3,5 @@
 /// Same nominal interface with a different ABI revision must not reuse a cached table.
 interface IValueOtherRevision {
     /// This declaration is intentionally incompatible with the published Value contract.
-    fn value(&self) -> Result<u64>;
+    fn value(&self) -> u64;
 }

@@ -259,21 +259,10 @@ pub struct Method {
     pub parameters: Vec<Parameter>,
     /// Successful value carried by the method's return.
     pub output: IdlType,
-    /// How the generated Rust method exposes the status.
-    pub return_projection: ReturnProjection,
     /// An explicitly scoped callback result.
     pub(crate) scoped: bool,
     /// Native passing selected once for an admitted closed method result.
     pub(crate) return_passing: Option<ReturnPassing>,
-}
-
-/// Rust source projection of the native status and successful payload.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReturnProjection {
-    /// Both implementation and caller express failure through `Result`.
-    Fallible,
-    /// The authored Rust type projects successful completion directly.
-    Direct,
 }
 
 /// Receiver capability for one COM method.

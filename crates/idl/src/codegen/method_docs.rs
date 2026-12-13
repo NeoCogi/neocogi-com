@@ -188,20 +188,8 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         },
     };
     let return_docs = safe_return_docs(&method.ok);
-    let projection = match method.projection {
-        crate::ReturnProjection::Fallible => quote! {
-            #[doc = "Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`."]
-        },
-        crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::Void) => quote! {
-            #[doc = "This method returns unit and discards errors from call preparation, dispatch or output completion."]
-        },
-        crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::Owned { owner: OwnerReturnKind::OptionalArc, .. }) => quote! {
-            #[doc = "Successful absence or an error in call preparation, dispatch or output completion produces `None`."]
-        },
-        crate::ReturnProjection::Direct => quote! {
-            #[doc = "# Panics"]
-            #[doc = "Panics if call preparation, dispatch or output completion fails."]
-        },
+    let status_doc = quote! {
+        #[doc = "Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`."]
     };
 
     let leading_doc = literal_doc(
@@ -214,7 +202,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         #leading_doc
         #[doc = ""]
         #wrapper_doc
-        #projection
+        #status_doc
         #(#arg_docs)*
         #[doc = ""]
         #(#return_docs)*

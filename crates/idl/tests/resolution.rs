@@ -46,7 +46,7 @@ fn nongeneric_values_reject_type_arguments() {
     let source = module(
         "example/events.ncidl",
         &format!(
-            "struct Settings {{ enabled: bool }} {declaration} interface SourceFactory {{ fn create(&self, events: &Settings<Source, Changed>) -> Result<ComArc<Source>>; }}
+            "struct Settings {{ enabled: bool }} {declaration} interface SourceFactory {{ fn create(&self, events: &Settings<Source, Changed>) -> ComArc<Source>; }}
     interface Source {{}}"
         ),
     );
@@ -64,7 +64,7 @@ fn resolves_a_contract_dependency_graph() {
         r#"
             struct Size { width: u32, height: u32 }
 
-            interface ITexture { fn size(&self) -> Result<Size>; }
+            interface ITexture { fn size(&self) -> Size; }
         "#,
     );
     let ui = module(
@@ -74,11 +74,11 @@ fn resolves_a_contract_dependency_graph() {
             use neocogi.render::{ITexture, Size};
 
             interface Button {
-                fn set_image(&mut self, image: &ITexture) -> Result<()>;
+                fn set_image(&mut self, image: &ITexture);
             }
 
             interface UiFactory {
-                fn create_button(&self, size: Size) -> Result<ComArc<Button>>;
+                fn create_button(&self, size: Size) -> ComArc<Button>;
             }
         "#,
     );
@@ -151,12 +151,12 @@ fn fingerprints_typed_layout_and_callable_changes() {
     assert_ne!(fingerprint("struct Value { number: u32 }"), fingerprint("struct Value { number: u64 }"));
     assert_ne!(fingerprint("enum State: u8 { Ready = 1 }"), fingerprint("enum State: u16 { Ready = 1 }"));
     assert_ne!(
-        fingerprint("interface IService { fn load(&self, key: u32) -> Result<u32>; }"),
-        fingerprint("interface IService { fn load(&mut self, key: u32) -> Result<u32>; }")
+        fingerprint("interface IService { fn load(&self, key: u32) -> u32; }"),
+        fingerprint("interface IService { fn load(&mut self, key: u32) -> u32; }")
     );
     assert_ne!(
-        fingerprint("interface IService { fn load(&self, key: u32) -> Result<u32>; }"),
-        fingerprint("interface IService { fn load(&self, key: u64) -> Result<u32>; }")
+        fingerprint("interface IService { fn load(&self, key: u32) -> u32; }"),
+        fingerprint("interface IService { fn load(&self, key: u64) -> u32; }")
     );
     assert_ne!(
         fingerprint("interface IBase {} interface IService: IBase {}"),
@@ -186,12 +186,12 @@ fn fingerprints_member_order() {
         fingerprint("enum State: u8 { Second = 1, First = 0 }")
     );
     assert_ne!(
-        fingerprint("interface IService { fn first(&self) -> Result<()>; fn second(&self) -> Result<()>; }"),
-        fingerprint("interface IService { fn second(&self) -> Result<()>; fn first(&self) -> Result<()>; }")
+        fingerprint("interface IService { fn first(&self); fn second(&self); }"),
+        fingerprint("interface IService { fn second(&self); fn first(&self); }")
     );
     assert_ne!(
-        fingerprint("interface IService { fn call(&self, first: u32, second: u64) -> Result<()>; }"),
-        fingerprint("interface IService { fn call(&self, second: u64, first: u32) -> Result<()>; }")
+        fingerprint("interface IService { fn call(&self, first: u32, second: u64); }"),
+        fingerprint("interface IService { fn call(&self, second: u64, first: u32); }")
     );
     assert_ne!(
         fingerprint("interface IFirst {} interface ISecond {} interface IService: IFirst + ISecond {}"),
@@ -231,7 +231,7 @@ fn rejects_ambiguous_object_parameter_ownership() {
             interface Button {}
 
             interface UiFactory {
-                fn adopt(&self, button: Button) -> Result<()>;
+                fn adopt(&self, button: Button);
             }
         "#,
     );
@@ -348,7 +348,7 @@ fn reports_definition_for_mismatched_field_type() {
         },
         ModuleSource {
             path: Path::new("neocogi/ui/assets.ncidl"),
-            text: "interface Asset { fn take(&self, texture: ITexture) -> Result<()>; }",
+            text: "interface Asset { fn take(&self, texture: ITexture); }",
         },
     ];
     let source = parse_module_parts(Path::new("neocogi/ui"), &parts).unwrap();
@@ -530,7 +530,7 @@ fn reserves_all_visible_macro_companions() {
         let source = format!(
             r#"
                 enum EditorEvent {{ Changed }}
-                interface Editor {{ fn post(&mut self, event: &EditorEvent) -> Result<()>; }}
+                interface Editor {{ fn post(&mut self, event: &EditorEvent); }}
                 struct {name} {{ value: u32 }}
             "#
         );
@@ -683,7 +683,7 @@ fn value_and_open_interface_imports_do_not_acquire_phantom_companions() {
     for consumed in [false, true] {
         let owner = module(
             "proof/owner.ncidl",
-            "struct Value { value: u32 } interface Template<T> { fn echo(&self, value: T) -> Result<T>; }",
+            "struct Value { value: u32 } interface Template<T> { fn echo(&self, value: T) -> T; }",
         );
         let usage = if consumed { "interface User: Template<u32> {}" } else { "" };
         let consumer = module(

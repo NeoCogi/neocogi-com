@@ -18,13 +18,13 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     fs::write(
         project.path().join("contract.ncidl"),
         r#"
-        interface Local { fn value(&self) -> Result<u32>; }
-        #[threading(shared)] interface Shared { fn value(&self) -> Result<u32>; }
+        interface Local { fn value(&self) -> u32; }
+        #[threading(shared)] interface Shared { fn value(&self) -> u32; }
         #[threading(shared)] interface Derived: Shared {}
         #[threading(shared)] interface Combined: Local + Shared {}
         #[threading(shared)] interface Diamond: Derived + Combined {}
         #[threading(send)] interface Transfer {}
-        #[threading(sync)] interface Share { fn value(&self) -> Result<u32>; }
+        #[threading(sync)] interface Share { fn value(&self) -> u32; }
         interface LoanSlots {
             fn check(&self, local: &Local, shared: &Shared, transfer: &Transfer, share: &Share) -> u32;
         }

@@ -5,7 +5,7 @@ mod bind;
 mod call_slots_tests;
 use crate::ParseError;
 use crate::binding::{Binding, DeclarationKey, Intrinsic};
-use crate::model::{ParameterPassing, ReturnPassing, ReturnProjection};
+use crate::model::{ParameterPassing, ReturnPassing};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fmt,
@@ -1418,7 +1418,6 @@ fn validate_methods(
             Some(ReturnPassing::BorrowedResult { .. } | ReturnPassing::ScopedBorrow { .. }) => {
                 ("a borrowed result cannot accompany writable buffers", "unsupported borrowed result")
             }
-            _ if method.return_projection == ReturnProjection::Direct => ("writable output buffers require an explicit Result", "declare a Result return"),
             _ => continue,
         };
         let mut diagnostic = Diagnostic::new("EIDL062", format!("{context}: {message}")).primary(&method.span, label);
@@ -1916,25 +1915,6 @@ fn validate_result(
             "borrow the receiver exclusively for the returned reference",
         ));
     }
-    if method.return_projection == ReturnProjection::Direct
-        && !matches!(
-            passing,
-            Some(
-                ReturnPassing::Unit
-                    | ReturnPassing::Copied
-                    | ReturnPassing::SharedOwner { optional: true }
-                    | ReturnPassing::BorrowedResult { .. }
-                    | ReturnPassing::ScopedBorrow { .. }
-            )
-        )
-    {
-        return Err(source_error(
-            "EIDL062",
-            span,
-            format!("{context}: a direct return must be unit, a copied value, a borrowed interface, or Option<ComArc<I>>"),
-            "wrap other supported results in Result",
-        ));
-    }
     match passing {
         Some(ReturnPassing::Unit) => Ok(()),
         Some(ReturnPassing::Copied) => validate_value_type(ty, entries, values, values_with_empty_arrays, context, span),
@@ -2052,7 +2032,6 @@ pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v24\0";
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
     let entry = &entries[index];
     let mut encoder = CanonicalEncoder::new();
-    let mut projections = Vec::new();
     // Templates and concrete declarations share this encoding, including
     // ordinary type dependencies and authored policies. Build/debug locations are absent.
     encoder.bytes(MODULE_ABI_ENCODING_DOMAIN);
@@ -2065,7 +2044,6 @@ fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, 
             .explicit_id
             .unwrap_or_else(|| derive_declaration_id(&entry.module.name.qualify(&template.name)));
         encode_declaration(index, template, id, entries, &mut encoder)?;
-        encode_rust_projections(template, &mut projections);
     }
 
     encoder.u32(u32_len(dependencies.len(), &entry.name, "dependency count")?);
@@ -2081,29 +2059,16 @@ fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, 
     encoder.u32(u32_len(declarations.len(), &entry.name, "declaration count")?);
     for (source_index, declaration) in declarations {
         encode_declaration(index, declaration, entry.declaration_identities[source_index].id, entries, &mut encoder)?;
-        encode_rust_projections(declaration, &mut projections);
     }
     let native = digest(&encoder.bytes);
     let mut binding = CanonicalEncoder::new();
-    binding.bytes(b"neocogi-idl:module-rust-binding:v1\0");
+    binding.bytes(b"neocogi-idl:module-rust-binding:v2\0");
     binding.bytes(&native);
     binding.u32(u32_len(dependencies.len(), &entry.name, "dependency count")?);
     for (_, dependency) in dependencies {
         binding.bytes(&dependency.rust);
     }
-    binding.bytes(&projections);
     Ok(ContractDigests { native, rust: digest(&binding.bytes) })
-}
-
-/// The native digest provides the declaration and method framing. Record only
-/// the Rust-only choice in the corresponding canonical method order.
-fn encode_rust_projections(declaration: &Declaration, tags: &mut Vec<u8>) {
-    if let DeclarationKind::Interface(interface) = &declaration.kind {
-        tags.extend(interface.methods.iter().map(|method| match method.return_projection {
-            ReturnProjection::Fallible => 0,
-            ReturnProjection::Direct => 1,
-        }));
-    }
 }
 
 /// Lexical context shared by concrete declarations and open template encoding.
@@ -2629,7 +2594,7 @@ pub(crate) fn is_reserved_name(name: &str) -> bool {
         || bind::unary_constructor(name).is_some()
         || matches!(
             name,
-            "IUnknown" | "INcBytes" | "INcString" | "str" | "String" | "Result"
+            "IUnknown" | "INcBytes" | "INcString" | "str" | "String"
         )
 }
 

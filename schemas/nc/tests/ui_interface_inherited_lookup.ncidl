@@ -2,14 +2,14 @@
 /// Base contract used to verify inherited lookup on the generated interface wrapper.
 interface IBaseLookup {
     /// Reads one plain value through the shared safe receiver.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }
 
 #[id("e78f370a-aba3-5f93-a317-6ddac6c219a4")]
 /// Derived contract used through both owning and borrowed handles.
 interface IDerivedLookup: IBaseLookup {
     /// Writes one plain value through the mutable safe receiver.
-    fn set_value(&mut self, value: u32) -> Result<()>;
+    fn set_value(&mut self, value: u32);
     /// Returns an owned base interface after receiving a checked borrow.
-    fn echo(&self, source: &IBaseLookup) -> Result<ComArc<IBaseLookup>>;
+    fn echo(&self, source: &IBaseLookup) -> ComArc<IBaseLookup>;
 }

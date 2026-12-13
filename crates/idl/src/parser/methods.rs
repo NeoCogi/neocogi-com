@@ -65,11 +65,11 @@ pub(super) fn method(input: ParseStream<'_>, attributes: &[Attribute]) -> syn::R
             body.parse::<Token![,]>()?;
         }
     }
-    let (output, return_projection) = if input.peek(Token![->]) {
+    let output = if input.peek(Token![->]) {
         input.parse::<Token![->]>()?;
-        types::method_output(input)?
+        types::abi(input)?
     } else {
-        (IdlType::Unit, crate::ReturnProjection::Direct)
+        IdlType::Unit
     };
     if input.peek(syn::token::Brace) {
         return Err(input.error("IDL methods have no bodies"));
@@ -86,7 +86,6 @@ pub(super) fn method(input: ParseStream<'_>, attributes: &[Attribute]) -> syn::R
             receiver,
             parameters,
             output,
-            return_projection,
             scoped,
             return_passing: None,
         },

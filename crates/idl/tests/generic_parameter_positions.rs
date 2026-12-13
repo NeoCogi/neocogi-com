@@ -58,26 +58,26 @@ fn parameter_renames_preserve_nested_records_and_enum_payloads() {
 fn parameter_renames_preserve_interface_signatures() {
     let before = r#"
         struct Payload { text: String }
-        interface IBase<T> { fn read(&self) -> Result<T>; }
+        interface IBase<T> { fn read(&self) -> T; }
         interface IBuffer<T>: IBase<T> {
-            fn accept(&self, values: &[T]) -> Result<()>;
-            fn fill(&mut self, values: &mut [T]) -> Result<()>;
+            fn accept(&self, values: &[T]);
+            fn fill(&mut self, values: &mut [T]);
         }
         interface IInspect<T, S> {
-            fn inspect(&self, value: &T) -> Result<()>;
-            fn items(&self, values: &S) -> Result<()>;
+            fn inspect(&self, value: &T);
+            fn items(&self, values: &S);
         }
     "#;
     let after = r#"
         struct Payload { text: String }
-        interface IBase<ResultType> { fn read(&self) -> Result<ResultType>; }
+        interface IBase<ResultType> { fn read(&self) -> ResultType; }
         interface IBuffer<Element>: IBase<Element> {
-            fn accept(&self, values: &[Element]) -> Result<()>;
-            fn fill(&mut self, values: &mut [Element]) -> Result<()>;
+            fn accept(&self, values: &[Element]);
+            fn fill(&mut self, values: &mut [Element]);
         }
         interface IInspect<Value, Sequence> {
-            fn inspect(&self, value: &Value) -> Result<()>;
-            fn items(&self, values: &Sequence) -> Result<()>;
+            fn inspect(&self, value: &Value);
+            fn items(&self, values: &Sequence);
         }
     "#;
     let consumer = r#"
@@ -145,8 +145,8 @@ fn parameter_positions_remain_significant_with_identical_concrete_arguments() {
             "use positions.library::Choice; struct Payload { value: Choice<u32, u32> }",
         ),
         (
-            "interface IValue<A, B> { fn value(&self) -> Result<A>; }",
-            "interface IValue<A, B> { fn value(&self) -> Result<B>; }",
+            "interface IValue<A, B> { fn value(&self) -> A; }",
+            "interface IValue<A, B> { fn value(&self) -> B; }",
             "use positions.library::IValue; interface Object: IValue<u32, u32> {}",
         ),
     ] {

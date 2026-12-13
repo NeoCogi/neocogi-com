@@ -24,21 +24,21 @@ fn main(runtime: RuntimeHandle) {
     let factory = plugin.acquire_root::<ExampleFactoryAbi>().expect("compatible example factory");
     {
         let compositions = factory.query::<ICompositionFactoryAbi>().unwrap();
-        let before = compositions.destroyed_widgets();
+        let before = compositions.destroyed_widgets().unwrap();
         let mut mount = compositions.composition().unwrap();
         {
-            let widget = mount.widget();
-            assert_eq!(widget.extent(), Extent { width: 8, height: 6 });
+            let widget = mount.widget().unwrap();
+            assert_eq!(widget.extent().unwrap(), Extent { width: 8, height: 6 });
         }
         let changed = Extent { width: 13, height: 9 };
         {
-            let mut widget = mount.widget_mut();
-            widget.as_com_mut().set_extent(changed);
+            let mut widget = mount.widget_mut().unwrap();
+            widget.as_com_mut().set_extent(changed).unwrap();
         }
-        assert_eq!(mount.widget().extent(), changed);
-        assert_eq!(compositions.destroyed_widgets(), before);
+        assert_eq!(mount.widget().unwrap().extent().unwrap(), changed);
+        assert_eq!(compositions.destroyed_widgets().unwrap(), before);
         drop(mount);
-        assert_eq!(compositions.destroyed_widgets(), before + 1);
+        assert_eq!(compositions.destroyed_widgets().unwrap(), before + 1);
     }
 
     let (queue, messages) = notification_channel::channel();

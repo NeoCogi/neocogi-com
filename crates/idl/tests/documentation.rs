@@ -240,7 +240,7 @@ fn active_guides_do_not_reintroduce_retired_protocol_prescriptions() {
 #[test]
 fn implementation_lifetime_prefix_guide_executes_with_private_helpers() {
     let guide = include_str!("../../../docs/guides/ABI_MIGRATION.md");
-    let contract = neocogi_idl::parse_module(Path::new("proof/lifetime.ncidl"), "interface Probe { fn value(&self) -> Result<u32>; }").unwrap();
+    let contract = neocogi_idl::parse_module(Path::new("proof/lifetime.ncidl"), "interface Probe { fn value(&self) -> u32; }").unwrap();
     let graph = neocogi_idl::resolve_modules(vec![contract]).unwrap();
     let bindings = neocogi_idl::generate_rust(&graph, "proof.lifetime").unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();

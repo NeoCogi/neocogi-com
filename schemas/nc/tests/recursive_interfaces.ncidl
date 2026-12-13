@@ -2,7 +2,7 @@
 /// A natural self-reference previously failed constant evaluation.
 interface INode {
     /// Returns the explicit shared owner carried by the input value.
-    fn echo(&self, input: &NodeInput) -> Result<ComArc<INode>>;
+    fn echo(&self, input: &NodeInput) -> ComArc<INode>;
 }
 
 /// Recursive owner-bearing input to the node's echo method.

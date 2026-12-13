@@ -9,7 +9,7 @@ fn graph(arguments: &str) -> ResolvedModules {
         r#"
         struct Phantom<A,B,C,D,E> {{ data:E }}
         struct Shell<T> {{ inner:Phantom<{arguments}> }}
-        interface Exchange<T> {{ fn accept(&self,value:&Shell<T>)->Result<u32>; }}
+        interface Exchange<T> {{ fn accept(&self,value:&Shell<T>) -> u32; }}
     "#
     );
     resolve_modules(vec![

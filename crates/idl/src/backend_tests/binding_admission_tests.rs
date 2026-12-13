@@ -20,12 +20,12 @@ const OLD_VALUES: &str = "struct Value { width: u32, height: u32 }";
 /// A second same-layout name makes nominal admission independent of layout.
 const CURRENT_VALUES: &str = "struct Value { height: u32, width: u32 } struct Other { height: u32, width: u32 }";
 /// Independent implementation and host must agree on the actual copied codec.
-const SERVICE: &str = "extern proof.value; use proof.value::Value; interface Service { fn increment(&self, value: Value) -> Result<Value>; }";
+const SERVICE: &str = "extern proof.value; use proof.value::Value; interface Service { fn increment(&self, value: Value) -> Value; }";
 
 /// Both bases have the same physical slot types but opposite method meanings.
-const OLD_BASE: &str = "interface Base { fn width(&self) -> Result<u32>; fn height(&self) -> Result<u32>; }";
+const OLD_BASE: &str = "interface Base { fn width(&self) -> u32; fn height(&self) -> u32; }";
 /// The actual checked marker must determine this height/width ordering.
-const CURRENT_BASE: &str = "interface Base { fn height(&self) -> Result<u32>; fn width(&self) -> Result<u32>; }";
+const CURRENT_BASE: &str = "interface Base { fn height(&self) -> u32; fn width(&self) -> u32; }";
 
 /// Owns one real helper/implementation/host consumer graph for successive facade cases.
 struct Fixture {
@@ -239,9 +239,9 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
     let value = r#"
         extern neocogi.lang;
         use neocogi.lang::Option;
-        interface Item { fn value(&self) -> Result<u32>; }
+        interface Item { fn value(&self) -> u32; }
         interface Probe<T, L> {
-            fn inspect(&self, value: Option<T>, item: Option<L>) -> Result<u32>;
+            fn inspect(&self, value: Option<T>, item: Option<L>) -> u32;
         }
     "#;
     let service = r#"
@@ -349,7 +349,7 @@ fn imported_declaration_checks_rust_proof_separately_from_native_signature() {
 /// An exact signed IID and digest cannot authorize an inconsistent Rust mode.
 #[test]
 fn imported_declaration_requires_the_signed_threading_mode() {
-    let base = "#[threading(shared)] interface Base { fn ready(&self) -> Result<()>; }";
+    let base = "#[threading(shared)] interface Base { fn ready(&self); }";
     let service = "extern proof.value; use proof.value::Base; #[threading(shared)] interface Service: Base {}";
     let fixture = Fixture::new("binding-threading-proof", base, base);
     let old = fs::read_to_string(fixture.consumer.directory.path().join("helper/src/old.rs")).unwrap();
@@ -448,38 +448,11 @@ fn imported_declaration_requires_exact_rust_auto_traits() {
     }
 }
 
-/// Native peers agree on status-only calls. A stale Rust binding with a different
-/// return projection must still fail when selected through a facade.
-#[test]
-fn native_compatible_result_projections_require_current_rust_bindings() {
-    let old = "interface Base { fn ready(&self) -> Result<()>; }";
-    let direct = "interface Base { fn ready(&self); }";
-    let first = graph(old, None);
-    let second = graph(direct, None);
-    let first = first.module("proof.value").unwrap().declaration("Base").unwrap();
-    let second = second.module("proof.value").unwrap().declaration("Base").unwrap();
-    assert_eq!(first.abi_signature, second.abi_signature);
-    assert_ne!(first.rust_binding, second.rust_binding);
-
-    let fixture = Fixture::new("binding-return-projection", old, direct);
-    fixture.implementation(
-        direct,
-        "extern proof.value; use proof.value::Base; interface Service: Base {}",
-        "binding_helper::selected",
-        "",
-    );
-    fixture.select("pub use super::old::BaseAbi;");
-    fixture.rejected("fallible marker selected when direct was expected", "proof.value.Base");
-    fixture.select("");
-    let result = fixture.cargo("check");
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-}
-
-/// A native-equivalent leaf change invalidates transitive Rust declarations
+/// A leaf contract change invalidates transitive Rust declarations
 /// exposed through a copied method boundary and a closed generic aggregate.
 #[test]
-fn native_compatible_projection_changes_reach_transitive_rust_imports() {
-    let old = "interface Base { fn ready(&self) -> Result<()>; }";
+fn leaf_contract_changes_reach_transitive_rust_imports() {
+    let old = "interface Base { fn ready(&self, value: u32); }";
     let direct = "interface Base { fn ready(&self); }";
     let fixture = Fixture::new("binding-transitive-return-projection", old, direct);
     let carrier = "
@@ -488,15 +461,15 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
         struct Bundle<T> { item: T }
         struct Ticket { item: Bundle<ComArc<Base>> }
         interface Bridge {
-            fn forward(&self, source: &Base) -> Result<ComArc<Base>>;
-            fn receive(&self, ticket: &Ticket) -> Result<()>;
+            fn forward(&self, source: &Base) -> ComArc<Base>;
+            fn receive(&self, ticket: &Ticket);
         }
     ";
     let service = "
         extern proof.carrier;
         struct Parcel { ticket: proof::carrier::Ticket }
         interface Service {
-            fn relay(&self, bridge: &proof::carrier::Bridge, parcel: &Parcel) -> Result<()>;
+            fn relay(&self, bridge: &proof::carrier::Bridge, parcel: &Parcel);
         }
     ";
     for (version, leaf) in [("old", old), ("current", direct)] {
@@ -533,7 +506,7 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
             let result = fixture.cargo("check");
             assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         } else {
-            fixture.rejected("stale projection reached through a dependency", expected);
+            fixture.rejected("stale contract reached through a dependency", expected);
         }
     }
 }
@@ -543,13 +516,13 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
 #[test]
 fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
     let contract = "
-        interface Loan { fn value(&self) -> Result<u32>; fn get(&self) -> Result<&Loan>; }
+        interface Loan { fn value(&self) -> u32; fn get(&self) -> &Loan; }
         interface Base {
             #[scoped] fn tooltip(&self, visible: bool) -> Option<&Loan>;
-            #[scoped] fn checked(&self, state: u32) -> Result<Option<&Loan>>;
-            fn update(&self) -> Result<()>;
+            #[scoped] fn checked(&self, state: u32) -> Option<&Loan>;
+            fn update(&self);
         }
-        interface Derived: Base { fn with_tooltip(&self) -> Result<u32>; }
+        interface Derived: Base { fn with_tooltip(&self) -> u32; }
         interface Unrelated {}
         interface Middle: Unrelated + Base {}
         interface Secondary: Middle {}
@@ -577,10 +550,10 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
         }
         #[com_object(Derived)] pub struct Probe(#[com_persist(skip)] std::rc::Rc<RefCell<ComArc<LoanAbi>>>);
         impl Base for Probe {
-            fn tooltip<R>(&self, visible: bool, callback: impl for<'a> FnOnce(Option<ComRef<'a, LoanAbi>>) -> R) -> R {
+            fn tooltip<R>(&self, visible: bool, callback: impl for<'a> FnOnce(Result<Option<ComRef<'a, LoanAbi>>, NcStatus>) -> R) -> R {
                 match self.0.try_borrow() {
-                    Ok(tip) => callback(visible.then(|| tip.as_com_ref())),
-                    Err(_) => callback(None),
+                    Ok(tip) => callback(Ok(visible.then(|| tip.as_com_ref()))),
+                    Err(_) => callback(Err(NC_E_BUSY)),
                 }
             }
             fn checked<R>(&self, state: u32, callback: impl for<'a> FnOnce(Result<Option<ComRef<'a, LoanAbi>>, NcStatus>) -> R) -> R {
@@ -608,9 +581,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
         }
         "#,
     );
-    // The host projects the same ordinary borrowed-result slot directly.
-    let direct = contract.replace("Result<&Loan>", "&Loan");
-    fixture.write("src/value.rs", &crate::generate_rust(&graph(&direct, None), "proof.value").unwrap());
+    fixture.write("src/value.rs", &crate::generate_rust(&graph(contract, None), "proof.value").unwrap());
     fixture.write(
         "src/lib.rs",
         r#"
@@ -623,7 +594,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
             let derived = implementation.query::<DerivedAbi>().unwrap();
             let base = derived.query::<BaseAbi>().unwrap();
             let writer = derived.clone();
-            assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
+            assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Ok(Some(Ok(23))));
 
             let source = derived.as_com_ref();
 
@@ -631,20 +602,20 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
                 assert_eq!(source.with_tooltip(), Ok(47));
                 assert_eq!(writer.update(), Err(NC_E_BUSY));
                 tip.value()
-            }), Some(Ok(23)));
+            }), Ok(Some(Ok(23))));
             assert_eq!(writer.update(), Ok(()));
-            assert_eq!(BaseAbi::with_tooltip(source, false, |_| panic!("unexpected direct delivery")), None::<()>);
+            assert_eq!(BaseAbi::with_tooltip(source, false, |_| panic!("unexpected delivery")), Ok(None::<()>));
             assert_eq!(BaseAbi::with_checked(source, 0, |_| panic!("unexpected checked delivery")), Ok(None::<()>));
             assert_eq!(BaseAbi::with_checked(source, 1, |tip| tip.value()), Ok(Some(Ok(23))));
             assert_eq!(BaseAbi::with_checked(source, 2, |_| panic!("unexpected failed delivery")), Err::<Option<()>, _>(NC_E_CLOSED));
 
             binding_implementation::with_writer(&tip, || {
-                assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy direct delivery")), None::<()>);
+                assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy delivery")), Err::<Option<()>, _>(NC_E_BUSY));
                 assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<Option<()>, _>(NC_E_BUSY));
             });
         }
 
-        #[test] fn checked_and_direct_getters_call_the_same_signed_slot() {
+        #[test] fn independent_getters_return_the_same_checked_status() {
             // Both Rust bindings call get through the exact pair lent by the implementation.
             use neocogi_com_sdk::ComInterface;
             assert_eq!(value::LoanAbi::INTERFACE_ID, binding_implementation::LoanAbi::INTERFACE_ID);
@@ -654,13 +625,11 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
                 let checked = tip.borrow();
                 assert_eq!(direct.as_raw(), checked.as_raw().cast::<value::LoanAbi>());
                 assert!(matches!(checked.get(), Err(NC_E_BUSY)));
-                // Catch the direct projection's panic before this Rust callback returns through C.
-                let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = direct.get(); }));
-                assert!(panic.is_err());
+                assert!(matches!(direct.get(), Err(NC_E_BUSY)));
                 assert_eq!(direct.value(), Ok(25));
                 73
             });
-            assert_eq!(receipt, Some(73));
+            assert_eq!(receipt, Ok(Some(73)));
         }
         "#,
     );
@@ -668,7 +637,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let executed = String::from_utf8_lossy(&result.stdout);
     assert!(
-        executed.contains("scoped_calls ... ok") && executed.contains("checked_and_direct_getters_call_the_same_signed_slot ... ok"),
+        executed.contains("scoped_calls ... ok") && executed.contains("independent_getters_return_the_same_checked_status ... ok"),
         "{executed}"
     );
     let imports = "
@@ -694,7 +663,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
             "E0308",
         ),
         (
-            "pub fn escape(source: ComRef<'_, BaseAbi>) -> Option<ComRef<'static, LoanAbi>> {
+            "pub fn escape(source: ComRef<'_, BaseAbi>) -> Result<Option<ComRef<'static, LoanAbi>>, neocogi_com_sdk::NcStatus> {
              BaseAbi::with_tooltip(source, true, |borrow| borrow)
          }",
             "lifetime may not live long enough",
@@ -717,20 +686,20 @@ fn imported_declaration_checks_cover_each_lowering_route() {
         ("unused emitted import", "use proof.value::Value; interface Service {}"),
         (
             "fully qualified",
-            "interface Service { fn value(&self, value: proof::value::Value) -> Result<proof::value::Value>; }",
+            "interface Service { fn value(&self, value: proof::value::Value) -> proof::value::Value; }",
         ),
         ("nested array field", "use proof.value::Value; struct Nested { values: [Value; 2] }"),
         (
             "borrowed value",
-            "use proof.value::Value; interface Service { fn value(&self, value: &Value) -> Result<()>; }",
+            "use proof.value::Value; interface Service { fn value(&self, value: &Value); }",
         ),
         (
             "read buffer",
-            "use proof.value::Value; interface Service { fn value(&self, value: &[Value]) -> Result<()>; }",
+            "use proof.value::Value; interface Service { fn value(&self, value: &[Value]); }",
         ),
         (
             "output buffer",
-            "use proof.value::Value; interface Service { fn value(&self, value: &mut [Value]) -> Result<()>; }",
+            "use proof.value::Value; interface Service { fn value(&self, value: &mut [Value]); }",
         ),
     ] {
         fixture.implementation(CURRENT_VALUES, &format!("extern proof.value; {service}"), "binding_helper::r#mod::r#type", "");
@@ -747,14 +716,14 @@ fn imported_interface_identity_rejects_stale_markers() {
     fixture.select("pub use super::old::{Base, BaseAbi, BaseVTable, BaseVtblFor, BaseWrapper};");
     for (label, source) in [
         ("base", "use proof.value::Base; interface Service: Base {}"),
-        ("borrowed", "interface Service { fn value(&self, value: &proof::value::Base) -> Result<()>; }"),
-        ("strong result", "interface Service { fn value(&self) -> Result<ComArc<proof::value::Base>>; }"),
-        ("weak result", "interface Service { fn value(&self) -> Result<ComWeak<proof::value::Base>>; }"),
+        ("borrowed", "interface Service { fn value(&self, value: &proof::value::Base); }"),
+        ("strong result", "interface Service { fn value(&self) -> ComArc<proof::value::Base>; }"),
+        ("weak result", "interface Service { fn value(&self) -> ComWeak<proof::value::Base>; }"),
         (
             "exclusive transfer",
-            "interface Service { fn value(&self, value: ComBox<proof::value::Base>) -> Result<ComBox<proof::value::Base>>; }",
+            "interface Service { fn value(&self, value: ComBox<proof::value::Base>) -> ComBox<proof::value::Base>; }",
         ),
-        ("receiver-bound result", "interface Service { fn value(&self) -> Result<&proof::value::Base>; }"),
+        ("receiver-bound result", "interface Service { fn value(&self) -> &proof::value::Base; }"),
     ] {
         fixture.implementation(CURRENT_BASE, &format!("extern proof.value; {source}"), "binding_helper::selected", "");
         fixture.rejected(label, "proof.value.Base");
@@ -784,7 +753,7 @@ fn imported_value_families_all_require_their_own_identity() {
         fixture.select("pub use super::old::Value;");
         fixture.implementation(
             current,
-            "extern proof.value; use proof.value::Value; interface Service { fn value(&self, value: &Value) -> Result<()>; }",
+            "extern proof.value; use proof.value::Value; interface Service { fn value(&self, value: &Value); }",
             "binding_helper::selected",
             "",
         );
@@ -799,7 +768,7 @@ fn closed_specializations_check_free_types_without_requiring_open_rust_types() {
     let template = " struct Envelope<T> { supplied: T, free: Value }";
     let old = format!("{OLD_VALUES}{template}");
     let current = format!("{CURRENT_VALUES}{template}");
-    let service = "extern proof.value; use proof.value::Envelope; interface Service { fn value(&self, value: Envelope<u32>) -> Result<Envelope<u32>>; }";
+    let service = "extern proof.value; use proof.value::Envelope; interface Service { fn value(&self, value: Envelope<u32>) -> Envelope<u32>; }";
     let fixture = Fixture::new("binding-specialization-proof", &old, &current);
     fixture.implementation(&current, service, "binding_helper::selected", "");
     fixture.select("pub use super::old::Value;");
@@ -814,8 +783,8 @@ fn closed_specializations_check_free_types_without_requiring_open_rust_types() {
 /// Both normal and printed object expansion must use the checked associations.
 #[test]
 fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
-    let old = OLD_BASE.replace("fn width", "fn set(&mut self, value: u32) -> Result<()>; fn width");
-    let current = CURRENT_BASE.replace("fn width", "fn set(&mut self, value: u32) -> Result<()>; fn width");
+    let old = OLD_BASE.replace("fn width", "fn set(&mut self, value: u32); fn width");
+    let current = CURRENT_BASE.replace("fn width", "fn set(&mut self, value: u32); fn width");
     let fixture = Fixture::new("binding-wrapper-proof", &old, &current);
     let manifest = fixture.consumer.directory.path().join("Cargo.toml");
     let mut source = fs::read_to_string(&manifest).unwrap();
@@ -997,7 +966,7 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
     let root = fixture.consumer.directory.path();
     fs::create_dir_all(root.join("schemas/proof")).unwrap();
     fs::create_dir_all(root.join("bridge/src")).unwrap();
-    let bridge = "extern proof.value; interface Forward<T> { fn increment(&self, value: proof::value::Value, amount: T) -> Result<proof::value::Value>; }";
+    let bridge = "extern proof.value; interface Forward<T> { fn increment(&self, value: proof::value::Value, amount: T) -> proof::value::Value; }";
     let service = "extern proof.bridge; interface Service: proof::bridge::Forward<u32> {}";
     let graph = crate::resolve_modules(vec![
         crate::parse_module(Path::new("proof/value.ncidl"), CURRENT_VALUES).unwrap(),
@@ -1107,7 +1076,7 @@ fn semantic_templates_and_unused_mappings_do_not_require_rust_owners() {
         crate::parse_module(Path::new("proof/unused.ncidl"), "struct NeverSelected { item: u32 }").unwrap(),
         crate::parse_module(
             Path::new("proof/service.ncidl"),
-            "extern proof.open; use proof.open::Envelope; interface Service { fn value(&self, value: Envelope<u32>) -> Result<Envelope<u32>>; }",
+            "extern proof.open; use proof.open::Envelope; interface Service { fn value(&self, value: Envelope<u32>) -> Envelope<u32>; }",
         )
         .unwrap(),
     ])
@@ -1129,7 +1098,7 @@ fn semantic_templates_and_unused_mappings_do_not_require_rust_owners() {
 /// different interface in that same module has indistinguishable slot types.
 #[test]
 fn nominal_interface_substitution_is_rejected() {
-    let values = format!("{CURRENT_BASE} interface Other {{ fn height(&self) -> Result<u32>; fn width(&self) -> Result<u32>; }}");
+    let values = format!("{CURRENT_BASE} interface Other {{ fn height(&self) -> u32; fn width(&self) -> u32; }}");
     let fixture = Fixture::new("binding-nominal-interface", &values, &values);
     fixture.select("pub use super::current::{Other as Base, OtherAbi as BaseAbi};");
     fixture.implementation(
@@ -1142,15 +1111,15 @@ fn nominal_interface_substitution_is_rejected() {
 }
 
 /// An explicit object's root marker and implementation must select the same Rust
-/// vtable type even when the old and new Rust slots have the same native ABI.
+/// vtable type for the selected interface revision.
 #[test]
 fn object_projection_identity_still_rejects_a_stale_root_implementation() {
-    const DIRECT: &str = "interface Base { fn tick(&self); }";
-    const FALLIBLE: &str = "interface Base { fn tick(&self) -> Result<()>; }";
-    let fixture = Fixture::new("binding-root-implementation", DIRECT, FALLIBLE);
+    const OLD: &str = "interface Base { fn tick(&self) -> u32; }";
+    const CURRENT: &str = "interface Base { fn tick(&self); }";
+    let fixture = Fixture::new("binding-root-implementation", OLD, CURRENT);
     fixture.select("pub use super::old::BaseVtblFor;");
     fixture.implementation(
-        FALLIBLE,
+        CURRENT,
         "interface Service {}",
         "binding_helper::selected",
         r#"
@@ -1160,7 +1129,7 @@ fn object_projection_identity_still_rejects_a_stale_root_implementation() {
             fn tick(&self) -> Result<(), neocogi_com_sdk::NcStatus> { Ok(()) }
         }
         impl binding_helper::old::Base for Counter {
-            fn tick(&self) {}
+            fn tick(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(1) }
         }
         pub fn root() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown> { ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Counter) }
     "#,
@@ -1174,7 +1143,7 @@ fn object_projection_identity_still_rejects_a_stale_root_implementation() {
 
 /// Source owner for the imported-implementation regressions; no locally derived
 /// interface may substitute for this imported trait as the object's root.
-const IMPORTED_BASE: &str = "interface IBase { fn get(&self) -> Result<u32>; }";
+const IMPORTED_BASE: &str = "interface IBase { fn get(&self) -> u32; }";
 /// An otherwise unrelated local value keeps the consuming module concrete.
 const IMPORTING_MODULE: &str = "extern proof.value; use proof.value::IBase; struct Anchor { value: u32 }";
 

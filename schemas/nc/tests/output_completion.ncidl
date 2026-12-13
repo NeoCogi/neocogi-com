@@ -19,20 +19,20 @@ struct CountAtom { value: [[[[[[[[bool; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1] }
 /// Small exclusive input observed through its destructor after transfer.
 interface IItem {
     /// Confirms liveness without owning the object.
-    fn value(&self) -> Result<u32>;
+    fn value(&self) -> u32;
 }
 
 #[id("d3aeb4e5-29a7-5979-9d65-04d0bb531456")]
 /// Real generated ownership and completion paths, including multiple outputs.
 interface IComplete {
     /// Moves both owners and completes the converted outputs together.
-    fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>, choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Result<Choice>;
+    fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>, choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Choice;
     /// Direct numeric buffers retain their existing allocation-free identity path.
-    fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> Result<u32>;
+    fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> u32;
     /// An excessive actual return fails after implementation entry.
-    fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
+    fn excessive(&mut self, first: ComBox<IItem>) -> [CountAtom; 100000];
     /// Replaces one owner and completes a direct and a converted output together.
-    fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> Result<ComBox<IItem>>;
+    fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> ComBox<IItem>;
     /// Encodes copied inputs before dispatching a call-scoped borrow.
     #[scoped]
     fn visit_input(&self, item: ComBox<IItem>, flags: &[bool]) -> Option<&IItem>;
@@ -42,18 +42,18 @@ interface IComplete {
 /// Ordinary outputs admit capacity before entry and acquire all results before publication.
 interface IOrdinaryOutputs {
     /// A later converted buffer may exceed the actual-value budget.
-    fn buffers(&self, flags: &mut [bool], choices: &mut [Choice]) -> Result<()>;
+    fn buffers(&self, flags: &mut [bool], choices: &mut [Choice]);
     /// An invalid copied return must not publish earlier converted buffers either.
-    fn result(&self, flags: &mut [bool]) -> Result<[CountAtom; 100000]>;
+    fn result(&self, flags: &mut [bool]) -> [CountAtom; 100000];
 }
 
 #[id("bd3502ac-3df3-506f-8c24-c2c007395d75")]
 /// Fresh copied output can be forwarded without borrowing initialized native values.
 interface IOneWay {
     /// Writes one nested enum regardless of the larger supplied capacity.
-    fn get(&self, reject: bool, output: &mut [Choice]) -> Result<u32>;
+    fn get(&self, reject: bool, output: &mut [Choice]) -> u32;
     /// Allows a later sibling conversion to fail during delegated completion.
-    fn siblings(&self, left: &mut [Choice], right: &mut [Choice]) -> Result<u32>;
+    fn siblings(&self, left: &mut [Choice], right: &mut [Choice]) -> u32;
     /// Forwards a short prefix through identity-wire stack slots.
-    fn words(&self, output: &mut [u64]) -> Result<u32>;
+    fn words(&self, output: &mut [u64]) -> u32;
 }

@@ -23,7 +23,7 @@ fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
 fn unused_scoped_templates_reject_impossible_result_shapes() {
     for (prefix, result) in [
         ("", "u32"),
-        ("", "Result<u32>"),
+        ("", "u32"),
         ("", "&IItem"),
         ("", "Option<u32>"),
         ("", "Option<&[T]>"),
@@ -58,7 +58,7 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
     }
     for (result, argument, mutable) in [
         ("Option<T>", "&IItem", false),
-        ("Result<Option<T>>", "&mut IItem", true),
+        ("Option<T>", "&mut IItem", true),
         ("Option<&T>", "IItem", false),
     ] {
         let source = format!(
@@ -93,14 +93,14 @@ fn standard_optional_root_uses_directional_passing() {
         "interface ISource {
             fn receive(&self, read: &INcString, write: &mut ISource, optional: Option<&INcString>,
                        edit: Option<&mut ISource>, text: &str);
-            fn echo(&self, value: Option<u32>) -> Result<Option<u32>>;
+            fn echo(&self, value: Option<u32>) -> Option<u32>;
             fn child(&self) -> Option<ComArc<INcString>>;
-            fn loan(&self) -> Result<neocogi::lang::Option<&INcString>>;
+            fn loan(&self) -> neocogi::lang::Option<&INcString>;
             fn required(&self) -> &INcString;
             fn required_edit(&mut self) -> &mut ISource;
             fn optional_edit(&mut self) -> Option<&mut ISource>;
             #[scoped] fn visit(&self) -> Option<&INcString>;
-            #[scoped] fn visit_edit(&self) -> Result<Option<&mut ISource>>;
+            #[scoped] fn visit_edit(&self) -> Option<&mut ISource>;
             fn cursor(&mut self) -> Option<()>;
         }
         struct Stored { owner: Option<ComArc<INcString>> }",
@@ -133,18 +133,18 @@ fn standard_optional_root_uses_directional_passing() {
     );
     assert!(matches!(receive.parameters[2].payload(), IdlType::Named(_)));
     assert_eq!(
-        (receive.return_passing().unwrap(), receive.return_projection),
-        (ReturnPassing::Unit, ReturnProjection::Direct)
+        receive.return_passing().unwrap(),
+        ReturnPassing::Unit
     );
     assert_eq!(echo.parameters[0].passing().unwrap(), ParameterPassing::Copied);
     assert_eq!(echo.return_passing().unwrap(), ReturnPassing::Copied);
     assert_eq!(
-        (child.return_passing().unwrap(), child.return_projection),
-        (ReturnPassing::SharedOwner { optional: true }, ReturnProjection::Direct)
+        child.return_passing().unwrap(),
+        ReturnPassing::SharedOwner { optional: true }
     );
     assert_eq!(
-        (borrowed.return_passing().unwrap(), borrowed.return_projection),
-        (ReturnPassing::BorrowedResult { mutable: false, optional: true }, ReturnProjection::Fallible)
+        borrowed.return_passing().unwrap(),
+        ReturnPassing::BorrowedResult { mutable: false, optional: true }
     );
     assert_eq!(
         required.return_passing().unwrap(),
@@ -161,8 +161,8 @@ fn standard_optional_root_uses_directional_passing() {
     assert_eq!(visit.return_passing().unwrap(), ReturnPassing::ScopedBorrow { mutable: false });
     assert_eq!(visit_edit.return_passing().unwrap(), ReturnPassing::ScopedBorrow { mutable: true });
     assert_eq!(
-        (cursor.return_passing().unwrap(), cursor.return_projection),
-        (ReturnPassing::Copied, ReturnProjection::Direct)
+        cursor.return_passing().unwrap(),
+        ReturnPassing::Copied
     );
     assert_eq!(
         graph
@@ -182,10 +182,10 @@ fn standard_optional_root_uses_directional_passing() {
 fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() {
     let graph = resolve(
         "enum Option<T> { Empty, Item(T) }
-        interface ILookup<T> { fn get(&self) -> Result<neocogi::lang::Option<T>>; }
-        interface IGeneric<T> { fn get(&self) -> Result<T>; }
-        interface IBuffer<T> { fn fill(&self, output: &mut T) -> Result<()>; }
-        interface ILocal { fn get(&self) -> Result<Option<u32>>; }
+        interface ILookup<T> { fn get(&self) -> neocogi::lang::Option<T>; }
+        interface IGeneric<T> { fn get(&self) -> T; }
+        interface IBuffer<T> { fn fill(&self, output: &mut T); }
+        interface ILocal { fn get(&self) -> Option<u32>; }
         struct Paths {
             child: ComArc<ILookup<ComArc<INcString>>>,
             loan: ComArc<ILookup<&INcString>>,
@@ -235,24 +235,15 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     );
 }
 
-/// Writable outputs need a status channel on both sides after slice substitution.
+/// Every method has a status channel, including methods with writable buffers.
 #[test]
-fn writable_output_methods_require_explicit_result() {
+fn writable_output_methods_support_plain_success_types() {
     for returns in ["", " -> ()", " -> u32", " -> Option<ComArc<INcString>>"] {
         for source in [
-            format!("interface IBuffer {{\n    fn fill(&self, output: &mut [bool]){returns};\n}}"),
-            format!("interface IBuffer<T> {{\n    fn fill(&self, output: &mut T){returns};\n}}\ninterface IUse: IBuffer<[bool]> {{}}"),
+            format!("interface IBuffer {{ fn fill(&self, output: &mut [bool]){returns}; }}"),
+            format!("interface IBuffer<T> {{ fn fill(&self, output: &mut T){returns}; }} interface IUse: IBuffer<[bool]> {{}}"),
         ] {
-            let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
-                panic!("expected an output result diagnostic: {source}");
-            };
-            let [diagnostic] = error.diagnostics.as_slice() else {
-                panic!("expected exactly one output result diagnostic: {error}");
-            };
-            assert_eq!(diagnostic.code, "EIDL062", "{error}");
-            assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
-            assert_eq!(diagnostic.labels[0].span.start().line, 2);
-            assert!(error.to_string().contains("writable output buffers require an explicit Result"), "{error}");
+            resolve(&source).unwrap();
         }
     }
 }
@@ -262,7 +253,7 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
     let template_path = Path::new("implementation/buffers.ncidl");
     let request_path = Path::new("consumer/call.ncidl");
     let request = "extern implementation.buffers;\nuse implementation.buffers::IBuffer;\ninterface ICall: IBuffer<[bool]> {}";
-    let declared = "interface IBuffer<T> {\n    fn fill(&self, output: &mut T);\n}";
+    let declared = "interface IBuffer<T> {\n    fn fill(&self, output: &mut T) -> &INcString;\n}";
     let template = parse_module(template_path, declared).unwrap();
     resolve_modules(vec![template.clone()]).unwrap();
     let error = resolve_modules(vec![template, parse_module(request_path, request).unwrap()]).unwrap_err();
@@ -278,7 +269,7 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
         assert_eq!(label.source().unwrap().text(), source);
     }
 
-    let accepted = declared.replace("&mut T);", "&mut T) -> Result<()>;");
+    let accepted = declared.replace(" -> &INcString", "");
     let graph = resolve_modules(vec![
         parse_module(template_path, &accepted).unwrap(),
         parse_module(request_path, request).unwrap(),
@@ -307,7 +298,7 @@ fn wrapped_generic_borrows_report_the_argument_using_bound_option_identity() {
         ("", "Phantom<Vec<neocogi::lang::Option<&ILoan>>>"),
     ] {
         let source = format!(
-            "{import}\ninterface ILoan {{}}\ninterface ILookup<T> {{ fn get(&self) -> Result<T>; }}
+            "{import}\ninterface ILoan {{}}\ninterface ILookup<T> {{ fn get(&self) -> T; }}
              struct Phantom<T> {{ n: u32 }}\nstruct Use {{ value: {argument} }}"
         );
         let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
@@ -341,7 +332,7 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
         Path::new("proof/leaf.ncidl"),
         "use neocogi.lang::Option;
         interface ILookup<T> {
-            fn read(&mut self, value: Option<T>) -> Result<Option<T>>;
+            fn read(&mut self, value: Option<T>) -> Option<T>;
         }",
     )
     .unwrap();
@@ -397,24 +388,23 @@ fn threading_modes_form_a_two_guarantee_lattice() {
 
 /// Reject unsupported return and input shapes before lowering.
 #[test]
-fn invalid_direct_and_scoped_forms_reject_before_generation() {
+fn invalid_scoped_forms_reject_before_generation() {
     for source in [
-        "interface IService { fn get(&self) -> ComArc<INcString>; }",
-        "interface IService { fn get(&self) -> Result<Option<ComBox<INcString>>>; }",
-        "interface IService { fn get(&self) -> Result<Option<ComWeak<INcString>>>; }",
+        "interface IService { fn get(&self) -> Option<ComBox<INcString>>; }",
+        "interface IService { fn get(&self) -> Option<ComWeak<INcString>>; }",
         "interface IService { fn get(&self) -> &mut INcString; }",
         "interface IService { fn get(&self) -> Option<&mut INcString>; }",
         "interface IService { #[scoped] fn get(&self) -> &INcString; }",
         "interface IService { #[scoped] fn get(&self) -> Option<u32>; }",
         "interface IService { #[scoped] fn get(&self) -> u32; }",
-        "interface IService { fn get(&self, bytes: &mut [u8]) -> Result<Option<&INcString>>; }",
-        "interface IService { #[scoped] fn get(&self, bytes: &mut [u8]) -> Result<Option<&INcString>>; }",
+        "interface IService { fn get(&self, bytes: &mut [u8]) -> Option<&INcString>; }",
+        "interface IService { #[scoped] fn get(&self, bytes: &mut [u8]) -> Option<&INcString>; }",
         "interface IService { fn accept(&self, child: &mut u32); }",
         "interface IService { fn accept(&self, child: &mut str); }",
         "interface IService { fn get(&self) -> Option<&str>; }",
         "struct Data { n: u32 } interface IService { fn accept(&self, child: Option<&Data>); }",
         "interface IService { fn accept(&self, child: ComArc<INcString>); }",
-        "enum Option<T> { Empty, Some(T) } interface IService { fn get(&self) -> Result<Option<&INcString>>; }",
+        "enum Option<T> { Empty, Some(T) } interface IService { fn get(&self) -> Option<&INcString>; }",
         "struct Store { value: Option<&INcString> }",
     ] {
         let error = resolve(source).expect_err(source).to_string();
@@ -426,7 +416,7 @@ fn invalid_direct_and_scoped_forms_reject_before_generation() {
 #[test]
 fn scoped_getter_coexists_with_inherited_with_prefix_method() {
     let graph = resolve(
-        "interface IBase { fn with_caption(&self) -> Result<u32>; }
+        "interface IBase { fn with_caption(&self) -> u32; }
          interface IDerived: IBase { #[scoped] fn caption(&self) -> Option<&INcString>; }",
     )
     .unwrap();
@@ -436,74 +426,44 @@ fn scoped_getter_coexists_with_inherited_with_prefix_method() {
     );
 }
 
-/// Only native slot differences enter the interface and specialization identities.
+/// C signature encodes argument and output types and their native passing.
 #[test]
-fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
+fn native_identity_distinguishes_slots_and_enum_data() {
     let identities = |method: &str| {
-        let graph = resolve(&format!("interface IService {{ {method} }}")).unwrap();
+        let graph = resolve(&format!("enum Result<T, E> {{ Ok(T), Err(E) }} interface IService {{ {method} }}")).unwrap();
         let declaration = graph.module("proof.loans").unwrap().declaration("IService").unwrap();
         (declaration.id, declaration.abi_signature, declaration.rust_binding)
     };
     let omitted = identities("fn get(&self);");
     let explicit_unit = identities("fn get(&self) -> ();");
     assert_eq!(omitted, explicit_unit);
-    for (plain, checked) in [
-        ("fn get(&self);", "fn get(&self) -> Result<()>;"),
-        (
-            "fn get(&self, value: ComBox<INcString>);",
-            "fn get(&self, value: ComBox<INcString>) -> Result<()>;",
-        ),
-        (
-            "fn get(&self) -> Option<ComArc<INcString>>;",
-            "fn get(&self) -> Result<neocogi::lang::Option<ComArc<INcString>>>;",
-        ),
-        ("fn get(&self) -> Option<&INcString>;", "fn get(&self) -> Result<Option<&INcString>>;"),
-        ("fn get(&self) -> u32;", "fn get(&self) -> Result<u32>;"),
-        ("fn get(&mut self) -> &mut INcString;", "fn get(&mut self) -> Result<&mut INcString>;"),
-        (
-            "#[scoped] fn get(&self) -> Option<&INcString>;",
-            "#[scoped] fn get(&self) -> Result<Option<&INcString>>;",
-        ),
-    ] {
-        let plain = identities(plain);
-        let checked = identities(checked);
-        assert_eq!((plain.0, plain.1), (checked.0, checked.1));
-        assert_ne!(plain.2, checked.2);
-    }
+    assert_eq!(
+        identities("fn get(&self) -> Option<ComArc<INcString>>;"),
+        identities("fn get(&self) -> neocogi::lang::Option<ComArc<INcString>>;")
+    );
+    assert_ne!(
+        identities("fn get(&self) -> u32;").1,
+        identities("fn get(&self) -> Result<u32, Status>;").1
+    );
     let differing = [
-        identities("fn get(&self, value: ComBox<INcString>) -> Result<()>;"),
-        identities("fn get(&self, value: &INcString) -> Result<()>;"),
-        identities("fn get(&self, value: &mut INcString) -> Result<()>;"),
-        identities("fn get(&self, value: Option<&INcString>) -> Result<()>;"),
-        identities("fn get(&self, value: Option<&mut INcString>) -> Result<()>;"),
-        identities("fn get(&self) -> Result<ComArc<INcString>>;"),
-        identities("fn get(&self) -> Result<Option<ComArc<INcString>>>;"),
-        identities("fn get(&self) -> Result<Option<&INcString>>;"),
-        identities("fn get(&self) -> Result<&INcString>;"),
-        identities("fn get(&mut self) -> Result<&mut INcString>;"),
-        identities("fn get(&mut self) -> Result<Option<&mut INcString>>;"),
-        identities("#[scoped] fn get(&self) -> Result<Option<&INcString>>;"),
-        identities("#[scoped] fn get(&self) -> Result<Option<&mut INcString>>;"),
+        identities("fn get(&self, value: ComBox<INcString>);"),
+        identities("fn get(&self, value: &INcString);"),
+        identities("fn get(&self, value: &mut INcString);"),
+        identities("fn get(&self, value: Option<&INcString>);"),
+        identities("fn get(&self, value: Option<&mut INcString>);"),
+        identities("fn get(&self) -> ComArc<INcString>;"),
+        identities("fn get(&self) -> Option<ComArc<INcString>>;"),
+        identities("fn get(&self) -> Option<&INcString>;"),
+        identities("fn get(&self) -> &INcString;"),
+        identities("fn get(&mut self) -> &mut INcString;"),
+        identities("fn get(&mut self) -> Option<&mut INcString>;"),
+        identities("#[scoped] fn get(&self) -> Option<&INcString>;"),
+        identities("#[scoped] fn get(&self) -> Option<&mut INcString>;"),
     ];
     for first in 0..differing.len() {
         for second in first + 1..differing.len() {
             assert_ne!(differing[first].1, differing[second].1);
         }
     }
-    let direct = resolve("interface ILookup<T> { fn get(&self) -> Option<T>; } struct Use { item: ComArc<ILookup<ComArc<INcString>>> }").unwrap();
-    let checked = resolve("interface ILookup<T> { fn get(&self) -> Result<Option<T>>; } struct Use { item: ComArc<ILookup<ComArc<INcString>>> }").unwrap();
-    let closed = |graph: &ResolvedModules| {
-        let module = graph.module("proof.loans").unwrap();
-        let instance = module
-            .declarations()
-            .iter()
-            .find(|declaration| matches!(declaration.kind, DeclarationKind::Interface(_)))
-            .unwrap();
-        let declaration = module.declaration(&instance.name).unwrap();
-        (declaration.id, declaration.abi_signature, declaration.rust_binding)
-    };
-    let direct = closed(&direct);
-    let checked = closed(&checked);
-    assert_eq!((direct.0, direct.1), (checked.0, checked.1));
-    assert_ne!(direct.2, checked.2);
+
 }

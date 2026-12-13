@@ -17,7 +17,7 @@ fn former_slice_and_array_aliases_are_ordinary_names() {
 /// Closing a borrowed generic referent selects the ordinary slice calling convention.
 #[test]
 fn generic_slice_referents_normalize_after_substitution() {
-    let resolved = graph("interface IInput<T> { fn read(&self, values: &T) -> Result<()>; } interface Reader: IInput<[u32]> {}");
+    let resolved = graph("interface IInput<T> { fn read(&self, values: &T); } interface Reader: IInput<[u32]> {}");
     let module = &resolved.modules()[0];
     let instance = module.declarations().iter().find(|value| value.specialization.is_some()).unwrap();
     let DeclarationKind::Interface(interface) = &instance.kind else {
@@ -86,11 +86,11 @@ fn intrinsic_arity_is_checked_after_parsing() {
 fn zero_length_arrays_reject_each_reachable_callable_wire() {
     for source in [
         "interface IUse { fn take(&self, value: [u64; 0]); }",
-        "interface IUse { fn get(&self) -> Result<[[u8; 0]; 2]>; }",
+        "interface IUse { fn get(&self) -> [[u8; 0]; 2]; }",
         "struct Data { empty: [u64; 0], stamp: u8 } interface IUse { fn take(&self, value: Data); }",
         "interface IUse { fn take(&self, value: Option<[u8; 0]>); }",
         "interface IUse { fn take(&self, values: &[[u32; 0]]); }",
-        "interface IUse { fn fill(&mut self, values: &mut [[u32; 0]]) -> Result<()>; }",
+        "interface IUse { fn fill(&mut self, values: &mut [[u32; 0]]); }",
         "struct Data { items: Vec<[u8; 0]> } interface IUse { fn take(&self, value: &Data); }",
         "interface ITemplate<T> { fn take(&self, value: T); } interface IUse: ITemplate<[u8; 0]> {}",
     ] {
@@ -148,10 +148,10 @@ fn copied_arrays_compile_and_cross_real_com_thunks() {
         r#"
         struct Flags { bits: [[bool; 2]; 2] }
         interface IArrays {
-            fn echo(&self, value: [bool; 3]) -> Result<[bool; 3]>;
-            fn record(&self, value: Flags) -> Result<Flags>;
-            fn input(&self, values: &[[bool; 3]]) -> Result<u32>;
-            fn output(&self, values: &mut [[bool; 3]]) -> Result<()>;
+            fn echo(&self, value: [bool; 3]) -> [bool; 3];
+            fn record(&self, value: Flags) -> Flags;
+            fn input(&self, values: &[[bool; 3]]) -> u32;
+            fn output(&self, values: &mut [[bool; 3]]);
         }
     "#,
     );

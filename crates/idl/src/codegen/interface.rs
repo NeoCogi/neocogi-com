@@ -499,15 +499,11 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         };
         let receiver_mut = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { mut });
         let completion = if matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. }) {
-            let delivery = match method.projection {
-                crate::ReturnProjection::Direct => quote! { ::core::result::Result::Ok::<_, #nc::NcStatus>(#result_local) },
-                crate::ReturnProjection::Fallible => quote! { #result_local },
-            };
             // The implementation calls the callback before its field guard ends.
             quote! {
                 #nc::__nc_scoped_implementation(|#scoped_call| {
                     <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names,)* |#result_local| {
-                        #scoped_call.finish(match #delivery {
+                        #scoped_call.finish(match #result_local {
                             #success_arm
                             #error_arm
                         })
@@ -516,14 +512,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             }
         } else {
             let invoke = quote! { <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names),*) };
-            let invoke = match (method.projection, &method.ok.kind) {
-                (crate::ReturnProjection::Fallible, _) => invoke,
-                (crate::ReturnProjection::Direct, AbiReturnKind::Void) => quote! {{
-                    #invoke;
-                    ::core::result::Result::Ok::<(), #nc::NcStatus>(())
-                }},
-                (crate::ReturnProjection::Direct, _) => quote! { ::core::result::Result::Ok::<_, #nc::NcStatus>(#invoke) },
-            };
             // Stack implementations retain their separate call gate. Owner-backed
             // dispatch has only a short reborrow of the caller's reference.
             let release = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { ::core::mem::drop(#value_ident); });
@@ -938,31 +926,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         ::core::result::Result::Ok(#result_local)
     };
     let checked_return = quote! { ::core::result::Result<#rust_ret, #nc::NcStatus> };
-    let (return_clause, body) = match method.projection {
-        crate::ReturnProjection::Fallible => (quote! { -> #checked_return }, body),
-        crate::ReturnProjection::Direct => {
-            let return_clause = (!matches!(method.ok.kind, AbiReturnKind::Void)).then(|| quote! { -> #rust_ret });
-            let project = match method.ok.kind {
-                AbiReturnKind::Void => quote! { let _ = #result_local; },
-                AbiReturnKind::Owned { owner: OwnerReturnKind::OptionalArc, .. } => quote! { #result_local.ok().flatten() },
-                AbiReturnKind::Plain | AbiReturnKind::BorrowedResult { .. } => quote! {
-                    #result_local.unwrap_or_else(|status| {
-                        ::core::panic!(::core::concat!("COM method ", ::core::stringify!(#method_ident), " failed during preparation, dispatch or completion: {:?}"), status)
-                    })
-                },
-                _ => unreachable!("unsupported direct return"),
-            };
-            (
-                quote! { #return_clause },
-                quote! {
-                    let #result_local: #checked_return = (|| { #body })();
-                    #project
-                },
-            )
-        }
-    };
     quote! {
-        fn #method_ident (#receiver, #(#args),*) #return_clause {
+        fn #method_ident (#receiver, #(#args),*) -> #checked_return {
             #body
         }
     }

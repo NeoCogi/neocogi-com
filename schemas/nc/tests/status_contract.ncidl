@@ -1,8 +1,8 @@
 #[id("53288140-d8b6-559c-9f66-f25daba3800d")]
 interface IInvalidStatus {
-    fn plain(&self, status: Status) -> Result<u32>;
-    fn object(&self, status: Status) -> Result<ComArc<IUnknown>>;
-    fn void(&self, status: Status) -> Result<()>;
+    fn plain(&self, status: Status) -> u32;
+    fn object(&self, status: Status) -> ComArc<IUnknown>;
+    fn void(&self, status: Status);
 }
 
 /// Legal Rust variants whose lowercase spellings are reserved field identifiers.

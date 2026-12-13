@@ -13,25 +13,25 @@ struct NativeArrayRecord {
 
 /// Independently authored C uses the same by-value layout and buffer stride.
 interface INativeArrays {
-    fn rotate(&self, value: [u32; 3]) -> Result<[u32; 3]>;
-    fn increment(&self, record: NativeArrayRecord) -> Result<NativeArrayRecord>;
-    fn transfer(&self, input: &[[[u32; 2]; 2]], output: &mut [[[u32; 2]; 2]]) -> Result<()>;
+    fn rotate(&self, value: [u32; 3]) -> [u32; 3];
+    fn increment(&self, record: NativeArrayRecord) -> NativeArrayRecord;
+    fn transfer(&self, input: &[[[u32; 2]; 2]], output: &mut [[[u32; 2]; 2]]);
 }
 
 #[id("7d83570c-632d-5dfb-b7f3-094248f1ba9e")]
 interface INativeValue {
-    fn value(&self) -> Result<i32>;
+    fn value(&self) -> i32;
 }
 
 #[id("7ffa886f-0074-53cb-a828-5f031b786ee2")]
 interface INativeCalculator: INativeValue {
-    fn add(&self, a: i32, b: i32) -> Result<i32>;
-    fn reset(&self) -> Result<()>;
-    fn make_value(&self, value: i32) -> Result<ComArc<INativeValue>>;
-    fn read_value(&self, value: &INativeValue) -> Result<i32>;
-    fn sum_buffer(&self, input: &[u8]) -> Result<u64>;
-    fn fill_buffer(&self, output: &mut [u8]) -> Result<()>;
-    fn transform(&self, input: NativeAggregate) -> Result<NativeAggregate>;
+    fn add(&self, a: i32, b: i32) -> i32;
+    fn reset(&self);
+    fn make_value(&self, value: i32) -> ComArc<INativeValue>;
+    fn read_value(&self, value: &INativeValue) -> i32;
+    fn sum_buffer(&self, input: &[u8]) -> u64;
+    fn fill_buffer(&self, output: &mut [u8]);
+    fn transform(&self, input: NativeAggregate) -> NativeAggregate;
 }
 
 /// Native enum whose declaration-order tags and restricted bool cross the C boundary.
@@ -46,25 +46,25 @@ enum NativeChoice: i32 {
 /// Independent C code calls this generated slot using only the explicit wire layout.
 interface INativeChoice {
     /// Returns the checked native value unchanged through the generated output codec.
-    fn echo(&self, value: NativeChoice) -> Result<NativeChoice>;
+    fn echo(&self, value: NativeChoice) -> NativeChoice;
     /// Produces two values without reading old output bytes; returns required total.
-    fn output(&self, output: &mut [NativeChoice]) -> Result<u32>;
-    /// Uses direct projection of the copied value slot.
+    fn output(&self, output: &mut [NativeChoice]) -> u32;
+    /// Uses the copied value slot and propagates call failure.
     fn copied(&self, mode: u32) -> NativeChoice;
     /// Exposes failure of the same copied value slot.
-    fn checked_copied(&self, mode: u32) -> Result<NativeChoice>;
+    fn checked_copied(&self, mode: u32) -> NativeChoice;
 }
 
 /// Independent C code exercises optional ownership and scoped borrowing of one value.
 interface INativeCapability {
     fn find(&self, mode: u32) -> Option<ComArc<INativeValue>>;
-    fn load(&self, mode: u32) -> Result<Option<ComArc<INativeValue>>>;
+    fn load(&self, mode: u32) -> Option<ComArc<INativeValue>>;
     #[scoped]
-    fn observed(&self, mode: u32) -> Result<Option<&INativeValue>>;
-    fn read(&self, loan: Option<&INativeValue>) -> Result<i32>;
-    fn invalidate(&self) -> Result<()>;
+    fn observed(&self, mode: u32) -> Option<&INativeValue>;
+    fn read(&self, loan: Option<&INativeValue>) -> i32;
+    fn invalidate(&self);
     fn invalidate_borrowed(&self, target: &mut INativeBoxedActions);
-    fn stable(&self, mode: u32) -> Result<Option<&INativeValue>>;
+    fn stable(&self, mode: u32) -> Option<&INativeValue>;
     fn direct_loan(&self, mode: u32) -> Option<&INativeValue>;
 }
 
@@ -72,14 +72,14 @@ interface INativeCapability {
 interface INativeBoxedActions {
     fn find(&self) -> Option<ComArc<INativeValue>>;
     fn invalidate(&mut self);
-    fn child(&self) -> Result<&INativeBoxedActions>;
-    fn child_mut(&mut self) -> Result<&mut INativeBoxedActions>;
+    fn child(&self) -> &INativeBoxedActions;
+    fn child_mut(&mut self) -> &mut INativeBoxedActions;
     #[scoped]
     fn visit_child(&mut self) -> Option<&mut INativeBoxedActions>;
     /// Moves the argument by value and stores it at the selected position.
-    fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32) -> Result<()>;
+    fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32);
 }
 
 interface INativeOwnerBorrows {
-    fn read(&self, shared: &ComArc<INativeValue>, weak: &ComWeak<INativeValue>, boxed: &ComBox<INativeValue>) -> Result<i32>;
+    fn read(&self, shared: &ComArc<INativeValue>, weak: &ComWeak<INativeValue>, boxed: &ComBox<INativeValue>) -> i32;
 }

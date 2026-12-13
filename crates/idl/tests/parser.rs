@@ -149,7 +149,7 @@ fn rejects_rust_2024_keyword_members() {
         let source = format!(
             "struct Data {{ {name}: u32 }} \
              enum Choice {{ Named {{ {name}: u32 }} }} \
-             interface Probe {{ fn {name}(&self, {name}: u32) -> Result<u32>; }}"
+             interface Probe {{ fn {name}(&self, {name}: u32) -> u32; }}"
         );
         let graph = resolve_modules(vec![parse_module(path, &source).unwrap()]).unwrap();
         generate_rust(&graph, "proof.keywords").unwrap();
@@ -163,7 +163,7 @@ fn rejects_rust_2024_keyword_members() {
     };
     assert_eq!(data.fields[0].name, long_name);
     let source = "struct Data<T> { value: T } struct Closed { item: Data<u32> } \
-                  interface Probe<T> { fn read(&self, value: T) -> Result<T>; } \
+                  interface Probe<T> { fn read(&self, value: T) -> T; } \
                   interface ClosedReader: Probe<u32> {}";
     resolve_modules(vec![parse_module(path, source).unwrap()]).unwrap();
 
@@ -172,8 +172,8 @@ fn rejects_rust_2024_keyword_members() {
         for source in [
             format!("struct Data {{ {name}: u32 }}"),
             format!("enum Choice {{ Named {{ {name}: u32 }} }}"),
-            format!("interface Probe {{ fn {name}(&self) -> Result<u32>; }}"),
-            format!("interface Probe {{ fn read(&self, {name}: u32) -> Result<u32>; }}"),
+            format!("interface Probe {{ fn {name}(&self) -> u32; }}"),
+            format!("interface Probe {{ fn read(&self, {name}: u32) -> u32; }}"),
         ] {
             assert!(parse_module(path, &source).is_err(), "{source}");
         }
@@ -183,13 +183,13 @@ fn rejects_rust_2024_keyword_members() {
     for (source, role) in [
         ("struct Data { gen: u32 }", "field"),
         ("enum Choice { Named { gen: u32 } }", "field"),
-        ("interface Probe { fn gen(&self) -> Result<u32>; }", "method"),
-        ("interface Probe { fn read(&self, gen: u32) -> Result<u32>; }", "parameter"),
+        ("interface Probe { fn gen(&self) -> u32; }", "method"),
+        ("interface Probe { fn read(&self, gen: u32) -> u32; }", "parameter"),
         ("struct Unused<T> { gen: T }", "field"),
-        ("interface Unused<T> { fn gen(&self) -> Result<T>; }", "method"),
+        ("interface Unused<T> { fn gen(&self) -> T; }", "method"),
         (
             "struct Used<T> { value: T } struct Closed { item: Used<u32> } \
-             interface Unused<T> { fn read(&self, gen: T) -> Result<T>; }",
+             interface Unused<T> { fn read(&self, gen: T) -> T; }",
             "parameter",
         ),
     ] {
@@ -221,8 +221,8 @@ fn keyword_member_diagnostics_preserve_source_parts() {
     for (declaration, role) in [
         ("struct Probe<T> { /* café */ gen: T }", "field"),
         ("enum Probe { Named { /* café */ gen: u32 } }", "field"),
-        ("interface Probe<T> { /* café */ fn gen(&self) -> Result<T>; }", "method"),
-        ("interface Probe { /* café */ fn read(&self, gen: u32) -> Result<u32>; }", "parameter"),
+        ("interface Probe<T> { /* café */ fn gen(&self) -> T; }", "method"),
+        ("interface Probe { /* café */ fn read(&self, gen: u32) -> u32; }", "parameter"),
     ] {
         let source = format!("{declaration}\n");
         let message = format!("IDL {role} name \"gen\" is a reserved Rust 2024 keyword");
@@ -249,14 +249,14 @@ fn rejects_unsupported_argument_attributes() {
     for (index, attribute) in ["#[cfg(any())]", "#[unknown]", "#[doc = \"ignored\"]"].iter().enumerate() {
         let mut cases = Vec::new();
         for receiver in ["&self", "&mut self"] {
-            cases.push((format!("fn read({attribute} {receiver}) -> Result<u32>;"), "", ""));
+            cases.push((format!("fn read({attribute} {receiver}) -> u32;"), "", ""));
         }
         let (parameters, consumer) = match index {
             0 => ("", ""),
             1 => ("<T>", ""),
             _ => ("<T>", "interface Consumer: Probe<u32> {}"),
         };
-        cases.push((format!("fn read(&self, {attribute} value: u32) -> Result<u32>;"), parameters, consumer));
+        cases.push((format!("fn read(&self, {attribute} value: u32) -> u32;"), parameters, consumer));
         for (method, parameters, consumer) in cases {
             let source = format!("interface Probe{parameters} {{ {method} }} {consumer}");
             match parse_module(path, &source) {
@@ -272,7 +272,7 @@ fn rejects_unsupported_argument_attributes() {
             }
         }
     }
-    let source = "interface Probe { fn read(#[cfg(any())] &self, #[unknown] value: u32) -> Result<u32>; }";
+    let source = "interface Probe { fn read(#[cfg(any())] &self, #[unknown] value: u32) -> u32; }";
     match parse_module(path, source) {
         Ok(_) => accepted.push(source.to_owned()),
         Err(error) => assert_syntax_diagnostic(
@@ -286,7 +286,7 @@ fn rejects_unsupported_argument_attributes() {
     }
     assert!(accepted.is_empty(), "unsupported argument syntax was erased: {accepted:?}");
     for attribute in ["#[cfg(any())]", "#[unknown]"] {
-        let source = format!("interface Probe {{ {attribute} fn read(&self) -> Result<u32>; }}");
+        let source = format!("interface Probe {{ {attribute} fn read(&self) -> u32; }}");
         assert!(parse_module(path, &source).unwrap_err().to_string().contains("only documentation attributes"));
     }
 }
@@ -301,7 +301,7 @@ fn rejects_unrepresented_type_and_integer_syntax() {
         ("struct Data { value: ::String }", "::", "IDL paths are module-qualified without a leading ::"),
         ("struct Data { value: ::Vec<u8> }", "::", "IDL paths are module-qualified without a leading ::"),
         (
-            "interface Probe { fn read(&self) -> ::Result<u32>; }",
+            "interface Probe { fn read(&self) -> ::Result<u32, u32>; }",
             "::",
             "IDL paths are module-qualified without a leading ::",
         ),
@@ -359,12 +359,12 @@ fn unsupported_syntax_diagnostics_preserve_source_parts() {
     };
     for (declaration, syntax, message) in [
         (
-            "interface Probe { /* café */ fn read(#[unknown] &self) -> Result<u32>; }",
+            "interface Probe { /* café */ fn read(#[unknown] &self) -> u32; }",
             "#[unknown]",
             "attributes are not supported in this IDL position",
         ),
         (
-            "interface Probe { /* café */ fn read(&self, #[doc = \"ignored\"] value: u32) -> Result<u32>; }",
+            "interface Probe { /* café */ fn read(&self, #[doc = \"ignored\"] value: u32) -> u32; }",
             "#[doc = \"ignored\"]",
             "attributes are not supported in this IDL position",
         ),
@@ -405,9 +405,9 @@ fn unsupported_syntax_diagnostics_preserve_source_parts() {
 /// Punctuation normalization and supported docs must preserve the same contract.
 #[test]
 fn syntax_normalization_preserves_valid_contracts() {
-    let prefix = "struct Data<T> { value: T } interface Base { fn value(&self) -> Result<u32>; }";
-    let plain = format!("{prefix} interface Probe: Base {{ fn read(&self, value: Data<u32>) -> Result<u32>; }}");
-    let punctuation = format!("{prefix} interface Probe: (Base) {{ #[doc = \"kept\"] fn read<>(&self, value: Data::<u32>) -> Result::<u32>; }}");
+    let prefix = "struct Data<T> { value: T } interface Base { fn value(&self) -> u32; }";
+    let plain = format!("{prefix} interface Probe: Base {{ fn read(&self, value: Data<u32>) -> Data<u32>; }}");
+    let punctuation = format!("{prefix} interface Probe: (Base) {{ #[doc = \"kept\"] fn read<>(&self, value: Data::<u32>) -> Data::<u32>; }}");
     let graph = |source: &str| resolve_modules(vec![parse_module(Path::new("proof/admission.ncidl"), source).unwrap()]).unwrap();
     let plain = graph(&plain);
     let punctuation = graph(&punctuation);
@@ -450,7 +450,7 @@ fn rejects_explicit_receiver_lifetimes() {
     for lifetime in ["'static", "'not_declared", "'_"] {
         for mutable in ["", "mut "] {
             for (parameters, consumer) in [("", ""), ("<T>", ""), ("<T>", "interface Consumer: Probe<u32> {}")] {
-                let source = format!("interface Probe{parameters} {{\n    fn read(&{lifetime} {mutable}self) -> Result<u32>;\n}}\n{consumer}");
+                let source = format!("interface Probe{parameters} {{\n    fn read(&{lifetime} {mutable}self) -> u32;\n}}\n{consumer}");
                 let error = parse_module(path, &source).unwrap_err();
                 assert_receiver_lifetime_diagnostic(error, "proof.receivers", path, &source, lifetime);
             }
@@ -465,12 +465,12 @@ fn receiver_lifetime_diagnostics_preserve_source_parts() {
     let path = directory.join("z_invalid.ncidl");
     let valid = ModuleSource {
         path: Path::new("proof/receivers/a_valid.ncidl"),
-        text: "interface Earlier { fn read(&self) -> Result<u32>; }",
+        text: "interface Earlier { fn read(&self) -> u32; }",
     };
     for lifetime in ["'static", "'not_declared", "'_"] {
         for mutable in ["", "mut "] {
             // A non-ASCII comment also distinguishes Unicode columns from byte offsets.
-            let source = format!("interface Probe {{\n    /* café */ fn read(&{lifetime} {mutable}self) -> Result<u32>;\n}}");
+            let source = format!("interface Probe {{\n    /* café */ fn read(&{lifetime} {mutable}self) -> u32;\n}}");
             let invalid = ModuleSource { path: &path, text: &source };
             assert_receiver_lifetime_diagnostic(parse_module(&path, &source).unwrap_err(), "proof.receivers.z_invalid", &path, &source, lifetime);
             for parts in [[valid, invalid], [invalid, valid]] {
@@ -487,7 +487,7 @@ fn ordinary_receivers_keep_their_semantic_modes() {
     let path = Path::new("proof/receivers.ncidl");
     let module = parse_module(
         path,
-        "interface Probe { fn read(&self) -> Result<u32>; fn write(&mut self, value: u32) -> Result<()>; }",
+        "interface Probe { fn read(&self) -> u32; fn write(&mut self, value: u32); }",
     )
     .unwrap();
     let DeclarationKind::Interface(probe) = &module.declaration("Probe").unwrap().kind else {
@@ -517,18 +517,18 @@ fn ordinary_receivers_keep_their_semantic_modes() {
     }
 
     for method in [
-        "fn read(&self, value: &'static u32) -> Result<u32>;",
-        "fn read(self) -> Result<u32>;",
-        "fn read(mut self) -> Result<u32>;",
-        "fn read(self: &Self) -> Result<u32>;",
-        "fn read() -> Result<u32>;",
-        "fn read<'a>(&'a self) -> Result<u32>;",
+        "fn read(&self, value: &'static u32) -> u32;",
+        "fn read(self) -> u32;",
+        "fn read(mut self) -> u32;",
+        "fn read(self: &Self) -> u32;",
+        "fn read() -> u32;",
+        "fn read<'a>(&'a self) -> u32;",
     ] {
         let source = format!("interface Probe {{ {method} }}");
         let error = parse_module(path, &source).unwrap_err();
         assert!(matches!(error, ParseError::Source(_)), "{method}: {error}");
     }
-    assert!(parse_module(path, "interface Probe<'a> { fn read(&'a self) -> Result<u32>; }").is_err());
+    assert!(parse_module(path, "interface Probe<'a> { fn read(&'a self) -> u32; }").is_err());
 }
 
 /// Exercises every initial declaration kind and ownership spelling together.
@@ -568,21 +568,21 @@ fn parses_a_complete_contract_module() {
             }
 
             interface IWidget {
-                fn enabled(&self) -> Result<bool>;
-                fn set_enabled(&mut self, enabled: bool) -> Result<()>;
+                fn enabled(&self) -> bool;
+                fn set_enabled(&mut self, enabled: bool);
             }
 
             #[id("9be73186-f123-47bc-8140-4a57825eeb21")]
             interface Button: IWidget {
-                fn set_image(&mut self, image: &ITexture) -> Result<()>;
-                fn texture(&self) -> Result<Option<ITexture>>;
+                fn set_image(&mut self, image: &ITexture);
+                fn texture(&self) -> Option<ITexture>;
             }
 
             #[threading(shared)]
             interface UiFactory {
-                fn create_button(&self, label: &str, options: WidgetOptions) -> Result<ComArc<Button>>;
-                fn upload(&self, bytes: &[u8]) -> Result<ComArc<ITexture>>;
-                fn read(&self, output: &mut [u8]) -> Result<u32>;
+                fn create_button(&self, label: &str, options: WidgetOptions) -> ComArc<Button>;
+                fn upload(&self, bytes: &[u8]) -> ComArc<ITexture>;
+                fn read(&self, output: &mut [u8]) -> u32;
             }
         "#,
     )
@@ -663,7 +663,7 @@ fn parses_message_stream_as_an_ordinary_class_base() {
         r#"
         enum Changed { Edited(String), Submitted }
         interface IStream<T> {}
-        interface Editor: IStream<Changed> { fn revision(&self) -> Result<u64>; }
+        interface Editor: IStream<Changed> { fn revision(&self) -> u64; }
     "#,
     )
     .unwrap();
@@ -682,10 +682,10 @@ fn parses_message_stream_as_an_ordinary_class_base() {
 #[test]
 fn rejects_obsolete_protocols_and_ambiguous_outputs() {
     for source in [
-        "port Changes { fn changed(&mut self) -> Result<()>; }",
+        "port Changes { fn changed(&mut self); }",
         "interface ISource { changed: Changed; changed: Changed; }",
-        "interface ISource { fn changed(&self) -> Result<()>; changed: Changed; }",
-        "interface ISource { changed: Changed; fn __map_changed(&self) -> Result<()>; }",
+        "interface ISource { fn changed(&self); changed: Changed; }",
+        "interface ISource { changed: Changed; fn __map_changed(&self); }",
         "interface ISource { port changed: Changed; }",
         "interface ISource { event subscribe(&self): Changed; }",
         "#[message] interface Wrong {}",
@@ -720,8 +720,8 @@ fn enforces_rust_identifier_conventions() {
         ("enum Direction: u8 { LEFT_TO_RIGHT = 0 }", "UpperCamelCase"),
         ("struct Size { Width: u32 }", "snake_case"),
         ("enum Event { Resize { NewWidth: u32 } }", "snake_case"),
-        ("interface IWidget { fn SetWidth(&self) -> Result<()>; }", "snake_case"),
-        ("interface IWidget { fn set_width(&self, NewWidth: u32) -> Result<()>; }", "snake_case"),
+        ("interface IWidget { fn SetWidth(&self); }", "snake_case"),
+        ("interface IWidget { fn set_width(&self, NewWidth: u32); }", "snake_case"),
         ("bitenum WindowOptions: u16 { Resizable = 1 }", "SCREAMING_SNAKE_CASE"),
         (
             "extern neocogi.render; use neocogi.render::texture; struct Size { width: u32 }",
@@ -743,7 +743,7 @@ fn enforces_rust_identifier_conventions() {
 fn parses_mutable_object_borrows() {
     let module = parse_module(
         Path::new("neocogi/ui.ncidl"),
-        "interface IWidget {} interface Factory { fn edit(&self, value: &mut IWidget) -> Result<()>; }",
+        "interface IWidget {} interface Factory { fn edit(&self, value: &mut IWidget); }",
     )
     .unwrap();
     let DeclarationKind::Interface(factory) = &module.declaration("Factory").unwrap().kind else {
@@ -804,8 +804,8 @@ fn declarations_need_no_identity_attribute() {
         "enum State { Empty, Ready }",
         "enum State<T> { Empty, Ready(T) }",
         "bitenum Flags: u8 { ACTIVE = 1 }",
-        "interface Reader { fn read(&self) -> Result<u32>; }",
-        "interface Reader<T> { fn read(&self) -> Result<T>; }",
+        "interface Reader { fn read(&self) -> u32; }",
+        "interface Reader<T> { fn read(&self) -> T; }",
     ] {
         let module = parse_module(Path::new("neocogi/ui.ncidl"), declaration).unwrap();
         assert!(module.declarations()[0].explicit_id.is_none(), "{declaration}");
@@ -820,7 +820,7 @@ fn rejects_constructor_attributes() {
         r#"
             interface Button {
                 #[constructor]
-                fn new(&self) -> Result<ComArc<Button>>;
+                fn new(&self) -> ComArc<Button>;
             }
         "#,
     )
@@ -948,7 +948,7 @@ fn merges_module_parts_without_file_order_semantics() {
     };
     let widgets = ModuleSource {
         path: Path::new("neocogi/ui/widgets.ncidl"),
-        text: "interface IWidget { fn resize(&mut self, size: Size) -> Result<()>; }",
+        text: "interface IWidget { fn resize(&mut self, size: Size); }",
     };
 
     let forward = parse_module_parts(Path::new("neocogi/ui"), &[geometry, widgets]).unwrap();
@@ -1020,11 +1020,11 @@ fn reports_original_locations_for_all_duplicate_member_kinds() {
         ("enum State { Ready, Ready }", "duplicate enum variant \"Ready\""),
         ("bitenum Flags: u8 { ENABLED = 1, ENABLED = 2 }", "duplicate bit enum flag \"ENABLED\""),
         (
-            "interface IService { fn load(&self) -> Result<()>; fn load(&self) -> Result<()>; }",
+            "interface IService { fn load(&self); fn load(&self); }",
             "duplicate method or port \"load\"",
         ),
         (
-            "interface IService { fn load(&self, key: u32, key: u64) -> Result<()>; }",
+            "interface IService { fn load(&self, key: u32, key: u64); }",
             "duplicate parameter \"key\"",
         ),
         ("enum Event { Resize { width: u32, width: u64 } }", "duplicate variant field \"width\""),

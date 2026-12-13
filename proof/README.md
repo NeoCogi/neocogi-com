@@ -183,12 +183,9 @@ ended. The outer user closure runs only on a present delivery.
 The ordinary getter is a single model step from receiver reservation to
 return. A Rust getter can call another scoped method before returning its
 own child. That inner execution lies outside the ordinary getter rule.
-For an ordinary getter, the invoking Rust binding chooses how to project the
-native status. Two bindings can invoke the same signed slot and observe the
-same error inside one callback. The fallible binding returns `Err(status)`.
-The direct binding panics after native return. In an unwind-enabled build a
-local `catch_unwind` can catch that panic inside the Rust callback. All modeled
-native returns preserve the no-unwind boundary.
+An ordinary getter reports its failed native status as `Err(status)`. The
+models exercise two failed invocations of the same signed slot inside one
+callback and verify that both invocations release their reservations.
 
 The result depends on the receiver reservation and its actual borrow source. A receiver-derived field
 uses its reservation once. A sibling or independent object has its own

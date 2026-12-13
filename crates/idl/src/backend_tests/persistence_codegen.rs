@@ -104,7 +104,7 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
         r#"
         extern neocogi.com.serialization;
         use neocogi.com.serialization::ISerializer;
-        interface Emitter { fn emit(&self, output: &mut ISerializer) -> Result<()>; }
+        interface Emitter { fn emit(&self, output: &mut ISerializer); }
     "#,
     )
     .unwrap();
@@ -161,13 +161,13 @@ fn cargo_builders_resolve_bundled_contracts_through_renamed_sdk() {
     std::fs::write(
         root.join("schemas/proof/packaged.ncidl"),
         "extern neocogi.com.serialization; use neocogi.com.serialization::ISerializer;
-         interface IPackaged { fn encode(&self, writer: &mut ISerializer) -> Result<()>; }",
+         interface IPackaged { fn encode(&self, writer: &mut ISerializer); }",
     )
     .unwrap();
     std::fs::write(
         root.join("schemas/proof/shared.ncidl"),
         "extern neocogi.com.persistence; use neocogi.com.persistence::IPersistable;
-         interface IShared { fn object(&self) -> Result<ComArc<IPersistable>>; }",
+         interface IShared { fn object(&self) -> ComArc<IPersistable>; }",
     )
     .unwrap();
     std::fs::write(
@@ -218,7 +218,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
         use proof.codec::CustomCodec;
         interface IItem {}
         interface IService {
-            fn round_trip(&mut self, item: ComBox<IItem>, input: CustomCodec) -> Result<CustomCodec>;
+            fn round_trip(&mut self, item: ComBox<IItem>, input: CustomCodec) -> CustomCodec;
         }
         "#,
     )

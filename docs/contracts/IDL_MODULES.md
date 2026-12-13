@@ -19,8 +19,7 @@ parameters are rejected during parsing, even in unused generic declarations.
 Methods and fields accept documentation attributes at their own declaration.
 Receivers, parameters and integer expressions accept no attributes, including
 documentation or Rust `cfg`; unsupported annotations are rejected before lowering.
-Type paths are module-relative without a leading `::`, including built-in types
-and `Result<T>`. Plain integer spelling and equivalent collection/type punctuation
+Type paths are module-relative without a leading `::`, including built-in types. Plain integer spelling and equivalent collection/type punctuation
 normalize without adding Rust attribute semantics.
 
 A suffix such as `interface Button: IWidget + IActions` gives one physical vtable
@@ -64,7 +63,7 @@ The dependency floor is the audited `proc-macro2` 1.0.107 implementation.
 
 Normalized inline types have a maximum height of 96: a leaf has height one, a
 constructor adds one, and generic siblings contribute their maximum, not their
-sum. Nominal declaration edges are not unfolded. Slices and fixed arrays use bracket syntax; `Result` is fixed method framing.
+sum. Nominal declaration edges are not unfolded. Slices and fixed arrays use bracket syntax. Named generic enums use ordinary type arguments.
 Excessive nesting returns an owned `EIDL068` diagnostic at its actual source part
 and location. These are compiler complexity limits, independent of runtime COM
 value budgets and specialization work/materialization limits. They preserve the
@@ -84,8 +83,8 @@ Use `Method::is_scoped()` to read the authored delivery annotation.
 slot rules for validated closed methods. Parsed declarations and retained open
 templates return `None` from those passing queries. For example, a resolved
 `Option<&IItem>` exposes its borrowed type in `Method::output` and its nullability
-in `ReturnPassing::BorrowedResult`. `ReturnProjection` describes whether Rust
-exposes the call status separately.
+in `ReturnPassing::BorrowedResult`. All generated Rust calls return their
+call status through `Result`.
 
 Generated copied-value layout proofs use shallow sequential constant statements.
 Each predicate retains left-to-right short-circuit evaluation, including field,
@@ -228,11 +227,11 @@ Structs, enums, and interfaces can declare type parameters. Each use must supply
 ```ncidl
 struct Snapshot<T> { value: T }
 interface IValue<T> {
-    fn get(&self) -> Result<Snapshot<T>>;
+    fn get(&self) -> Snapshot<T>;
 }
 interface Counter: IValue<u32> {}
 interface Counters {
-    fn create(&self) -> Result<ComBox<Counter>>;
+    fn create(&self) -> ComBox<Counter>;
 }
 ```
 
@@ -294,16 +293,16 @@ and result positions. Using an intrinsic as an explicit base reports `EIDL050`
 at its source occurrence, including when a type argument supplies the base.
 Object construction supplies `IUnknown` implicitly for every owned COM object.
 
-### Interface borrows and return projections
+### Interface borrows and method results
 
 ```rust,ignore
 interface Catalog {
     fn find(&self, id: u64) -> Option<ComArc<IItem>>;
     fn item(&self) -> Option<&IItem>;
     fn item_mut(&mut self) -> Option<&mut IItem>;
-    fn use_item(&self, item: Option<&mut IItem>) -> Result<()>;
+    fn use_item(&self, item: Option<&mut IItem>);
     #[scoped]
-    fn tooltip(&self) -> Result<Option<&INcString>>;
+    fn tooltip(&self) -> Option<&INcString>;
 }
 ```
 
@@ -337,25 +336,19 @@ result writes two null words or the complete pair of the typed owner.
 A boxed result transfers the sole owner. A borrowed result transfers
 no ownership. Its producer supplies the established typed borrow.
 
-Generated callers can fail during preparation, dispatch or completion. Direct
-optional owned and scoped results project those failures as absence. Direct
-ordinary borrowed and copied results panic on a checked failure. Optional
-absence on a borrowed result is a successful native value. A checked `Result`
-returns the failure. A direct unit method uses a status-only slot and discards
-errors. If preparation prevents dispatch, transferred inputs drop in the caller.
-Resolved callable methods with writable output buffers require an explicit
-`Result`. For a generic interface, this check runs after substitution.
+Every generated Rust method exposes call failure through `Result<T, NcStatus>`.
+The declared NCIDL output is `T`. Unit uses a status-only slot. Successful
+absence is a value. If preparation prevents dispatch, transferred inputs drop
+in the caller. Output buffer calls use the same status contract.
 
 The resolved bundled `neocogi.lang::Option` identifies optional positions.
 Stored values and copied options keep their existing enum encoding.
 The ABI signature records direction, access, lifetime form and optionality.
-The Rust binding identity also records the selected status projection.
 
 ### Canonical signatures
 
 Unit fields and payloads are checked copied data, including through fixed arrays
-and buffers; their wire byte must be zero. Root `Result<()>` still has no output
-slot, and bare unit inputs remain excluded. The
+and buffers; their wire byte must be zero. A unit return has no output slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
@@ -403,8 +396,8 @@ enum Change<T>: u8 { Set(T), Clear }
 struct Handle<I> { object: ComArc<I> }
 
 interface ITreeInput {
-    fn accept(&mut self, change: &Change<Node<String>>) -> Result<()>;
-    fn inspect(&self, handle: &Handle<IUnknown>) -> Result<()>;
+    fn accept(&mut self, change: &Change<Node<String>>);
+    fn inspect(&self, handle: &Handle<IUnknown>);
 }
 ```
 
@@ -483,7 +476,7 @@ struct WidgetOptions {
 }
 
 interface IImageConsumer {
-    fn set_image(&self, image: &ITexture) -> Result<()>;
+    fn set_image(&self, image: &ITexture);
 }
 
 enum FlowDirection: u8 {
@@ -498,14 +491,14 @@ bitenum WindowOptions: u16 {
 }
 
 interface IWidget {
-    fn enabled(&self) -> Result<bool>;
-    fn set_enabled(&mut self, enabled: bool) -> Result<()>;
+    fn enabled(&self) -> bool;
+    fn set_enabled(&mut self, enabled: bool);
 }
 
 interface Button: IWidget {
-    fn label(&self) -> Result<ComArc<INcString>>;
-    fn set_label(&mut self, label: &[u8]) -> Result<()>;
-    fn set_image(&mut self, image: &ITexture) -> Result<()>;
+    fn label(&self) -> ComArc<INcString>;
+    fn set_label(&mut self, label: &[u8]);
+    fn set_image(&mut self, image: &ITexture);
 }
 
 interface UiFactory {
@@ -513,15 +506,15 @@ interface UiFactory {
         &self,
         label: &[u8],
         options: WidgetOptions,
-    ) -> Result<ComBox<Button>>;
+    ) -> ComBox<Button>;
 }
 
 interface UiRuntime {
-    fn widgets(&self) -> Result<ComArc<UiFactory>>;
+    fn widgets(&self) -> ComArc<UiFactory>;
 }
 
 interface UiPluginFactory {
-    fn create_runtime(&self) -> Result<ComArc<UiRuntime>>;
+    fn create_runtime(&self) -> ComArc<UiRuntime>;
 }
 ```
 
@@ -675,7 +668,7 @@ struct TextChanged {
 
 interface Editor {
     /// Ordinary application command, independent from its constructor receiver.
-    fn set_text(&mut self, text: &[u8]) -> Result<()>;
+    fn set_text(&mut self, text: &[u8]);
 }
 ```
 
@@ -720,7 +713,7 @@ A method can borrow an entire tagged value with `&Option<ComArc<I>>`.
 Decoding it into an owned value retains a present capability. At a method root,
 the bundled `Option<&I>` instead describes an optional interface input or a
 borrowed result. An explicit scoped method delivers within its callback. To specialize such a slot, declare `Option<T>` at its root and
-supply `&I` as the argument. See [interface borrows](#interface-borrows-and-return-projections)
+supply `&I` as the argument. See [interface borrows](#interface-borrows-and-method-results)
 and [generic value ownership](IDL_GENERIC_VALUES.md#copied-and-owned-optional-values).
 Regenerate contracts and rebuild consumers after signature changes; contract
 crates remain ordinary Rust dependencies without shared-library artifacts.
@@ -825,8 +818,8 @@ this development branch.
 
 Generated values and interface markers carry a hidden Rust binding proof. A
 consumer checks the actual selected Rust type, including a type reached through
-a facade reexport. The proof combines the native module fingerprint, the Rust
-method projections in canonical order, and the transitive dependency proofs.
+a facade reexport. The proof hashes the native module fingerprint and transitive Rust
+binding proofs under the Rust binding encoding domain.
 Closed specializations use the defining template and exact argument proofs, so
 independent using modules can agree. The proof is used only while compiling
 Rust bindings. Native negotiation continues to use the IID and ABI signature.
@@ -915,7 +908,7 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 
 - Fixed-width integers, `f32`, `f64`, ABI-defined `bool`, and `Status` are
   value types. `Status` preserves a raw `NcStatus`, including extension codes;
-  method failures continue to use the implicit error side of `Result<T>`.
+  method failures use the native call status, exposed by the generated Rust result.
 - A bare record or enum parameter is copied only when its complete recursive
   shape has self-contained wires. Owning named values use `&Value`; implementations
   receive `NcValueRef` and explicitly acquire data to retain it.
@@ -933,15 +926,14 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   transformation takes explicit readable input plus separate output. This does
   not grant mutable access to an object or retained collection. See
   [directional copied output](COM_OUTPUT_BUFFERS.md).
-- Every call returns `NcStatus` at the ABI. Direct and fallible unit calls have
-  no output slot. Scoped borrowed results use a synchronous callback.
+- Every call returns `NcStatus` at the ABI. Methods returning unit have no
+  output slot. Scoped borrowed results use a synchronous callback.
   Other results initialize an output slot on success.
 - The bundled `neocogi.lang` `Option<T>` follows ordinary enum rules in value
   positions. At method roots it can declare optional COM slots, as described
-  in [interface borrows and return projections](#interface-borrows-and-return-projections).
+  in [interface borrows and method results](#interface-borrows-and-method-results).
 - `usize`, `isize`, arbitrary Rust references and layouts are not IDL wire types.
-  `Vec`, `Slice`, `Array`, and `ComArc` are explicit IDL constructors with checked
-  lowering; Rust container layouts never become their foreign representation.
+  `Vec<T>`, `[T]`, `[T; N]`, and `ComArc<T>` use checked lowering; Rust container layouts never become their foreign representation.
 
 Generated data values automatically implement both `ComSerialize` and
 `ComDeserialize` when all reachable fields support persistence. The same graph
@@ -1285,7 +1277,7 @@ A shared implementation constructs `ComArc<I>` from an initialized value.
 `ComArc<I>::downgrade()` creates a `ComWeak<I>`, and promotion acquires a
 new strong interface owner while the allocation is live.
 
-For example, a contract can return `Result<ComWeak<Service>>`, or borrow a
+For example, a contract can return `ComWeak<Service>`, or borrow a
 record containing `observer: ComWeak<Service>`. Nested records, arrays,
 sequences, options and closed generic fields preserve weak ownership. An expired
 weak token remains a valid result or aggregate field. Calling its target requires
@@ -1539,12 +1531,12 @@ A container can return a borrow of a child field:
 
 ```rust,ignore
 interface IContainer {
-    fn insert(&mut self, child: ComBox<IWidget>) -> Result<()>;
+    fn insert(&mut self, child: ComBox<IWidget>);
     fn child(&self, index: u32) -> Option<&IWidget>;
 }
 
 interface Widgets {
-    fn button(&self) -> Result<ComBox<Button>>;
+    fn button(&self) -> ComBox<Button>;
 }
 ```
 

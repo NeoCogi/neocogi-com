@@ -29,8 +29,8 @@ impl IElement for Element {
         Ok(self.children.len() as i32)
     }
 
-    fn first_child(&self) -> Option<ComRef<'_, IElementAbi>> {
-        self.children.first().map(ComArc::as_com_ref)
+    fn first_child(&self) -> Result<Option<ComRef<'_, IElementAbi>>, NcStatus> {
+        Ok(self.children.first().map(ComArc::as_com_ref))
     }
 }
 
@@ -64,11 +64,11 @@ fn main() -> Result<(), NcStatus> {
 
     println!("document root kind = {:?}", document.root_kind()?);
     println!("document root child count = {}", document.root_child_count()?);
-    let first = body.first_child().expect("body holds a button");
+    let first = body.first_child()?.expect("body holds a button");
     assert!(first.same_object(button.as_com_ref()));
     println!("body first child kind = {:?}", first.kind()?);
     println!("button child count = {}", button.child_count()?);
-    assert!(button.first_child().is_none());
+    assert!(button.first_child()?.is_none());
 
     let body_unknown = body.query::<IUnknown>()?;
     println!("body as IUnknown: {body_unknown:?}");
@@ -78,7 +78,7 @@ fn main() -> Result<(), NcStatus> {
 
     let future_kind = NodeKind::from_raw(99);
     let future_parent = Element::create_element(NodeKind::Body, vec![Element::create_element(future_kind, Vec::new())]);
-    let future_child = future_parent.first_child().expect("the borrow is present regardless of its kind");
+    let future_child = future_parent.first_child()?.expect("the borrow is present regardless of its kind");
     assert_eq!(future_child.kind(), Err(NC_E_INVALID_TAG));
     println!("future node kind {} is known? {}", future_kind.raw(), future_kind.is_known());
 

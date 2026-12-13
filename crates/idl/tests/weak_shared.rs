@@ -13,7 +13,7 @@ fn weak_shared_identity_and_capabilities_are_distinct() {
     let mut fingerprints = std::collections::BTreeSet::new();
     for wrapper in ["ComArc", "ComWeak", "ComBox"] {
         let g = graph(&format!(
-            "interface IValue {{}} interface Source {{ fn get(&self) -> Result<{wrapper}<IValue>>; }}"
+            "interface IValue {{}} interface Source {{ fn get(&self) -> {wrapper}<IValue>; }}"
         ))
         .unwrap();
         assert!(fingerprints.insert(g.module("proof.weak").unwrap().abi_fingerprint));
@@ -47,13 +47,13 @@ fn invalid_weak_positions_and_targets_are_rejected() {
         "struct Bad { value: ComWeak<u32> }",
         "struct Bad { value: ComWeak<ComArc<IValue>> }",
         "struct Bad { value: ComWeak<Unknown> }",
-        "interface Bad { fn take(&self, value: ComWeak<IValue>) -> Result<()>; }",
-        "interface Bad { fn take(&self, value: &[ComWeak<IValue>]) -> Result<()>; }",
-        "interface Bad { fn get(&self) -> Result<Vec<ComWeak<IValue>>>; }",
-        "interface Bad { fn get(&self) -> Result<Option<ComWeak<IValue>>>; }",
+        "interface Bad { fn take(&self, value: ComWeak<IValue>); }",
+        "interface Bad { fn take(&self, value: &[ComWeak<IValue>]); }",
+        "interface Bad { fn get(&self) -> Vec<ComWeak<IValue>>; }",
+        "interface Bad { fn get(&self) -> Option<ComWeak<IValue>>; }",
         "struct ComWeak { value: u32 }",
         "#[persistence(default)] struct Bad { value: ComWeak<IValue> }",
-        "struct Record { value: ComWeak<IValue> } interface Bad { fn take(&self, value: Record) -> Result<()>; }",
+        "struct Record { value: ComWeak<IValue> } interface Bad { fn take(&self, value: Record); }",
     ] {
         assert!(graph(&format!("interface IValue {{}} {body}")).is_err(), "accepted {body}");
     }
@@ -68,10 +68,10 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     let g = graph(
         r#"
         interface Counter {
-            fn value(&self) -> Result<u32>;
-            fn set_value(&self, value: u32) -> Result<()>;
+            fn value(&self) -> u32;
+            fn set_value(&self, value: u32);
         }
-        #[threading(shared)] interface Shared { fn value(&self) -> Result<u32>; }
+        #[threading(shared)] interface Shared { fn value(&self) -> u32; }
         struct References {
             one: ComWeak<Counter>,
             many: Vec<ComWeak<Counter>>,
@@ -84,20 +84,20 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         struct SharedReferences { owner: ComArc<Shared>, observer: ComWeak<Shared> }
         struct SharedTree { leaves: Vec<SharedReferences> }
         interface Owners {
-            fn shared(&self) -> Result<ComArc<Shared>>;
-            fn optional(&self) -> Result<Option<ComArc<Shared>>>;
-            fn boxed(&self) -> Result<ComBox<Shared>>;
-            fn weak(&self) -> Result<ComWeak<Shared>>;
+            fn shared(&self) -> ComArc<Shared>;
+            fn optional(&self) -> Option<ComArc<Shared>>;
+            fn boxed(&self) -> ComBox<Shared>;
+            fn weak(&self) -> ComWeak<Shared>;
         }
         interface Store {
-            fn get(&self) -> Result<ComWeak<Counter>>;
-            fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<ComWeak<Counter>>;
-            fn capture(&mut self, values: &References) -> Result<()>;
-            fn shared(&self) -> Result<ComWeak<Shared>>;
+            fn get(&self) -> ComWeak<Counter>;
+            fn take_with_flags(&mut self, flags: &mut [bool]) -> ComWeak<Counter>;
+            fn capture(&mut self, values: &References);
+            fn shared(&self) -> ComWeak<Shared>;
             fn optional_shared(&self) -> Option<ComArc<Shared>>;
-            fn text_len(&self, value: &str) -> Result<u32>;
-            fn check_shared(&self, values: &SharedReferences) -> Result<u32>;
-            fn event(&mut self, value: &WeakEvent) -> Result<()>;
+            fn text_len(&self, value: &str) -> u32;
+            fn check_shared(&self, values: &SharedReferences) -> u32;
+            fn event(&mut self, value: &WeakEvent);
         }
     "#,
     )

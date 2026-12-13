@@ -126,9 +126,6 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
             }
             return Value::new(builtin, 1, path.span);
         }
-        if name == "Result" {
-            return Err(syn::Error::new(path.span, "IDL `Result` is valid only as a method return"));
-        }
     }
     named(input, path, descent)
 }
@@ -190,21 +187,4 @@ pub(super) fn base(input: ParseStream<'_>) -> syn::Result<NamedType> {
         unreachable!()
     };
     Ok(value)
-}
-/// Separates method-only Result framing from the bounded successful type.
-pub(super) fn method_output(input: ParseStream<'_>) -> syn::Result<(IdlType, crate::ReturnProjection)> {
-    if !input.peek(Ident) || input.fork().parse::<Ident>()? != "Result" {
-        return Ok((abi(input)?, crate::ReturnProjection::Direct));
-    }
-    let path = head(input)?;
-    if path.segments != ["Result"] {
-        return Err(syn::Error::new(path.span, "IDL method Result is unqualified"));
-    }
-    input.parse::<Token![<]>()?;
-    let output = abi(input)?;
-    if input.peek(Token![,]) {
-        input.parse::<Token![,]>()?;
-    }
-    input.parse::<Token![>]>()?;
-    Ok((output, crate::ReturnProjection::Fallible))
 }

@@ -12,13 +12,13 @@ fn graph(source: &str) -> Result<neocogi_idl::ResolvedModules, neocogi_idl::Modu
 fn ownership_modes_have_distinct_revision_signatures() {
     let make = |owner: &str| {
         graph(&format!(
-            "interface IValue {{}} interface Factory {{ fn create(&self) -> Result<{owner}<IValue>>; }}"
+            "interface IValue {{}} interface Factory {{ fn create(&self) -> {owner}<IValue>; }}"
         ))
         .unwrap()
     };
     let shared = make("ComArc");
     let exclusive = make("ComBox");
-    let borrowed = graph("interface IValue {} interface Factory { fn create(&self) -> Result<&IValue>; }").unwrap();
+    let borrowed = graph("interface IValue {} interface Factory { fn create(&self) -> &IValue; }").unwrap();
     let signature = |g: &neocogi_idl::ResolvedModules| g.module("proof.ownership").unwrap().abi_fingerprint;
     assert_ne!(signature(&shared), signature(&exclusive));
     assert_ne!(signature(&exclusive), signature(&borrowed));
@@ -29,15 +29,15 @@ fn ownership_modes_have_distinct_revision_signatures() {
 #[test]
 fn invalid_exclusive_positions_fail_in_the_resolver() {
     for body in [
-        "struct Value { owner: ComBox<IValue> } interface Bad { fn take(&self, value: Value) -> Result<()>; }",
-        "struct Value { owner: Vec<ComBox<IValue>> } interface Bad { fn take(&self, value: &Value) -> Result<()>; }",
-        "enum Value { Owner(ComBox<IValue>) } interface Bad { fn get(&self) -> Result<Value>; }",
-        "struct Inner { owner: ComBox<IValue> } struct Value { owners: Vec<Inner> } interface Bad { fn take(&self, values: &[Value]) -> Result<()>; }",
-        "struct Holder<T> { inner: T } struct Value { holder: Holder<ComBox<IValue>> } interface Bad { fn take(&mut self, values: &mut [Value]) -> Result<()>; }",
-        "interface Bad { fn take(&self, owner: ComBox<u32>) -> Result<()>; }",
-        "interface Bad { fn get(&self) -> Result<ComBox<ComBox<IValue>>>; }",
-        "interface Bad { fn get(&self) -> Result<Option<ComBox<IValue>>>; }",
-        "interface Bad { fn get(&self) -> Result<WeakComBox<IValue>>; }",
+        "struct Value { owner: ComBox<IValue> } interface Bad { fn take(&self, value: Value); }",
+        "struct Value { owner: Vec<ComBox<IValue>> } interface Bad { fn take(&self, value: &Value); }",
+        "enum Value { Owner(ComBox<IValue>) } interface Bad { fn get(&self) -> Value; }",
+        "struct Inner { owner: ComBox<IValue> } struct Value { owners: Vec<Inner> } interface Bad { fn take(&self, values: &[Value]); }",
+        "struct Holder<T> { inner: T } struct Value { holder: Holder<ComBox<IValue>> } interface Bad { fn take(&mut self, values: &mut [Value]); }",
+        "interface Bad { fn take(&self, owner: ComBox<u32>); }",
+        "interface Bad { fn get(&self) -> ComBox<ComBox<IValue>>; }",
+        "interface Bad { fn get(&self) -> Option<ComBox<IValue>>; }",
+        "interface Bad { fn get(&self) -> WeakComBox<IValue>; }",
         "struct Bad { observer: WeakComBox<IValue> }",
     ] {
         let error = graph(&format!("interface IValue {{}} {body}")).unwrap_err();
@@ -55,17 +55,17 @@ fn generated_factories_transfer_one_owner_through_real_abi_calls() {
     let graph = graph(
         r#"
         interface IValue {
-            fn value(&self) -> Result<u32>;
-            fn set(&mut self, value: u32) -> Result<()>;
+            fn value(&self) -> u32;
+            fn set(&mut self, value: u32);
         }
         interface IContainer {
-            fn insert(&mut self, child: ComBox<IValue>) -> Result<()>;
+            fn insert(&mut self, child: ComBox<IValue>);
             fn child(&self) -> Option<&IValue>;
             fn child_mut(&mut self) -> Option<&mut IValue>;
-            fn edit(&self, child: Option<&mut IValue>) -> Result<()>;
-            fn remove(&mut self) -> Result<()>;
+            fn edit(&self, child: Option<&mut IValue>);
+            fn remove(&mut self);
         }
-        interface Factory { fn create(&self) -> Result<ComBox<IValue>>; }
+        interface Factory { fn create(&self) -> ComBox<IValue>; }
         struct Layout { part: ComBox<IValue> }
         enum Part { None, Owned(ComBox<IValue>) }
         struct Bundle { parts: Vec<Part>, layouts: [Layout; 1] }

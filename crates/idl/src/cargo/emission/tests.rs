@@ -181,7 +181,7 @@ fn use_names(tree: &syn::UseTree) -> Vec<String> {
 #[test]
 fn imported_interface_export_inventory_matches_both_actual_surfaces() {
     use std::collections::BTreeSet;
-    let base = crate::parse_module(Path::new("proof/base.ncidl"), "interface IBase { fn get(&self) -> Result<u32>; }").unwrap();
+    let base = crate::parse_module(Path::new("proof/base.ncidl"), "interface IBase { fn get(&self) -> u32; }").unwrap();
     let consumer = crate::parse_module(
         Path::new("proof/consumer.ncidl"),
         "extern proof.base; use proof.base::IBase; struct Anchor { value: u32 }",

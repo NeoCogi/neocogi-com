@@ -205,7 +205,7 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
     let empty = contract("interface IEmpty {}");
     assert_eq!(empty.matches("identity as ").count(), 1);
 
-    let source = "interface IBuffered { fn transfer(&self, input: &[bool], output: &mut [bool]) -> Result<u32>; }";
+    let source = "interface IBuffered { fn transfer(&self, input: &[bool], output: &mut [bool]) -> u32; }";
     let bindings = contract(source);
     assert_eq!(bindings.matches("identity as __nc_identity").count(), 1);
     assert!(!bindings.contains("identity as __nc_arg_0_written"));
@@ -264,7 +264,7 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
 /// Concrete generic object binders remain private in both implementation modes.
 #[test]
 fn object_bindings_preserve_owned_generic_state_after_printing() {
-    let bindings = contract("interface IValue { fn value(&self) -> Result<u32>; fn replace(&self, value: u32) -> Result<()>; }");
+    let bindings = contract("interface IValue { fn value(&self) -> u32; fn replace(&self, value: u32); }");
     let implementations = r#"
         #[neocogi_com_sdk::com_object(interfaces(IValue))]
         struct Object<const value: usize, const contracts: usize, const __nc_initial_value: usize> { saved: ::std::cell::Cell<u32> }
@@ -338,7 +338,7 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
 /// path. Both success and failure execute the actual C acquisition adapter.
 #[test]
 fn plugin_implementation_items_have_private_lexical_ownership() {
-    let bindings = contract("interface IRoot { fn value(&self) -> Result<u32>; }");
+    let bindings = contract("interface IRoot { fn value(&self) -> u32; }");
     let cases = [false, true].map(|expand| {
         let mut source = String::from("#![allow(dead_code)]\n");
         for (index, identifier) in ["NC_COM_PLUGIN_DESCRIPTOR", "__NC_PROVIDED_GUID", "__NC_DERIVED_GUID", "PROVIDED"]
@@ -653,7 +653,7 @@ impl ValueFamily {
             format!("struct Record {{ value: u32{retained} }}")
         };
         contract(&format!(
-            "{declaration} interface IValue {{ fn observe(&self, value: &Record) -> Result<u32>; }}"
+            "{declaration} interface IValue {{ fn observe(&self, value: &Record) -> u32; }}"
         ))
     }
 
@@ -802,7 +802,7 @@ fn core_support_cannot_be_replaced_by_application_traits_or_macros() {
         let declaration = contract(
             "enum Tag: u8 { Ready = 1, Other = 3 } \
              bitenum Flags: u8 { KNOWN_BITS = 1, WRITABLE = 2 } \
-             interface IValue { fn echo(&self, value: u32) -> Result<u32>; }",
+             interface IValue { fn echo(&self, value: u32) -> u32; }",
         );
         let source = format!(
             r#"

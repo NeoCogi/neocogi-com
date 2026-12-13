@@ -86,7 +86,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
     } else {
         quote! { #[neocogi_com_sdk::plugin(#args)] #function }.to_string()
     };
-    let bindings = super::name_ownership_tests::contract("interface IRoot { fn value(&self) -> Result<u32>; }");
+    let bindings = super::name_ownership_tests::contract("interface IRoot { fn value(&self) -> u32; }");
     let expected = if explicit_version {
         r#""4.5.6""#
     } else {

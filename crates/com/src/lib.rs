@@ -11,8 +11,8 @@
 //! ```text
 //!
 //! interface ICounter {
-//!     fn value(&self) -> Result<u32>;
-//!     fn replace(&mut self, value: u32) -> Result<()>;
+//!     fn value(&self) -> u32;
+//!     fn replace(&mut self, value: u32);
 //! }
 //! ```
 //!

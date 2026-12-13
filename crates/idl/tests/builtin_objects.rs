@@ -12,7 +12,7 @@ fn resolves(source: &str) -> bool {
 #[test]
 fn builtins_accept_explicit_object_ownership() {
     assert!(resolves(
-        "interface IFactory { fn load(&self, bytes: &INcBytes, owner: &IUnknown, kind: Guid) -> Result<ComArc<IUnknown>>; fn save(&self) -> Result<ComArc<INcBytes>>; }"
+        "interface IFactory { fn load(&self, bytes: &INcBytes, owner: &IUnknown, kind: Guid) -> ComArc<IUnknown>; fn save(&self) -> ComArc<INcBytes>; }"
     ));
     assert!(resolves("struct Owned { value: ComArc<INcBytes> }"));
     assert!(!resolves("interface IUnknown {}"));
@@ -24,7 +24,7 @@ fn builtins_accept_explicit_object_ownership() {
 #[test]
 fn bare_builtin_object_inputs_point_to_the_missing_borrow() {
     for name in ["IUnknown", "INcBytes", "INcString"] {
-        let source = format!("interface IWrong {{ fn take(&self, value: {name}) -> Result<()>; }}");
+        let source = format!("interface IWrong {{ fn take(&self, value: {name}); }}");
         let module = parse_module(Path::new("test/builtins.ncidl"), &source).unwrap();
         let neocogi_idl::ModuleGraphError::Resolution(error) = resolve_modules(vec![module]).unwrap_err() else {
             panic!("expected a type resolution error");
@@ -40,7 +40,7 @@ fn bare_builtin_object_inputs_point_to_the_missing_borrow() {
         let start = label.span.start().column - 1;
         let end = label.span.end().column - 1;
         assert_eq!(&source[start..end], name);
-        assert!(resolves(&format!("interface IValid {{ fn take(&self, value: &{name}) -> Result<()>; }}")));
+        assert!(resolves(&format!("interface IValid {{ fn take(&self, value: &{name}); }}")));
     }
 }
 
@@ -55,16 +55,16 @@ fn pointer_constructor_requires_a_closed_object_contract() {
         "struct Snapshot { token: ComArc<Value> }",
         "struct Snapshot { token: ComArc<u32> }",
         "struct Snapshot { token: ComArc<ComArc<IToken>> }",
-        "interface IFactory { fn create(&self) -> Result<IToken>; }",
-        "interface IFactory { fn label(&self) -> Result<String>; }",
-        "interface IFactory { fn take(&self, token: ComArc<IToken>) -> Result<()>; }",
+        "interface IFactory { fn create(&self) -> IToken; }",
+        "interface IFactory { fn label(&self) -> String; }",
+        "interface IFactory { fn take(&self, token: ComArc<IToken>); }",
     ] {
         assert!(!resolves(&format!("{prefix}{body}")), "must reject {body}");
     }
     assert!(resolves(&format!(
         "{prefix} struct Snapshot {{ tokens: Vec<ComArc<IToken>>, current: Option<ComArc<IToken>> }}"
     )));
-    assert!(resolves("interface IFactory { fn label(&self) -> Result<ComArc<INcString>>; }"));
+    assert!(resolves("interface IFactory { fn label(&self) -> ComArc<INcString>; }"));
     for name in ["ComArc", "INcString"] {
         assert!(!resolves(&format!("struct {name} {{ count: u32 }}")));
     }

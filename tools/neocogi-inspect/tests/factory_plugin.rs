@@ -786,7 +786,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     // state needs a thread-safe representation in this generated variant.
     let shared_implementation = old
         .replace("use std::cell::Cell;", "use std::sync::atomic::{AtomicBool, Ordering};")
-        .replace("labeled: Cell<bool>", "labeled: AtomicBool")
+        .replace("labeled: Cell<bool>", "#[com_persist(skip)] labeled: AtomicBool")
         .replace("Cell::new(true)", "AtomicBool::new(true)")
         .replace("self.labeled.get()", "self.labeled.load(Ordering::Relaxed)")
         .replace("self.labeled.set(false)", "self.labeled.store(false, Ordering::Relaxed)");

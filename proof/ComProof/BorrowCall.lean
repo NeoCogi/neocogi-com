@@ -239,11 +239,6 @@ theorem Frame.reborrow_preserves {f : Frame}
     rw [← Frame.find_key found]
     exact Frame.install_borrow_preserves valid allowed.1.2
 
-/-- Rust spelling chosen by the invoking binding for the same signed native slot. -/
-inductive Projection where
-  | direct | fallible
-  deriving BEq, DecidableEq, Repr
-
 /-- Caller and implementation agree on this invocation, source edge, exact result
 grant and actual source access. The selected source can be a sibling or a
 separate owner. For a field, its value at the precise source is a native
@@ -256,8 +251,6 @@ structure Selection where
   delivery : ResultDelivery
   /-- Source edges of the borrowed interface arguments, in signature order. -/
   arguments : List (Option Nat) := []
-  /-- Spelling of this Rust call. Both alternatives use the same native slot contract. -/
-  projection : Projection := .direct
   deriving BEq, DecidableEq, Repr
 
 /-- Borrowed interface parameter of a generated method. A present argument supplies
@@ -270,8 +263,6 @@ structure Context where
   results : CheckedResults
   selected : Nat → Option Selection
   parameters : SlotId → List Parameter := fun _ => []
-  /-- A local Rust catch is available only in an unwind-enabled build. -/
-  unwindEnabled : Bool := false
   /-- Selected field at this particular live source. Same-place reborrows
   additionally check the source's own object and signed permissions. -/
   fieldAt : Edge → Place → Option Nat
@@ -487,17 +478,12 @@ private theorem endOrdinary_preserves (step : endOrdinary f key actor = some aft
 /-- Observation by the invoking Rust binding after an ordinary native slot
 returns without a borrow. Failure retains its native status code. -/
 inductive EmptyOutcome where
-  | absent | error (code : Nat) | panic (code : Nat)
+  | absent | error (code : Nat)
   deriving DecidableEq, Repr
 
 def ordinaryOutcome (call : Call) : Wire.NativeStatus → Option EmptyOutcome
   | .success => if call.selection.grant.optional then some .absent else none
-  | .failure code => some (if call.selection.projection == .fallible then .error code else .panic code)
-
-/-- An ordinary getter can return absence or an error to its Rust caller. -/
-def EmptyOutcome.normal : EmptyOutcome → Bool
-  | .absent | .error _ => true
-  | .panic _ => false
+  | .failure code => some (.error code)
 
 mutual
 /-- Rust statements run under the authority of the acting scope. A native
@@ -519,14 +505,7 @@ inductive RustSteps (context : Context) : Option Nat → Frame → Frame → Pro
       (rest : RustSteps context actor next last) : RustSteps context actor f last
   | ordinaryEmpty (began : beginCallFrom actor context f invocation = some (call, reserved))
       (ordinary : call.selection.delivery = .ordinary)
-      (empty : (ordinaryOutcome call status).any EmptyOutcome.normal = true)
-      (ended : returnFrom reserved call = some next) (rest : RustSteps context actor next last) :
-      RustSteps context actor f last
-  /-- The native slot has returned the negative status. A local Rust catch
-  around the direct binding consumes its panic within the current Rust scope. -/
-  | caughtDirectError (began : beginCallFrom actor context f invocation = some (call, reserved))
-      (ordinary : call.selection.delivery = .ordinary) (panic : ordinaryOutcome call status = some (.panic code))
-      (unwind : context.unwindEnabled = true)
+      (empty : (ordinaryOutcome call status).isSome = true)
       (ended : returnFrom reserved call = some next) (rest : RustSteps context actor next last) :
       RustSteps context actor f last
   | nested (began : beginCallFrom actor context f invocation = some (call, reserved))
@@ -593,8 +572,6 @@ theorem NormalReturn.preserves_reservations
       rest (releaseArguments_preserves released (entered.preserves_reservations (beginCallFrom_preserves began valid))))
     (endOrdinary := fun ended _ rest valid => rest (endOrdinary_preserves ended valid))
     (ordinaryEmpty := fun began _ _ ended _ rest valid =>
-      rest (returnFrom_preserves ended (beginCallFrom_preserves began valid)))
-    (caughtDirectError := fun began _ _ _ ended _ rest valid =>
       rest (returnFrom_preserves ended (beginCallFrom_preserves began valid)))
     (nested := fun began _ _ run rest valid => rest (run (beginCallFrom_preserves began valid)))
     (user := fun _ run => run)
@@ -1125,30 +1102,26 @@ example : (do
     let returned ← returnFrom entered callee
     return (returned.edges == getterLive.edges && (endOrdinary returned 6 (some 25)).isSome)) = some true := rfl
 
-/-- A second Rust binding invokes the same receiver and native getter slot. -/
-private def checkedChild : Selection :=
-  { childOfContainer with projection := .fallible, grant.invocation := 24 }
+/-- A second invocation of the same getter has its own receipt. -/
+private def secondChild : Selection :=
+  { childOfContainer with grant.invocation := 24 }
 
-private def projections : Context :=
+private def repeatedGetters : Context :=
   { nestedContext with
-    unwindEnabled := true
-    selected := fun id => if id == 24 then some checkedChild else nestedContext.selected id
+    selected := fun id => if id == 24 then some secondChild else nestedContext.selected id
     results.invokedSlot := fun id => if id == 24 then some childOfContainer.grant.slot else nestedContext.results.invokedSlot id }
 
-private def checkedCall : Call := ⟨checkedChild, 6, [], none⟩
+private def secondCall : Call := ⟨secondChild, 6, [], none⟩
 
-/-- Both binding projections in one outer callback. The checked invocation
-returns Err, then the direct invocation panics after native return. A local
-Rust catch consumes the panic so the C callback returns normally. -/
-example : checkedChild.grant.slot = childOfContainer.grant.slot ∧
-    ordinaryOutcome checkedCall (.failure 7) = some (.error 7) ∧
-    ordinaryOutcome innerCall (.failure 7) = some (.panic 7) ∧
-    (ordinaryOutcome innerCall (.failure 7)).any EmptyOutcome.normal = false ∧
-    ∃ after, Completed projections 20 start [some inspectContainer.grant.pair] .success after ∧
+/-- Both failed getters return the checked status and release their reservations. -/
+example : secondChild.grant.slot = childOfContainer.grant.slot ∧
+    ordinaryOutcome secondCall (.failure 7) = some (.error 7) ∧
+    ordinaryOutcome innerCall (.failure 7) = some (.error 7) ∧
+    ∃ after, Completed repeatedGetters 20 start [some inspectContainer.grant.pair] .success after ∧
       after.issued = [21, 24, 20] ∧ after.edges = start.edges := by
-  exact ⟨rfl, rfl, rfl, rfl, _, ⟨outerCall, outerReserved, rfl, .present rfl .done ⟨outerDelivered.signed, rfl⟩
-    (.user (.ordinaryEmpty (invocation := 24) (call := checkedCall) (status := .failure 7) rfl rfl rfl rfl
-      (.caughtDirectError (invocation := 21) (status := .failure 7) (code := 7) rfl rfl rfl rfl rfl .done)))
+  exact ⟨rfl, rfl, rfl, _, ⟨outerCall, outerReserved, rfl, .present rfl .done ⟨outerDelivered.signed, rfl⟩
+    (.user (.ordinaryEmpty (invocation := 24) (call := secondCall) (status := .failure 7) rfl rfl rfl rfl
+      (.ordinaryEmpty (invocation := 21) (status := .failure 7) rfl rfl rfl rfl .done)))
     rfl .done rfl⟩, rfl, rfl⟩
 
 end ComProof.Borrow.Call

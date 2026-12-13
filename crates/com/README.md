@@ -47,7 +47,7 @@ own bindings during its ordinary Cargo build:
 
 ```text
 interface ICalculator {
-    fn add(&self, a: i32, b: i32) -> Result<i32>;
+    fn add(&self, a: i32, b: i32) -> i32;
 }
 ```
 

@@ -59,15 +59,11 @@ pub(super) fn descriptions(graph: &Generation<'_>, value: ResolvedDeclaration<'_
                 })
                 .collect::<Result<Vec<_>, GenerateError>>()?;
             let returns = return_type(graph, value.module, method)?;
-            let projection = match method.return_projection {
-                crate::ReturnProjection::Fallible => quote! { #nc::idl_metadata::ReturnProjection::Fallible },
-                crate::ReturnProjection::Direct => quote! { #nc::idl_metadata::ReturnProjection::Direct },
-            };
             Ok(quote! {
                 #nc::idl_metadata::MethodMetadata {
                     name: #name, declaring_iid: #declaring_iid, declaration_ordinal: #declaration_ordinal,
                     receiver: #receiver, parameters: &[#(#parameters),*],
-                    returns: #returns, return_projection: #projection,
+                    returns: #returns,
                 }
             })
         })

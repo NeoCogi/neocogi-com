@@ -22,14 +22,14 @@ fn unit_values_use_checked_storage_in_copied_calls() {
             guid: Guid, status: Status
         }
         interface IUnits {
-            fn status(&self) -> Result<()>;
-            fn completion(&self, value: Completion) -> Result<Completion>;
-            fn optional(&self, value: Option<()>) -> Result<Option<()>>;
-            fn mixed(&self, value: Mixed) -> Result<Mixed>;
-            fn arrays(&self, value: Arrays) -> Result<Arrays>;
-            fn direct(&self, value: [(); 2]) -> Result<[(); 2]>;
-            fn buffers(&self, input: &[()], output: &mut [()]) -> Result<()>;
-            fn finish(&self, output: &mut [Completion]) -> Result<ComArc<IUnknown>>;
+            fn status(&self);
+            fn completion(&self, value: Completion) -> Completion;
+            fn optional(&self, value: Option<()>) -> Option<()>;
+            fn mixed(&self, value: Mixed) -> Mixed;
+            fn arrays(&self, value: Arrays) -> Arrays;
+            fn direct(&self, value: [(); 2]) -> [(); 2];
+            fn buffers(&self, input: &[()], output: &mut [()]);
+            fn finish(&self, output: &mut [Completion]) -> ComArc<IUnknown>;
         }
     "#;
     let graph = neocogi_idl::resolve_modules(vec![neocogi_idl::parse_module(Path::new("proof/units.ncidl"), source).unwrap()]).unwrap();
@@ -76,6 +76,6 @@ fn unit_values_use_checked_storage_in_copied_calls() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("built_in_scalars_have_typed_metadata_and_round_trip ... ok"));
 
     // Bare unit input remains deliberately excluded from the method language.
-    let module = neocogi_idl::parse_module(Path::new("proof/bare.ncidl"), "interface Bare { fn accept(&self, value: ()) -> Result<()>; }").unwrap();
+    let module = neocogi_idl::parse_module(Path::new("proof/bare.ncidl"), "interface Bare { fn accept(&self, value: ()); }").unwrap();
     assert!(neocogi_idl::resolve_modules(vec![module]).unwrap_err().to_string().contains("EIDL061"));
 }

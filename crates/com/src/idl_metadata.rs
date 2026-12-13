@@ -262,15 +262,6 @@ pub struct ParameterMetadata {
     pub ty: MethodType,
 }
 
-/// Whether a generated Rust return exposes the native call status.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReturnProjection {
-    /// The Rust method returns its success value or the checked error.
-    Fallible,
-    /// The Rust method projects directly to the declared unit or optional value.
-    Direct,
-}
-
 /// Ordinary method introspection, including inherited methods once per interface identity.
 /// This describes callable contracts without assigning application event semantics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -287,8 +278,6 @@ pub struct MethodMetadata {
     pub parameters: &'static [ParameterMetadata],
     /// Successful return shape; failures use the ordinary COM status protocol.
     pub returns: MethodType,
-    /// Authored Rust return shape, independent of native passing.
-    pub return_projection: ReturnProjection,
 }
 
 /// Exact local interface identity with required, immutable static signature bytes.

@@ -5,7 +5,6 @@ use quote::{format_ident, quote};
 use syn::{Ident, Lifetime, Path, Type, ext::IdentExt};
 
 use super::{AbiMethod, AbiReceiver, AbiReturnKind, PrivateNames, safe_arg_preparation, safe_vtable_call_args};
-use crate::ReturnProjection;
 
 /// Appends the same two native arguments to the vtable slot and its thunk.
 pub(super) fn raw_parameters(nc: &Path, interface: &Type, context: &Ident, abi_callback: &Ident) -> TokenStream {
@@ -90,27 +89,8 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
             )
         }
     };
-    let (return_ty, body, status_doc) = match method.projection {
-        ReturnProjection::Direct => {
-            // A fallible preparation needs a local Result scope so its error
-            // is projected along with any error from native dispatch.
-            let checked = if preparation.is_empty() {
-                quote! { { #checked } }
-            } else {
-                quote! { (|| { #checked })() }
-            };
-            (
-                quote! { ::core::option::Option<#result> },
-                quote! { #checked.ok().flatten() },
-                "Returns None for successful absence or an error in preparation, dispatch or callback completion.",
-            )
-        }
-        ReturnProjection::Fallible => (
-            quote! { ::core::result::Result<::core::option::Option<#result>, #nc::NcStatus> },
-            checked,
-            "Returns Ok(None) for successful absence and Err for a failure in preparation, dispatch or callback completion.",
-        ),
-    };
+    let return_ty = quote! { ::core::result::Result<::core::option::Option<#result>, #nc::NcStatus> };
+    let status_doc = "Returns Ok(None) for successful absence and Err for a failure in preparation, dispatch or callback completion.";
     Some(quote! {
         #(#docs)*
         /// Invokes the Rust callback once when the implementation supplies a borrowed interface.
@@ -130,7 +110,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
             #(#arguments,)*
             #callback: impl for<#borrow> ::core::ops::FnOnce(#nc::#output_handle<#borrow, #interface_ty>) -> #result,
         ) -> #return_ty {
-            #body
+            #checked
         }
     })
 }

@@ -12,7 +12,7 @@ completion errors. A successful call can publish an empty prefix.
 
 ```rust,ignore
 interface IContainer {
-    fn accept(&mut self, item: ComBox<IItem>, flags: &mut [bool]) -> Result<()>;
+    fn accept(&mut self, item: ComBox<IItem>, flags: &mut [bool]);
 }
 ```
 

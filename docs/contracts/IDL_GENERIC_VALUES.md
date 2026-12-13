@@ -86,9 +86,9 @@ flowchart TD
 
 ```rust
 interface IExample {
-    fn exchange(&mut self, value: Option<u32>) -> Result<Option<u32>>;
-    fn inspect_text(&self, value: &Option<String>) -> Result<()>;
-    fn inspect_object(&self, value: &Option<ComArc<IUnknown>>) -> Result<()>;
+    fn exchange(&mut self, value: Option<u32>) -> Option<u32>;
+    fn inspect_text(&self, value: &Option<String>);
+    fn inspect_object(&self, value: &Option<ComArc<IUnknown>>);
 }
 ```
 
@@ -113,17 +113,17 @@ positions, absence uses two null pointer words.
 ```ncidl
 interface IItem {}
 interface ICatalog {
-    fn item(&self) -> Result<Option<&IItem>>;
-    fn item_mut(&mut self) -> Result<Option<&mut IItem>>;
+    fn item(&self) -> Option<&IItem>;
+    fn item_mut(&mut self) -> Option<&mut IItem>;
     #[scoped]
-    fn visit_item(&self) -> Result<Option<&IItem>>;
+    fn visit_item(&self) -> Option<&IItem>;
 }
 ```
 
 The same slot rules apply after substituting `&I` for `T` in a parameter
-`Option<T>` or a result `Result<Option<T>>`. Passing the whole `Option<&I>` as a
+`Option<T>` or a result declared as `-> Option<T>`. Passing the whole `Option<&I>` as a
 generic value argument uses the ordinary enum rules, which require an owned
-payload even in phantom arguments. See the [interface borrow contract](IDL_MODULES.md#interface-borrows-and-return-projections).
+payload even in phantom arguments. See the [interface borrow contract](IDL_MODULES.md#interface-borrows-and-method-results).
 
 Generated concrete names retain the deterministic specialization suffix.
 Copied and owned payload enums both use their native generated Rust type.

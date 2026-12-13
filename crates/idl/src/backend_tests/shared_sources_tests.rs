@@ -29,9 +29,9 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
     fs::write(
         root.join("implementation-schemas/proof/service/main.ncidl"),
         "extern proof.value; use proof.value::Value; extern proof.union; use proof.union::NearValue; extern proof._private; \
-         interface Service { fn increment(&self, value: Value) -> Result<Value>; \
+         interface Service { fn increment(&self, value: Value) -> Value; \
          /// Contrasts an imported input with a qualified namespace output.\n\
-         fn contrast(&self, value: NearValue) -> Result<proof::_private::PrivateValue>; }",
+         fn contrast(&self, value: NearValue) -> proof::_private::PrivateValue; }",
     )
     .unwrap();
     let idl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
