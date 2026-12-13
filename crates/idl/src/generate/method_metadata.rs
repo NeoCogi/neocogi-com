@@ -113,11 +113,10 @@ fn return_type(graph: &Generation<'_>, module: &ResolvedModule, method: &Method)
         .ok_or_else(|| GenerateError::new("result slot lacks its resolved passing rule"))?;
     let ty = method.return_payload();
     let kind = match passing {
-        ReturnPassing::Unit | ReturnPassing::Copied => return value_slot(graph, module, quote! { Value }, ty),
-        ReturnPassing::SharedOwner { optional: false } | ReturnPassing::SharedObserver => {
+        ReturnPassing::Unit | ReturnPassing::Copied | ReturnPassing::TaggedSharedOwner => return value_slot(graph, module, quote! { Value }, ty),
+        ReturnPassing::SharedOwner | ReturnPassing::SharedObserver => {
             return value_slot(graph, module, quote! { Value }, &method.output);
         }
-        ReturnPassing::SharedOwner { optional: true } => quote! { OptionalOwnedInterface },
         ReturnPassing::BorrowedResult { mutable: false, optional: false } => quote! { BorrowedInterfaceResult },
         ReturnPassing::BorrowedResult { mutable: false, optional: true } => quote! { OptionalBorrowedInterfaceResult },
         ReturnPassing::BorrowedResult { mutable: true, optional: false } => quote! { MutableBorrowedInterfaceResult },

@@ -241,14 +241,14 @@ impl Expansion {
                 parameter.passing = self.parameter_passing(payload.unwrap_or(&parameter.ty), payload.is_some())?;
             }
             let payload = self.standard_option_payload(&method.output).filter(|ty| {
-                matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::ComArc(_))
+                matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_))
             });
             let optional = payload.is_some();
             let ty = payload.unwrap_or(&method.output);
             method.return_passing = match ty {
                 IdlType::Unit => Some(ReturnPassing::Unit),
                 IdlType::Scalar(_) | IdlType::Named(_) | IdlType::Array { .. } => Some(ReturnPassing::Copied),
-                IdlType::ComArc(_) => Some(ReturnPassing::SharedOwner { optional }),
+                IdlType::ComArc(_) => Some(ReturnPassing::SharedOwner),
                 IdlType::ComBox(_) => Some(ReturnPassing::BoxOwner),
                 IdlType::ComWeak(_) => Some(ReturnPassing::SharedObserver),
                 IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => {

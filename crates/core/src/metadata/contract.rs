@@ -167,11 +167,8 @@ pub enum NcAbiPassing {
         /// Threading capability of the mutable borrow source.
         mode: NcAbiThreadingMode,
     },
-    /// Optional shared ownership transfer.
-    OptionalComArcOut {
-        /// Threading capability of a transferred owner.
-        mode: NcAbiThreadingMode,
-    },
+    /// A tagged enum result whose active case can transfer a shared owner.
+    TaggedSharedOwnerOut,
     /// Optional live shared borrow delivered to a synchronous callback.
     ScopedComRefOut {
         /// Threading capability of a present borrow during delivery.
@@ -379,8 +376,8 @@ pub const NC_ABI_PASSING_COM_WEAK_OUT: u32 = 0x0d;
 pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;
 /// Required mutable live interface borrow for the duration of the call.
 pub const NC_ABI_PASSING_COM_MUT: u32 = 0x0e;
-/// Optional shared owner output.
-pub const NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT: u32 = 0x0f;
+/// Tagged enum output with a transferred shared credit in each owning case.
+pub const NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT: u32 = 0x0f;
 /// Optional shared borrow delivered once through a synchronous callback.
 pub const NC_ABI_PASSING_SCOPED_COM_REF_OUT: u32 = 0x10;
 
@@ -546,9 +543,9 @@ impl NcAbiPassingDescriptor {
                 tag: NC_ABI_PASSING_COM_MUT,
                 threading: threading_descriptor(mode),
             },
-            NcAbiPassing::OptionalComArcOut { mode } => Self {
-                tag: NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT,
-                threading: threading_descriptor(mode),
+            NcAbiPassing::TaggedSharedOwnerOut => Self {
+                tag: NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
+                threading: NC_ABI_THREADING_THREAD_LOCAL,
             },
             NcAbiPassing::ScopedComRefOut { mode } => Self {
                 tag: NC_ABI_PASSING_SCOPED_COM_REF_OUT,

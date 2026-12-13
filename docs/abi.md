@@ -43,7 +43,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
 | Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v24 with distinct required owner-borrow slots |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v25 with tagged shared-owner results |
 | Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
@@ -127,7 +127,7 @@ no embedded interface headers.
 Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
 `ComMut<'_, T>` holds a non-null object address and a non-null method table in
 `NonNullComRaw<T>`. Typed cloning, reborrowing and encoding a present handle
-preserve both non-null words. Optional interface slots reserve the two-null
+preserve both non-null words. Optional borrowed interface slots reserve the two-null
 pair for absence. Rust's `Option` layout stays internal to Rust.
 
 For generated methods the caller supplies a live receiver, writable and
@@ -145,8 +145,8 @@ initialized words before reading either pointee.
 
 | Input | Outcome | Pointer access and ownership |
 | --- | --- | --- |
-| Optional interface pair with both words null | Absence | Carries no borrow or ownership. |
-| Optional interface pair with both words non-null | Present | Supplies the declared exact borrow or owner. |
+| Optional borrowed pair with both words null | Absence | Carries no borrow or ownership. |
+| Optional borrowed pair with both words non-null | Present | Supplies the declared exact borrow. |
 | Checked raw import with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
 | Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's borrow or custody rule. |
 | Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
@@ -192,17 +192,18 @@ transfers one ownership credit. Its recipient preserves the selected view.
 For boxes, this includes an exact alternate table supplied by the implementation.
 The checked raw boxed adapter looks up the implementation's vtable for the requested interface.
 
-Optional interface borrows and optional shared-owner results use the same
-two-word C layout as their present pair. Two null words mean absence.
-A present slot supplies two non-null words of the exact declared interface.
-A half-null pair or an inexact present pair violates the producer contract of
-a generated borrow or optional shared-owner slot. The decoder selects absence
-from the object word, with the table word constrained by the same contract.
-Copied values can still use their own explicit discriminators.
+Optional interface borrows reserve two null words for absence. A result enum
+whose active case transfers a shared owner writes an `i64` tag and the active
+C payload. Its native descriptor uses `NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT`
+with the exact aggregate signature. A single `ComArc<I>` tuple field in that
+case transfers a strong credit. Unit and copied cases transfer no credit.
+Validate the tag before reading the union and take custody of a valid owner
+before checking companion output buffers. On a negative call status, the caller
+leaves the entire output unread.
 
-Successful method status initializes both words of an optional interface
-result. Negative status leaves the entire out slot unread. Successful shared
-absence still completes companion output buffers.
+Successful method status initializes both words of an optional borrowed
+interface result. In a tagged shared-owner result, the absent case also
+completes companion output buffers.
 
 A bound factory transfers one exact shared owner on any nonnegative status.
 The stock host forwards that status and owner directly. Binding checks the

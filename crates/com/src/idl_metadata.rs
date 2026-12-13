@@ -241,8 +241,6 @@ pub enum MethodType {
     MutableBorrowedInterfaceResult(NcGuid),
     /// Optional exclusive target borrow tied to the receiver borrow.
     OptionalMutableBorrowedInterfaceResult(NcGuid),
-    /// Optional transfer of one shared owner with two-null absence.
-    OptionalOwnedInterface(NcGuid),
     /// Optional read-only interface borrow delivered through a synchronous callback.
     ScopedBorrowedInterface(NcGuid),
     /// Optional exclusive target borrow delivered through a synchronous callback.

@@ -619,6 +619,7 @@ mod callable_slots {
 
     unsafe extern "C" {
         fn nc_c_copied_choice(object: *mut c_void, mode: u32, out: *mut <NativeChoice as ComValue>::AbiRepr) -> NcStatus;
+        fn nc_c_matches_tagged_owner_layout(size: usize, align: usize) -> core::ffi::c_int;
         fn nc_c_matches_callable_slot_layout(size: usize, align: usize, object_offset: usize, table_offset: usize) -> core::ffi::c_int;
         fn nc_c_exercise_callable_slots(source: ComRaw<INativeCapabilityAbi>, thread: extern "C" fn() -> *const c_void) -> i32;
         fn nc_c_exercise_boxed_borrow_slots(
@@ -627,7 +628,7 @@ mod callable_slots {
             thread: extern "C" fn() -> *const c_void,
         ) -> i32;
         fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComBox<INativeBoxedActionsAbi>) -> NcStatus;
-        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut NcRawSharedOwner<INativeValueAbi>) -> NcStatus;
+        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut c_void) -> NcStatus;
         fn nc_c_scoped_result(
             object: *mut c_void,
             mode: u32,
@@ -722,27 +723,17 @@ mod callable_slots {
         value
     }
 
-    /// Checks the transferred raw owner before writing it to the output slot.
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn nc_rust_write_value_from_raw(
-        raw: neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>,
-        out: *mut NcRawSharedOwner<INativeValueAbi>,
-    ) -> NcStatus {
-        match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(raw) } {
-            Ok(owner) => {
-                // SAFETY: The C adapter forwards the generated caller's writable slot.
-                unsafe { out.write(owner.into_raw()) };
-                NC_OK
-            }
-            Err(status) => status,
-        }
+    /// Forwards the generated slot's typed tagged output pointer to C.
+    unsafe extern "C" fn native_tagged_owner<W>(object: *mut c_void, mode: u32, out: *mut W) -> NcStatus {
+        // SAFETY: The fixture exercises the same C record selected by the slot.
+        unsafe { nc_c_adverse_optional_result(object, mode, out.cast()) }
     }
 
     /// Keeps the allocation and its shared lifecycle while selecting native C
     /// implementations for the optional and scoped result slots.
     static FOREIGN: INativeCapabilityVTable = INativeCapabilityVTable {
-        find: nc_c_adverse_optional_result,
-        load: nc_c_adverse_optional_result,
+        find: native_tagged_owner,
+        load: native_tagged_owner,
         observed: nc_c_scoped_result,
         stable: native_borrowed_result,
         direct_loan: native_borrowed_result,
@@ -787,6 +778,11 @@ mod callable_slots {
             unsafe { nc_c_matches_callable_slot_layout(size_of::<Borrow>(), align_of::<Borrow>(), object_offset, table_offset) },
             1
         );
+        fn check_tagged_result<W>(_: unsafe extern "C" fn(*mut c_void, u32, *mut W) -> NcStatus) {
+            // SAFETY: the C checker receives two numeric layout properties.
+            assert_eq!(unsafe { nc_c_matches_tagged_owner_layout(size_of::<W>(), align_of::<W>()) }, 1);
+        }
+        check_tagged_result(INativeCapabilityVtblFor::<Capability>::VTABLE.find);
         let receiver = capability();
         let mut root = boxed_actions(receiver.find(0).unwrap().unwrap());
         let borrow = root.as_com_mut();
@@ -830,6 +826,7 @@ mod callable_slots {
         }
         assert_eq!(receiver.stable(2).unwrap_err(), NC_E_DROPPED);
         assert_eq!(receiver.direct_loan(2).unwrap_err(), NC_E_DROPPED);
+        assert_eq!(receiver.find(5).unwrap_err(), neocogi_com_sdk::NC_E_INVALID_TAG);
         assert_eq!(receiver.find(6).unwrap().unwrap().value(), Ok(42));
         let owner = receiver.load(6).unwrap().unwrap();
         let borrow = receiver.stable(6).unwrap().unwrap();

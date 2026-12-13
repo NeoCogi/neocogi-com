@@ -331,8 +331,10 @@ lifetime. It can be a field of the receiver or other storage that lives long
 enough. A scoped callback can borrow from an implementation-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
-A required `ComArc<I>` result transfers one strong owner. An optional
-result writes two null words or the complete pair of the typed owner.
+A required `ComArc<I>` result transfers one strong owner. An enum result
+can transfer one shared owner in a case with a single `ComArc<I>` tuple
+field. It writes the enum tag plus the selected payload. Other cases
+contain ordinary copied values or unit.
 A boxed result transfers the sole owner. A borrowed result transfers
 no ownership. Its producer supplies the established typed borrow.
 
@@ -352,7 +354,7 @@ and buffers; their wire byte must be zero. A unit return has no output slot, and
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v24`. The former separate template string
+encoder under `neocogi-idl:module-abi:v25`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -375,9 +377,10 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v24 covers ordinary value and callable-interface contracts,
+Canonical encoding v25 covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
+Tag 32 signs an enum result whose active case can move one shared owner.
 A `ComArc<I>` owner carries the two addresses in the
 [native shared-owner layout](../abi.md#interface-identity-and-calls). A
 `ComBox<I>` input passes its two-word owner by value. Rebuild contracts,
@@ -811,7 +814,7 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, implementations and
-hosts together. Compiler encoding v24 records the versionless contract with
+hosts together. Compiler encoding v25 records the versionless contract with
 two-word shared owner and borrow records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
@@ -1245,7 +1248,7 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `&ComWeak<I>` input | `WeakBorrow` borrows a weak credit without promotion. | Required control pointer. Exact interface selection uses the shared catalog. |
 | `&ComBox<I>` input | `BoxBorrow` provides read-only access from a boxed owner. | Required exact pair backed by a live box. The call borrows that owner. |
 | `ComBox<I>` input or result | One sole owner moves after its dependent borrows end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
-| `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. Optional reserves two null words for absence. |
+| `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. The optional result tag selects absence or one owning pair. |
 | Shared field in a checked borrowed aggregate | The field borrows a live shared owner and permits retention during decode. | `NcSharedBorrow` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
 | Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |

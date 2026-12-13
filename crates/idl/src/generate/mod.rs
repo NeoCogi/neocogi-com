@@ -171,6 +171,8 @@ struct Generation<'a> {
     support: syn::Path,
     /// Actual selected external declarations, deduplicated for this emission.
     bindings: selection::ExternalBindings<'a>,
+    /// Completed shared-owner result wires in the current using module.
+    owner_result_wires: BTreeSet<[u8; 16]>,
     /// Values that require an alternate Rust representation during restore.
     weak_stream_values: BTreeSet<&'a str>,
     /// Values whose signed interface fields cannot be acquired from Local IUnknown.
@@ -185,6 +187,7 @@ impl<'a> Generation<'a> {
             paths,
             support,
             bindings: Default::default(),
+            owner_result_wires: BTreeSet::new(),
             weak_stream_values: BTreeSet::new(),
             nonlocal_stream_values: BTreeSet::new(),
         }
@@ -236,6 +239,10 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
     let mut abi = module_header(&mut generation, module, false)?;
     let mut implementation = String::new();
     for declaration in module.declarations() {
+        if let Some(backing) = rust_enum(&generation, declaration) {
+            abi.push_str(&format_rust(value::rust_enum_alias(&mut generation, module, declaration, backing)?)?);
+            continue;
+        }
         match &declaration.kind {
             DeclarationKind::Interface(_) => {
                 let ancestry = interface_metadata::ancestry(&generation, module, declaration)?;

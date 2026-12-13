@@ -349,8 +349,7 @@ impl Method {
     fn uses_optional_pair(&self) -> bool {
         matches!(
             self.return_passing(),
-            Some(ReturnPassing::SharedOwner { optional: true }
-                | ReturnPassing::BorrowedResult { optional: true, .. }
+            Some(ReturnPassing::BorrowedResult { optional: true, .. }
                 | ReturnPassing::ScopedBorrow { .. })
         )
     }
@@ -429,10 +428,9 @@ pub enum ReturnPassing {
     /// A self-contained copied value out slot.
     Copied,
     /// One shared owner transferred as a two-word record.
-    SharedOwner {
-        /// Whether success can write a two-null owner record for absence.
-        optional: bool,
-    },
+    SharedOwner,
+    /// A tagged result whose active case can transfer a shared owner.
+    TaggedSharedOwner,
     /// One exclusive owner transferred in an ordinary out-pair.
     BoxOwner,
     /// One retained shared weak control token.

@@ -15,7 +15,7 @@ result transfers. Successful status-only and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
 before this group model. The native call status also covers writable buffers.
 Borrowed and scoped returns require a method without writable outputs. The implementation contract
-initializes the exact required or present owner on success, and both null words
+initializes the exact required or present owner on success, and the absent tag
 for absent shared success. A negative status leaves the output unread. The model proves when the caller reads and settles that
 owner. Rust and C tests check the actual storage and owner destruction.
 
@@ -193,12 +193,12 @@ theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
   rw [Wire.typed_owner_error_ignores_output slot status negative]
   rfl
 
-/-- Two null words select shared-owner absence and still complete buffers. -/
+/-- Tag zero selects shared-owner absence and still complete buffers. -/
 theorem complete_native_owner_absent (status : Int32)
-    (success : Wire.classifyNativeStatus status = .success) (prefixes : List Prefix) :
-    complete (Wire.completeNativeOwner (.shared true) status (fun () => none)) prefixes =
+    (success : Wire.classifyNativeStatus status = .success) (readOwner : Unit → Wire.PresentPair) (prefixes : List Prefix) :
+    complete (Wire.completeTaggedShared status (fun () => 0) readOwner) prefixes =
       complete (.accepted none) prefixes := by
-  rw [Wire.optional_owner_absent status success]
+  rw [Wire.tagged_shared_absent status success]
 
 /-- The first failing buffer leaves the original typed owner as the exact
 cleanup obligation, for any declared owning slot. -/
@@ -283,7 +283,7 @@ private def exchangeResult : Wire.ResultCompletion :=
   Wire.completeNativeOwner .boxed 0 (fun () => ⟨11, 20⟩)
 
 private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
-/-- A successful two-null owner transfers no credit and completes both buffers. -/
+/-- A successful absent owner transfers no credit and completes both buffers. -/
 example : complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none))
     [shortPrefix, { shortPrefix with written := 2 }] = .success none [1, 2] := rfl
 

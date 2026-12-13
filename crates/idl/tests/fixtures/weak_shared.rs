@@ -117,22 +117,27 @@ mod tests {
 
         fn check_slot_types(table: &OwnersVTable) {
             let _: unsafe extern "C" fn(*mut c_void, *mut ComArc<SharedAbi>) -> NcStatus = table.shared;
-            let _: unsafe extern "C" fn(*mut c_void, *mut NcRawSharedOwner<SharedAbi>) -> NcStatus = table.optional;
+            let _: unsafe extern "C" fn(*mut c_void, *mut _) -> NcStatus = table.optional;
             let _: unsafe extern "C" fn(*mut c_void, *mut ComBox<SharedAbi>) -> NcStatus = table.boxed;
             let _: unsafe extern "C" fn(*mut c_void, *mut ComWeak<SharedAbi>) -> NcStatus = table.weak;
         }
         let _ = check_slot_types as fn(&OwnersVTable);
         let tags = [
             NC_ABI_PASSING_COM_ARC_OUT,
-            NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT,
+            NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
             NC_ABI_PASSING_COM_BOX_OUT,
             NC_ABI_PASSING_COM_WEAK_OUT,
         ];
         assert_eq!(OwnersAbi::METHOD_DESCRIPTORS.len(), tags.len());
         for (method, tag) in OwnersAbi::METHOD_DESCRIPTORS.iter().zip(tags) {
             assert_eq!(method.returns.passing.tag, tag);
-            assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
-            assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
+            if tag == NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT {
+                assert_eq!(method.returns.ty.tag, NC_ABI_TYPE_AGGREGATE);
+                assert!(!method.returns.ty.aggregate_signature.is_empty());
+            } else {
+                assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
+                assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
+            }
         }
     }
 
@@ -170,7 +175,7 @@ mod tests {
         assert_eq!(method("get").returns, MethodType::Value(ValueType::WeakObject(CounterAbi::IDL_INTERFACE.identity)));
         assert_eq!(method("take_with_flags").parameters[0].ty, MethodType::OutputBuffer(ValueType::Scalar(ScalarType::Bool)));
         assert_eq!(method("capture").parameters[0].ty, MethodType::BorrowedValue(References::IDL_TYPE.id));
-        assert_eq!(method("optional_shared").returns, MethodType::OptionalOwnedInterface(SharedAbi::IID));
+        assert!(matches!(method("optional_shared").returns, MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Named(_))));
         assert_eq!(method("text_len").parameters[0].ty, MethodType::BorrowedText);
         assert_eq!(store.text_len(NcCopyFromBufferOffset::new(0, "café".as_bytes())), Ok(5));
         // SAFETY: these are immutable generated descriptor graphs.
@@ -213,10 +218,8 @@ mod tests {
         let result = store.shared().unwrap();
         std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
         // SAFETY: generated descriptors and their names are immutable.
-        for name in ["shared", "optional_shared"] {
-            let method = StoreAbi::METHOD_DESCRIPTORS.iter().find(|method| unsafe { method.name.as_str().unwrap() } == name).unwrap();
-            assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
-        }
+        let method = StoreAbi::METHOD_DESCRIPTORS.iter().find(|method| unsafe { method.name.as_str().unwrap() } == "shared").unwrap();
+        assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
         let projected = store.optional_shared().unwrap().unwrap();
         assert!(projected.as_com_ref().same_object(shared.as_com_ref()));
         std::thread::spawn(move || assert_eq!(projected.value(), Ok(73))).join().unwrap();

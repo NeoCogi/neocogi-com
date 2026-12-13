@@ -70,8 +70,21 @@ unsafe extern "C" fn result_value(_: *mut c_void, out: *mut u32) -> NcStatus {
     NC_OK
 }
 
+/// Independently authored ABI record for Option<ComArc<IDerivedCounter>>.
+#[repr(C)]
+union OwnerPayload {
+    none: u8,
+    some: core::mem::ManuallyDrop<NcRawSharedOwner<IDerivedCounterAbi>>,
+}
+
+#[repr(C)]
+struct OptionalOwner {
+    tag: i64,
+    payload: OwnerPayload,
+}
+
 /// Returns an optional owner and two boolean output prefixes. Scenario 4 publishes both prefixes.
-unsafe extern "C" fn call_receiver(
+unsafe extern "C" fn call_receiver<W>(
     this: *mut c_void,
     _: u64,
     good_len: u64,
@@ -82,8 +95,9 @@ unsafe extern "C" fn call_receiver(
     bad: *mut u8,
     bad_written: *mut u64,
     scenario: u8,
-    out: *mut NcRawSharedOwner<IDerivedCounterAbi>,
+    out: *mut W,
 ) -> NcStatus {
+    let out = out.cast::<OptionalOwner>();
     assert_eq!((good_len, bad_len), (1, if scenario == 4 { 2 } else { 1 }));
     // SAFETY: The paired stack adapter and all prepared outputs are live.
     let receiver = unsafe { &*this.cast::<Receiver>() };
@@ -101,7 +115,7 @@ unsafe extern "C" fn call_receiver(
     }
     match scenario {
         2 | 4 => {
-            unsafe { out.write(NcRawSharedOwner { view: ComRaw::null() }) };
+            unsafe { out.write(OptionalOwner { tag: 0, payload: OwnerPayload { none: 0 } }) };
             return NcStatus::from_code(1);
         }
         3 => return NC_E_CLOSED,
@@ -121,23 +135,17 @@ unsafe extern "C" fn call_receiver(
         })
     };
     *receiver.returned.borrow_mut() = Some(result.downgrade());
-    let result = if scenario == 1 {
-        let mut transfer = result.into_raw();
-        transfer.view.vtable = &STALE_TABLE;
-        // SAFETY: A raw implementation proposal transfers its genuine owner even on rejection.
-        match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(transfer) } {
-            Ok(owner) => owner,
-            Err(status) => return status,
-        }
-    } else {
-        result
-    };
-    unsafe { out.write(result.into_raw()) };
+    let mut result = result.into_raw();
+    if scenario == 1 {
+        result.view.vtable = &STALE_TABLE;
+    }
+    // SAFETY: the generated result slot supplies the matching writable tagged record.
+    unsafe { out.write(OptionalOwner { tag: 1, payload: OwnerPayload { some: core::mem::ManuallyDrop::new(result) } }) };
     NcStatus::from_code(1)
 }
 
 /// The returned facet can report an implementation error without publishing outputs.
-unsafe extern "C" fn call_result(
+unsafe extern "C" fn call_result<W>(
     _: *mut c_void,
     _: u64,
     _: u64,
@@ -148,7 +156,7 @@ unsafe extern "C" fn call_result(
     _: *mut u8,
     _: *mut u64,
     _: u8,
-    _: *mut NcRawSharedOwner<IDerivedCounterAbi>,
+    _: *mut W,
 ) -> NcStatus {
     NC_E_CLOSED
 }

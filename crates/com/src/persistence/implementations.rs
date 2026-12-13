@@ -12,8 +12,8 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_result,
-        identity as __nc_out, identity as __nc_identity,
+        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
+        identity as __nc_result, identity as __nc_out, identity as __nc_identity,
     };
     impl<__NcImplementation> IObjectReaderVtblFor<__NcImplementation>
     where
@@ -209,7 +209,7 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn construction_context_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+            __nc_out: *mut self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out,
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
@@ -227,11 +227,16 @@ const _: () = {
             );
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
+                    let __nc_raw = match self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out::__nc_encode(
+                        __nc_value,
+                    ) {
+                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
+                    };
                     unsafe {
-                        __nc_out
-                            .write(
-                                __nc_value.map(crate::ComArc::into_raw).unwrap_or_default(),
-                            );
+                        __nc_out.write(__nc_raw);
                     }
                     crate::NC_OK
                 }

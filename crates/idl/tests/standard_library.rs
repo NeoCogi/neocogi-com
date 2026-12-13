@@ -211,6 +211,7 @@ fn optional_copied_values_and_borrowed_owned_values_cross_com() {
         (&names.fields[1], "MaybeText"),
         (&names.fields[2], "MaybeToken"),
         (&names.fields[3], "MaybeFlag"),
+        (&names.fields[5], "Selection"),
     ] {
         let IdlType::Named(name) = &field.ty else { unreachable!() };
         generated += &format!(

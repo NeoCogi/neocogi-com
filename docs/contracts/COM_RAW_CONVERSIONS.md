@@ -27,8 +27,8 @@ receiver rejects the proposed method table's identity.
 Wrong-policy tokens violate the producer contract. Do not classify them using
 metadata or function addresses. A checked raw import with a null word
 returns `NC_E_POINTER` without dereferencing its pointers or changing ownership.
-Generated borrows and optional shared results carry the typed contract across
-the call. An optional pair is either two nulls or a complete typed pair.
+An optional borrowed pair is either two nulls or a complete typed pair. A
+tagged result checks its tag before acquiring the active shared owner.
 Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
 check both words once, then use the non-null pair for the exact identity check

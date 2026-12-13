@@ -394,6 +394,7 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
     let values = resolve_value_graph(&entries, &admitted)?;
     let values_with_empty_arrays = values.values_with_empty_arrays();
     let mut diagnostics = Vec::new();
+    classify_tagged_owner_results(&mut entries, &values, &values_with_empty_arrays, &mut diagnostics);
     for index in 0..entries.len() {
         if let Err(error) = validate_module(index, &entries, &values, &values_with_empty_arrays) {
             diagnostics.extend(error.diagnostics);
@@ -1903,6 +1904,99 @@ pub(crate) fn scoped_result_shape_error(method: &Method, context: &str) -> Resol
     )
 }
 
+/// Selects shared transfer from the closed enum's fields once all declarations
+/// are available. A direct tuple field is the sole owner in its active case.
+fn classify_tagged_owner_results(
+    entries: &mut [ModuleEntry],
+    values: &crate::ValueGraph,
+    values_with_empty_arrays: &BTreeSet<&str>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let mut checked = HashMap::new();
+    for module in 0..entries.len() {
+        for declaration in 0..entries[module].module.declarations.len() {
+            let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
+                continue;
+            };
+            for index in 0..interface.methods.len() {
+                let owner_result = {
+                    let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
+                        unreachable!();
+                    };
+                    let method = &interface.methods[index];
+                    if method.return_passing() != Some(ReturnPassing::Copied) {
+                        continue;
+                    }
+                    let IdlType::Named(name) = &method.output else { continue };
+                    if name.is_str() || builtin_object(name).is_some() {
+                        continue;
+                    }
+                    let Ok(symbol) = resolve_named(name, entries) else { continue };
+                    let key = (symbol.module, symbol.declaration);
+                    if let Some(&owner) = checked.get(&key) {
+                        owner
+                    } else {
+                        let definition = &entries[symbol.module].module.declarations[symbol.declaration];
+                        let owner = matches!(&definition.kind, DeclarationKind::Enum(enumeration) if enumeration.variants.iter()
+                            .any(|variant| matches!(&variant.fields, VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::ComArc(_)]))));
+                        if owner {
+                            let context = format!("{}::{} result", entries[module].module.declarations[declaration].name, method.name);
+                            collect_diagnostics(
+                                diagnostics,
+                                validate_tagged_owner_result(&method.output, entries, values, values_with_empty_arrays, &context, &name.span),
+                            );
+                        }
+                        checked.insert(key, owner);
+                        owner
+                    }
+                };
+                if owner_result {
+                    let DeclarationKind::Interface(interface) = &mut entries[module].module.declarations[declaration].kind else {
+                        unreachable!();
+                    };
+                    interface.methods[index].return_passing = Some(ReturnPassing::TaggedSharedOwner);
+                }
+            }
+        }
+    }
+}
+
+/// Checks each possible active case of a shared owner result. Other cases use
+/// the ordinary copied value rules, including validation of array elements.
+fn validate_tagged_owner_result(
+    ty: &IdlType,
+    entries: &[ModuleEntry],
+    values: &crate::ValueGraph,
+    values_with_empty_arrays: &BTreeSet<&str>,
+    context: &str,
+    span: &SourceSpan,
+) -> Result<(), ResolutionError> {
+    let IdlType::Named(name) = ty else { unreachable!("tagged owner result has a closed declaration") };
+    let symbol = resolve_named(name, entries)?;
+    let definition = &entries[symbol.module].module.declarations[symbol.declaration];
+    let DeclarationKind::Enum(enumeration) = &definition.kind else { unreachable!("tagged owner result is an enum") };
+    for variant in &enumeration.variants {
+        let fields = match &variant.fields {
+            VariantFields::Unit => continue,
+            VariantFields::Tuple(fields) => {
+                if let [IdlType::ComArc(target)] = fields.as_slice() {
+                    validate_object_target(target, entries, context, span)?;
+                    continue;
+                }
+                for field in fields {
+                    validate_value_type(field, entries, values, values_with_empty_arrays, context, span)?;
+                }
+                continue;
+            }
+            VariantFields::Named(fields) => fields,
+        };
+        for field in fields {
+            validate_value_type(&field.ty, entries, values, values_with_empty_arrays, context, span)?;
+        }
+    }
+    Ok(())
+}
+
 /// Validates result payload and distinguishes receiver-bound borrows from scoped callbacks.
 fn validate_result(
     method: &Method,
@@ -1928,8 +2022,9 @@ fn validate_result(
     match passing {
         Some(ReturnPassing::Unit) => Ok(()),
         Some(ReturnPassing::Copied) => validate_value_type(ty, entries, values, values_with_empty_arrays, context, span),
+        Some(ReturnPassing::TaggedSharedOwner) => Ok(()),
         Some(
-            ReturnPassing::SharedOwner { .. }
+            ReturnPassing::SharedOwner
             | ReturnPassing::BoxOwner
             | ReturnPassing::SharedObserver
             | ReturnPassing::BorrowedResult { .. }
@@ -2035,8 +2130,8 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// This compiler/build-time encoding revision is independent of runtime and
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
-/// Revision 22 lowers optional COM slots to two-word records with null absence.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v24\0";
+/// Revision 25 gives shared-owner enum results a signed tag and active payload.
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v25\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
@@ -2282,7 +2377,7 @@ fn encode_methods(
             }
         }
         let passing = match method.return_passing() {
-            Some(ReturnPassing::SharedOwner { optional: true }) => Some(TypeTag::OptionalSharedOwner),
+            Some(ReturnPassing::TaggedSharedOwner) => Some(TypeTag::TaggedSharedOwner),
             Some(ReturnPassing::BorrowedResult { mutable: false, optional: false }) => Some(TypeTag::SharedBorrowOut),
             Some(ReturnPassing::BorrowedResult { mutable: false, optional: true }) => Some(TypeTag::OptionalSharedBorrowOut),
             Some(ReturnPassing::BorrowedResult { mutable: true, optional: false }) => Some(TypeTag::MutableBorrowOut),
@@ -2304,7 +2399,7 @@ fn encode_methods(
 /// Disjoint alternatives of the recursive type-expression grammar.
 /// Explicit values are contract bytes. Rust rejects duplicate discriminants;
 /// changing this enum also requires a module encoding revision and regeneration.
-/// Values 7, 8 and 13 are reserved for retired ownership forms.
+/// Values 7, 8, 13 and 21 are reserved for retired ownership forms.
 #[repr(u8)]
 #[derive(Clone, Copy)]
 enum TypeTag {
@@ -2344,8 +2439,6 @@ enum TypeTag {
     OptionalSharedBorrow = 19,
     /// A required, mutable interface input.
     MutableBorrow = 20,
-    /// An optional shared-owner out record.
-    OptionalSharedOwner = 21,
     /// An optional shared borrow delivered by a synchronous callback.
     ScopedBorrow = 22,
     /// A required shared result borrowed from the receiver.
@@ -2366,6 +2459,8 @@ enum TypeTag {
     WeakOwnerBorrow = 30,
     /// A required shared borrow backed by an exclusive owner.
     BoxedOwnerBorrow = 31,
+    /// A tagged result with shared ownership transferred by its active case.
+    TaggedSharedOwner = 32,
 }
 
 /// Encodes one recursively structured ABI type.

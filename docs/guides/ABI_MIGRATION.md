@@ -86,8 +86,8 @@ The `test-support` Cargo feature makes those adapters available to integration
 tests that compile the SDK as a dependency.
 Generated methods and native restore each transfer an owner on success.
 The host puts a raw owner in the native restore output slot and the SDK adopts
-and projects it to the requested interface. An optional shared result writes
-either the owner's two words or two null words.
+and projects it to the requested interface. A shared-owner enum result writes the enum tag and the active case. An
+owning case contains the two-word owner.
 Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
 the same encodings for a borrow. Bind the factory once with `bind_root::<T>()`
 and call `acquire()` on that handle for each independent factory reference.

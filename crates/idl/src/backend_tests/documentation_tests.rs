@@ -341,7 +341,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
     }
     for (method, contract) in [
         ("shared", "one shared owner"),
-        ("optional_shared", "Two null pointers denote absence"),
+        ("optional_shared", "An owning case transfers one shared credit"),
         ("exclusive", "sole exclusive owner"),
         ("weak_shared", "shared weak control token"),
     ] {
@@ -362,7 +362,13 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         assert!(returned.contains(&format!("`out` receives `{physical}`")), "{method}: {docs}");
         assert!(returned.contains(contract), "{method}: {docs}");
         if method == "optional_shared" {
-            assert_eq!(&*out.elem, &syn::parse_quote!(::neocogi_com_sdk::NcRawSharedOwner<self::OwnedAbi>));
+            let syn::Type::Path(path) = &*out.elem else { panic!("tagged output struct") };
+            let ident = &path.path.segments.last().unwrap().ident;
+            let carrier = file.items.iter().find_map(|item| match item {
+                syn::Item::Struct(value) if value.ident == *ident => Some(value),
+                _ => None,
+            }).expect("generated tagged carrier");
+            assert_eq!(carrier.fields.iter().next().unwrap().ty, syn::parse_quote!(::core::primitive::i64));
         }
         if method == "weak_shared" {
             assert!(physical.contains("ComWeak"));

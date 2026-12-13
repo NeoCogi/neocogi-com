@@ -20,6 +20,14 @@ struct OptionalValues {
     flag: Option<bool>,
     /// Separate application result and native call status.
     reply: Result<Option<u32>, Status>,
+    selected: Selection<ComArc<IToken>>,
+}
+
+/// A call may transfer ownership or return copied data.
+enum Selection<T> {
+    Absent,
+    Selected(T),
+    Details { count: u32, valid: bool },
 }
 
 /// Demonstrates copied and borrowed use sites of the same ordinary enum template.
@@ -36,4 +44,7 @@ interface IValues {
     fn outcome(&self, reply: Result<Option<u32>, Status>) -> Result<Option<u32>, Status>;
     /// Counted buffers retain the declaration descriptor through fixed arrays.
     fn outcomes(&self, values: &[[Result<Option<u32>, Status>; 2]]) -> u32;
+    fn select(&self, mode: u32) -> Selection<ComArc<IToken>>;
+    fn select_again(&self, mode: u32) -> Selection<ComArc<IToken>>;
+    fn outcome_owner(&self, selected: bool) -> Result<ComArc<IToken>, bool>;
 }

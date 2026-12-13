@@ -50,6 +50,19 @@ mod tests {
             assert_eq!(values.as_slice(), &[[Ok(None), Err(neocogi_com_sdk::NC_OK)]]);
             Ok(values.len() as u32)
         }
+        fn select(&self, mode: u32) -> Result<Selection, NcStatus> {
+            Ok(match mode {
+                0 => Selection::Absent,
+                1 => Selection::Selected(ComArc::new(Token)),
+                _ => Selection::Details { count: mode, valid: true },
+            })
+        }
+        fn select_again(&self, mode: u32) -> Result<Selection, NcStatus> {
+            <Self as IValues>::select(self, mode)
+        }
+        fn outcome_owner(&self, selected: bool) -> Result<Result<ComArc<ITokenAbi>, bool>, NcStatus> {
+            Ok(if selected { Ok(ComArc::new(Token)) } else { Err(true) })
+        }
     }
 
     /// Both absence and presence survive copied results, owned snapshots, and typed COM storage.
@@ -78,14 +91,18 @@ mod tests {
     #[test]
     fn rust_result_round_trips_independently_of_outer_call_status() {
         use neocogi_com_sdk::{NC_E_CLOSED, NC_OK};
-        let values = OptionalValues { count: Some(7), text: None, capability: None, flag: Some(true), reply: Err(NC_OK) };
+        let values = OptionalValues { count: Some(7), text: None, capability: None, flag: Some(true), reply: Err(NC_OK), selected: Selection::Absent };
         let interface = ComArc::<IValuesAbi>::new(Values { tokens: Default::default(), text: Default::default() });
         assert_eq!(interface.outcome(values.reply), Ok(Err(NC_OK)));
         assert_eq!(interface.outcome(Ok(values.count)), Ok(Ok(Some(7))));
         assert_eq!(interface.outcome(Ok(Some(99))), Err(NC_E_CLOSED));
         assert_eq!(interface.outcomes(NcCopyFromBufferOffset::new(0, &[[Ok(None), Err(NC_OK)]])), Ok(1));
         let idl = IValuesAbi::IDL_INTERFACE;
-        let result = idl.values.iter().find(|value| value.qualified_name.starts_with("neocogi.lang.ResultInstance")).unwrap();
+        let result = idl.values.iter().find(|value| matches!(
+            value.inline_schema,
+            Some(neocogi_com_sdk::idl_metadata::ValueType::Result(_, failure))
+            if matches!(failure, neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::Status))
+        )).unwrap();
         let neocogi_com_sdk::idl_metadata::TypeShape::Enum(variants) = result.shape else { panic!("enum declaration expected") };
         assert_eq!((variants[0].name, variants[0].tag), ("Ok", 0));
         assert_eq!((variants[1].name, variants[1].tag), ("Err", 1));
@@ -105,6 +122,20 @@ mod tests {
         let array = unsafe { &*by_name("outcomes").params }.ty;
         assert_eq!(array.tag, neocogi_com_sdk::NC_ABI_TYPE_AGGREGATE);
         assert_eq!(unsafe { array.aggregate_signature.as_digest().unwrap() }, &digest);
+    }
+
+    /// Authored and standard enums share case-driven ownership transfer.
+    #[test]
+    fn tagged_enum_results_transfer_the_active_owner_only() {
+        let interface = ComArc::<IValuesAbi>::new(Values { tokens: Default::default(), text: Default::default() });
+        assert!(matches!(interface.select(0), Ok(Selection::Absent)));
+        assert!(matches!(interface.select_again(7), Ok(Selection::Details { count: 7, valid: true })));
+        let Selection::Selected(owned) = interface.select(1).unwrap() else { panic!("owning case expected") };
+        assert!(matches!(interface.outcome_owner(false), Ok(Err(true))));
+        let result = interface.outcome_owner(true).unwrap().unwrap();
+        drop(interface);
+        assert_eq!(owned.value(), Ok(42));
+        assert_eq!(result.value(), Ok(42));
     }
 
     /// No nullable-pointer shortcut or unchecked active enum payload survives lowering.

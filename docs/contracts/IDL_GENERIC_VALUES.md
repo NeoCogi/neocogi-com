@@ -17,7 +17,7 @@ all consumers.
 | `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
 | `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
 | `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
-| `Option<T>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Option<T>` and the tagged C representation. Method-root interface borrows and optional shared-owner results use the optional call-slot contract. |
+| `Option<T>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Option<T>` and the tagged C representation. Method-root interface borrows use the optional borrow contract. A shared-owner result uses the tagged enum transfer contract. |
 | `Result<T, E>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Result<T, E>` and the tagged C representation. |
 
 `N` is a nonnegative integer literal fitting u32. This does not introduce user
@@ -122,6 +122,13 @@ The same slot rules apply after substituting `&I` for `T` in a parameter
 `Option<T>` or a result declared as `-> Option<T>`. Passing the whole `Option<&I>` as a
 generic value argument uses the ordinary enum rules, which require an owned
 payload even in phantom arguments. See the [interface borrow contract](IDL_MODULES.md#interface-borrows-and-method-results).
+
+A returned shared owner may occupy the only tuple field of an enum case.
+For example, `Result<ComArc<IItem>, Status>` transfers one owner for
+`Ok(owner)` and writes the raw application status for `Err(status)`.
+Authored enums follow the same rule. The native out record has a signed
+tag and a union with one record per case. A failure in the outer call
+status leaves the tagged result unread.
 
 Generated aliases and authored enum specializations retain deterministic
 specialization names. In ordinary value slots, the C record is

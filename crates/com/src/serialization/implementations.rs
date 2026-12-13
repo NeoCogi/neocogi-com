@@ -10,7 +10,7 @@ static __nc_idl_type_definition_DiagnosticInfo: crate::idl_metadata::TypeMetadat
         22781u16,
         [164u8, 116u8, 34u8, 49u8, 32u8, 129u8, 155u8, 0u8],
     ),
-    abi_signature: b"\xE8\xD4x8\x97\xA8\xB5\xD1\x85\x03B\x88\xEC\x86\x7F\xECf\x8Fmt\xA3\xBE\x03\x10\xB2U\xF2\xFA\xB1zA\xD3",
+    abi_signature: b"\r\xBB\x1F]\xEE\xA0Epl[\x9A\xAAq\x1CE\x8Dp\"S\xA2\xE9\xF8w\xE1\xB8\xFB}\xA5=1\x05\xFA",
     qualified_name: "neocogi.com.serialization.DiagnosticInfo",
     rust_type: "neocogi_com_sdk::serialization::DiagnosticInfo",
     shape: crate::idl_metadata::TypeShape::Struct(

@@ -79,6 +79,7 @@ module Wire =
     type Error =
         | Native of uint32
         | MalformedPair
+        | InvalidTag
         | MissingIdentity
         | WrongIdentity
         | StaleDigest
@@ -180,6 +181,12 @@ module Wire =
             | RequiredBoxed read -> Some (Boxed (read ()))
             | RequiredWeak read -> Some (WeakShared (read ()))
         readResult (classifyNativeStatus status) readSelected (Option.map Owned >> Accepted)
+
+    let completeTaggedShared status readTag readOwner =
+        readResult (classifyNativeStatus status) readTag (function
+            | 0L -> Accepted None
+            | 1L -> Accepted (Some (Owned (Shared (readOwner ()))))
+            | _ -> Rejected (InvalidTag, None))
 
     let completeResult access status read =
         readResult status read (selectBorrowed >> Option.map (fun pair -> Borrowed (access, pair)) >> Accepted)
@@ -1680,17 +1687,19 @@ module WireExamples =
         for slot in [Wire.RequiredShared unread; Wire.RequiredBoxed unread; Wire.RequiredWeak unread; Wire.OptionalShared unread] do
             check "negative method status gates every owner slot"
                 (Output.complete (Wire.completeNativeOwner -4 slot) [unreachable] = Output.Failure (Output.Error.Result (Wire.Native 4u), None))
-        // Rust in borrowed_calls.rs, scenario 2, has a bad second bool.
-        //     unsafe { out.write(NcRawSharedOwner { view: ComRaw::null() }) };
-        //     return NcStatus::from_code(1);
-        // F# constraint (Lean Wire.completeNativeOwner and Output.complete).
-        // The two null words carry no owner. Successful status still
-        // completes both companion prefixes or returns their first error.
-        let optional = Wire.OptionalShared (fun () -> None)
+        // The active tag selects the output after native success. A unit
+        // variant still completes both companion prefixes.
+        let absent = Wire.completeTaggedShared 1 (fun () -> 0L) unread
+        let invalid = Wire.completeTaggedShared 1 (fun () -> 99L) unread
+        let present = Wire.completeTaggedShared 1 (fun () -> 1L) (fun () -> pair)
         check "shared absence still publishes both valid nonempty prefixes"
-            (Output.complete (Wire.completeNativeOwner 1 optional) [good; good] = Output.Success (None, [1UL; 1UL]))
+            (Output.complete absent [good; good] = Output.Success (None, [1UL; 1UL]))
         check "shared absence still checks capacity"
-            (Output.complete (Wire.completeNativeOwner 1 optional) [countError] = Output.Failure (Output.Error.CountOutOfRange, None))
+            (Output.complete absent [countError] = Output.Failure (Output.Error.CountOutOfRange, None))
+        check "invalid tag reads no payload"
+            (Output.complete invalid [unreachable] = Output.Failure (Output.Error.Result Wire.InvalidTag, None))
+        check "valid tag settles the owner before companion errors"
+            (Output.complete present [countError] = Output.Failure (Output.Error.CountOutOfRange, Some token))
 
 module BorrowExamples =
     open Borrow

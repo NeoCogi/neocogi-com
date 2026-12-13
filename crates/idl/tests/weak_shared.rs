@@ -57,9 +57,8 @@ fn invalid_weak_positions_and_targets_are_rejected() {
     ] {
         assert!(graph(&format!("interface IValue {{}} {body}")).is_err(), "accepted {body}");
     }
-    for ty in ["ComWeak<>", "ComWeak<IValue, IValue>"] {
-        assert!(parse_module(Path::new("proof/weak.ncidl"), &format!("struct Bad {{ value: {ty} }}")).is_err());
-    }
+    assert!(parse_module(Path::new("proof/weak.ncidl"), "struct Bad { value: ComWeak<> }").is_err());
+    assert!(graph("interface IValue {} struct Bad { value: ComWeak<IValue, IValue> }").is_err());
 }
 
 /// Both shared threading modes and expired tokens execute through generated code.

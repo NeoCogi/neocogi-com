@@ -124,7 +124,7 @@ according to the implementation's moves.
 
 A failed status leaves output storage unread. A successful call moves a typed
 owner from the result slot before buffer validation. A successful optional
-owner result writes two null words for absence or two non-null words carrying
+owner result writes a tag for absence or a tag and an owning pair carrying
 the strong credit. The caller completes companion buffers in either case.
 Other result representations use their declared decoders. If a later buffer
 fails, any result still local to the wrapper drops and every buffer remains

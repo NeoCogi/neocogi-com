@@ -113,6 +113,7 @@ def classifyNativeStatus (status : Int32) : NativeStatus :=
 inductive Error where
   | native (code : Nat)
   | malformedPair
+  | invalidTag
   | missingIdentity
   | wrongIdentity
   | staleDigest
@@ -288,8 +289,8 @@ theorem failed_status_skips_result_reader (code : Nat) (read : Unit → α)
     (decode : α → ResultCompletion) :
     readResult (.failure code) read decode = .rejected (.native code) none := rfl
 
-/-- The ABI result slot carries a typed owner. Optional shared uses the
-two-word encoding of `Option PresentPair`. The declaration fixes the form. -/
+/-- The result slot carries a typed owner. The optional shared case models
+the absence or owner selected by a checked enum tag. -/
 def OwnerSlot.ResultWire : OwnerSlot → Type
   | .shared true => Option PresentPair
   | .shared false | .boxed => PresentPair
@@ -320,10 +321,28 @@ theorem optional_owner_absent (status : Int32)
 
 theorem optional_owner_absence_iff (status : Int32) (read : Unit → Option PresentPair) :
     completeNativeOwner (.shared true) status read = .accepted none ↔
-      classifyNativeStatus status = .success ∧ (encodeOptional (read ())).objectWord = none := by
-  rw [optional_absence_iff_null_object]
+      classifyNativeStatus status = .success ∧ read () = none := by
   cases signed : classifyNativeStatus status <;> cases selected : read () <;>
     simp [completeNativeOwner, signed, readResult, OwnerSlot.select, selected]
+
+/-- The common optional shared result reads the tag after a successful
+status, and reads the owner only on tag one. -/
+def completeTaggedShared (status : Int32) (tag : Unit → Int) (readOwner : Unit → PresentPair) :
+    ResultCompletion :=
+  readResult (classifyNativeStatus status) tag fun selected =>
+    if selected = 0 then .accepted none
+    else if selected = 1 then .accepted (some (.owned (.shared (readOwner ()))))
+    else .rejected .invalidTag none
+
+theorem tagged_shared_absent (status : Int32) (success : classifyNativeStatus status = .success)
+    (readOwner : Unit → PresentPair) :
+    completeTaggedShared status (fun () => 0) readOwner = .accepted none := by
+  simp [completeTaggedShared, success, readResult]
+
+theorem tagged_shared_invalid (status : Int32) (success : classifyNativeStatus status = .success)
+    (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (readOwner : Unit → PresentPair) :
+    completeTaggedShared status (fun () => tag) readOwner = .rejected .invalidTag none := by
+  simp [completeTaggedShared, success, readResult, invalid.1, invalid.2]
 
 theorem required_owner_never_absent {slot : OwnerSlot} (required : slot ≠ .shared true)
     (status : Int32) (read : Unit → slot.ResultWire) :

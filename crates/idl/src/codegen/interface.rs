@@ -295,7 +295,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -426,7 +426,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let arg_names = method.args.iter().map(|arg| &arg.binding);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -468,17 +468,26 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     }
                 }
             },
-            AbiReturnKind::Owned { owner, .. } => {
-                let owner = match owner {
-                    OwnerReturnKind::OptionalArc => quote! { #value_local.map(#nc::ComArc::into_raw).unwrap_or_default() },
-                    OwnerReturnKind::Arc | OwnerReturnKind::Box | OwnerReturnKind::Weak => quote! { #value_local },
-                };
+            AbiReturnKind::TaggedSharedOwner { .. } => {
+                let wire = &method.ok.abi_ty;
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
+                        let #raw_local = match #wire::__nc_encode(#value_local) {
+                            ::core::result::Result::Ok(#raw_local) => #raw_local,
+                            ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        };
                         #(#buffer_publication)*
-                        unsafe { #output_local.write(#owner); }
+                        // SAFETY: this call supplies one writable output slot.
+                        unsafe { #output_local.write(#raw_local); }
                         #nc::NC_OK
                     }
+                }
+            }
+            AbiReturnKind::Owned { .. } => quote! {
+                ::core::result::Result::Ok(#value_local) => {
+                    #(#buffer_publication)*
+                    unsafe { #output_local.write(#value_local); }
+                    #nc::NC_OK
                 }
             },
         };
@@ -627,7 +636,12 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     );
     let table_doc = literal_doc(format!("C-compatible vtable for [`{trait_ident}`]."), trait_ident.span());
     let wrapper_doc = literal_doc(format!("Borrowed Rust method wrapper for [`{trait_ident}`]."), trait_ident.span());
+    let tagged_outputs = methods.iter().filter_map(|method| match &method.ok.kind {
+        AbiReturnKind::TaggedSharedOwner { wire } => Some(wire),
+        _ => None,
+    });
     let abi = quote! {
+        #(#tagged_outputs)*
         #input
 
         // The marker gives ComRaw/ComArc their static interface contract.
@@ -867,12 +881,12 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Plain => quote! {
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
-                AbiReturnKind::Owned { owner: OwnerReturnKind::OptionalArc, .. } => quote! {
-                    // SAFETY: Success supplies an exact transferred shared
-                    // owner or the two-null absence record.
-                    unsafe { #nc::ComArc::from_optional_raw(#output_local.assume_init()) }
+                AbiReturnKind::TaggedSharedOwner { .. } => quote! {
+                    // SAFETY: successful status initializes the tagged out record.
+                    // The decoder takes the selected owner before buffer validation.
+                    (unsafe { #output_local.assume_init().__nc_decode() })?
                 },
-                AbiReturnKind::Owned { owner: OwnerReturnKind::Arc | OwnerReturnKind::Box | OwnerReturnKind::Weak, .. } => quote! {
+                AbiReturnKind::Owned { .. } => quote! {
                     unsafe { #output_local.assume_init() }
                 },
                 AbiReturnKind::BorrowedResult { interface_ty, mutable, optional } => {
@@ -1054,11 +1068,13 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
         AbiReturnKind::Plain => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Out)
         },
+        AbiReturnKind::TaggedSharedOwner { .. } => quote! {
+            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedSharedOwnerOut)
+        },
         AbiReturnKind::Owned { interface_ty, owner } => {
             let mode = threading_mode_expr(nc, interface_ty);
             let passing = match owner {
                 OwnerReturnKind::Arc => quote! { ComArcOut },
-                OwnerReturnKind::OptionalArc => quote! { OptionalComArcOut },
                 OwnerReturnKind::Box => quote! { ComBoxOut },
                 OwnerReturnKind::Weak => quote! { ComWeakOut },
             };
@@ -1077,7 +1093,7 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
         AbiReturnKind::Void => quote! {
             #nc::NcAbiTypeDescriptor::from_abi_type(#nc::NcAbiType::Void)
         },
-        AbiReturnKind::Plain => {
+        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } => {
             let ty = method.ok.value_abi.as_ref().expect("copied result has a resolved ABI descriptor");
             quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
         }

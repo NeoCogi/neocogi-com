@@ -18,12 +18,120 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    24u8, 172u8, 58u8, 147u8, 184u8, 234u8, 170u8, 223u8, 4u8, 219u8, 219u8, 162u8,
-    134u8, 94u8, 109u8, 8u8, 7u8, 43u8, 51u8, 196u8, 186u8, 99u8, 83u8, 26u8, 152u8,
-    245u8, 241u8, 109u8, 21u8, 216u8, 22u8, 114u8,
+    226u8, 118u8, 153u8, 243u8, 226u8, 141u8, 30u8, 56u8, 91u8, 66u8, 253u8, 31u8, 59u8,
+    66u8, 83u8, 219u8, 161u8, 191u8, 202u8, 98u8, 213u8, 221u8, 99u8, 137u8, 112u8,
+    200u8, 120u8, 1u8, 144u8, 31u8, 169u8, 140u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
+#[doc(hidden)]
+#[allow(non_camel_case_types)]
+#[repr(C)]
+/// Raw fields in this alternative of a COM result.
+pub struct __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_case_0 {
+    pub empty: ::core::primitive::u8,
+}
+#[doc(hidden)]
+#[allow(non_camel_case_types)]
+#[repr(C)]
+/// Raw fields in this alternative of a COM result.
+pub struct __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_case_1 {
+    pub field_0: crate::NcRawSharedOwner<crate::IUnknown>,
+}
+#[doc(hidden)]
+#[allow(non_camel_case_types)]
+#[repr(C)]
+/// The active COM result fields selected by a signed enum tag.
+pub union __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_union {
+    pub case_0: ::core::mem::ManuallyDrop<
+        __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_case_0,
+    >,
+    pub case_1: ::core::mem::ManuallyDrop<
+        __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_case_1,
+    >,
+}
+#[doc(hidden)]
+#[allow(non_camel_case_types)]
+#[repr(C)]
+/// Tagged return value, with one shared credit in each owner case.
+pub struct __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out {
+    pub tag: ::core::primitive::i64,
+    pub payload: __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_union,
+}
+impl __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out {
+    /// Writes the active tag and transfers the selected shared credit.
+    #[doc(hidden)]
+    pub fn __nc_encode(
+        __nc_value: self::OptionInstancea055a5d718295259a4f3151ba49826eb,
+    ) -> ::core::result::Result<Self, crate::NcStatus> {
+        crate::ValueBudget::default()
+            .value(|__nc_budget| {
+                match __nc_value {
+                    self::OptionInstancea055a5d718295259a4f3151ba49826eb::None => {
+                        ::core::result::Result::Ok(Self {
+                            tag: 0,
+                            payload: __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_union {
+                                case_0: ::core::mem::ManuallyDrop::new(__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_case_0 {
+                                    empty: 0,
+                                }),
+                            },
+                        })
+                    }
+                    self::OptionInstancea055a5d718295259a4f3151ba49826eb::Some(
+                        __nc_value_0,
+                    ) => {
+                        ::core::result::Result::Ok(Self {
+                            tag: 1,
+                            payload: __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_union {
+                                case_1: ::core::mem::ManuallyDrop::new(__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out_case_1 {
+                                    field_0: __nc_value_0.into_raw(),
+                                }),
+                            },
+                        })
+                    }
+                }
+            })
+    }
+    /// Takes custody of the active shared credit before the caller checks
+    /// any companion output. An unknown tag transfers no payload.
+    ///
+    /// # Safety
+    /// The native callee returned success and initialized the selected
+    /// arm according to this vtable's signed contract.
+    #[doc(hidden)]
+    pub unsafe fn __nc_decode(
+        self,
+    ) -> ::core::result::Result<
+        self::OptionInstancea055a5d718295259a4f3151ba49826eb,
+        crate::NcStatus,
+    > {
+        crate::ValueBudget::default()
+            .value(|__nc_budget| {
+                match self.tag {
+                    0 => {
+                        ::core::result::Result::Ok(
+                            self::OptionInstancea055a5d718295259a4f3151ba49826eb::None,
+                        )
+                    }
+                    1 => {
+                        let __nc_payload = unsafe {
+                            ::core::mem::ManuallyDrop::into_inner(self.payload.case_1)
+                        };
+                        ::core::result::Result::Ok(
+                            self::OptionInstancea055a5d718295259a4f3151ba49826eb::Some(
+                                unsafe {
+                                    crate::ComArc::<
+                                        crate::IUnknown,
+                                    >::try_from_raw(__nc_payload.field_0)
+                                }?,
+                            ),
+                        )
+                    }
+                    _ => ::core::result::Result::Err(crate::NC_E_INVALID_TAG),
+                }
+            })
+    }
+}
 /// Constructs fields from the current object body in a bounded restore session.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:22:11` (module `neocogi.com.persistence`).
 pub trait IObjectReader: crate::serialization::IDeserializer {
@@ -48,7 +156,7 @@ pub trait IObjectReader: crate::serialization::IDeserializer {
     fn construction_context(
         &mut self,
     ) -> ::core::result::Result<
-        ::core::option::Option<crate::ComArc<crate::IUnknown>>,
+        self::OptionInstancea055a5d718295259a4f3151ba49826eb,
         crate::NcStatus,
     >;
 }
@@ -143,14 +251,14 @@ pub struct IObjectReaderVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
-    ///On success, `out` receives `crate :: NcRawSharedOwner < crate :: IUnknown >` for `:: core :: option :: Option < crate :: ComArc < crate :: IUnknown > >`. Two non-null pointers transfer one shared owner of the exact interface. Two null pointers denote absence and still complete companion outputs.
+    ///On success, `out` receives `self :: __nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out`, a signed tag and its active payload. An owning case transfers one shared credit.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
     pub construction_context: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+        __nc_out: *mut self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out,
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IObjectReaderAbi {
@@ -286,15 +394,15 @@ const _: () = {
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
-        ///On success, returns `:: core :: option :: Option < crate :: ComArc < crate :: IUnknown > >`. A present result carries one shared owner.
+        ///Returns the active enum variant and takes ownership of its shared credit when present.
         pub fn construction_context(
             &mut self,
         ) -> ::core::result::Result<
-            ::core::option::Option<crate::ComArc<crate::IUnknown>>,
+            self::OptionInstancea055a5d718295259a4f3151ba49826eb,
             crate::NcStatus,
         > {
             let mut __nc_out_3 = ::core::mem::MaybeUninit::<
-                crate::NcRawSharedOwner<crate::IUnknown>,
+                self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out,
             >::uninit();
             let __nc_this_3 = self.__nc_pointer.as_raw();
             let __nc_status_3 = unsafe {
@@ -304,9 +412,7 @@ const _: () = {
             if __nc_status_3.is_err() {
                 return ::core::result::Result::Err(__nc_status_3);
             }
-            let __nc_result_3 = unsafe {
-                crate::ComArc::from_optional_raw(__nc_out_3.assume_init())
-            };
+            let __nc_result_3 = (unsafe { __nc_out_3.assume_init().__nc_decode() })?;
             ::core::result::Result::Ok(__nc_result_3)
         }
     }
@@ -329,7 +435,7 @@ const _: () = {
 impl IObjectReaderAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xA0|q\x1E\xB6z\xC7\xE2F\x92\t\x1C)\x84g\xDAb9[\xD8\x1E\x91U\xB5h=\xA5\x8DbF$6",
+        b"\xB7\x02D0\xCB7\xCB\xDA\x98\xF8\xD2\x80\xDD\xC8O\x19\xC4\xC7\xFA>\x1B\t\xE2\xDFC\x80+\xEC\xF9\x0E\xF8\xC4",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
@@ -390,11 +496,15 @@ impl IObjectReaderAbi {
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::OptionalComArcOut {
-                    mode: <crate::IUnknown as crate::ComInterface>::THREADING,
-                }),
-                ty: crate::NcAbiTypeDescriptor::from_interface(
-                    <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::TaggedSharedOwnerOut,
+                ),
+                ty: crate::NcAbiTypeDescriptor::from_abi_type(
+                    crate::NcAbiType::Aggregate(
+                        crate::NcAbiDigest::from_static(
+                            b",>\n\xB9k\xB4\x86i\x8Di1\xF2\xC6\xED&\xE2\xAD5\xADI\x1C\xD9\xAC\xE1!\xCF\x01\xFE\x1FY3@",
+                        ),
+                    ),
                 ),
             },
         },
@@ -420,9 +530,9 @@ impl IObjectReaderAbi {
 impl IObjectReaderAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        147u8, 48u8, 57u8, 71u8, 181u8, 164u8, 248u8, 33u8, 135u8, 136u8, 227u8, 182u8,
-        9u8, 133u8, 21u8, 120u8, 40u8, 227u8, 18u8, 97u8, 30u8, 203u8, 221u8, 69u8,
-        145u8, 189u8, 53u8, 150u8, 93u8, 166u8, 58u8, 139u8,
+        47u8, 89u8, 88u8, 30u8, 168u8, 167u8, 154u8, 241u8, 219u8, 67u8, 53u8, 153u8,
+        135u8, 69u8, 210u8, 187u8, 186u8, 92u8, 179u8, 212u8, 230u8, 219u8, 164u8, 218u8,
+        200u8, 254u8, 244u8, 174u8, 203u8, 78u8, 94u8, 169u8,
     ];
 }
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
@@ -667,7 +777,7 @@ const _: () = {
 impl IObjectWriterAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x10L\x94\x05\xB6\xA9\x11w)<\x0F\x0CO\x85?Lp\0\xD0\xAE\x17\x88\xC1JX\xFC\xDB.\xB7\xB4\xA7\xF7",
+        b"\xBB!\xFD%_^\x99\x9E\x90k\xA9\xD3\x97o\x15\x94\xE0f\xE3\x90\xF24\xA56\x17Q\xA3\xFB\x19\xD6\x1B\xF4",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -762,9 +872,9 @@ impl IObjectWriterAbi {
 impl IObjectWriterAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        220u8, 167u8, 215u8, 233u8, 92u8, 15u8, 170u8, 244u8, 7u8, 30u8, 225u8, 46u8,
-        47u8, 164u8, 61u8, 161u8, 20u8, 3u8, 76u8, 154u8, 224u8, 108u8, 93u8, 13u8, 36u8,
-        119u8, 94u8, 99u8, 165u8, 245u8, 161u8, 208u8,
+        179u8, 2u8, 81u8, 224u8, 48u8, 178u8, 237u8, 213u8, 131u8, 176u8, 199u8, 80u8,
+        0u8, 24u8, 72u8, 156u8, 209u8, 124u8, 213u8, 116u8, 197u8, 176u8, 198u8, 233u8,
+        28u8, 1u8, 22u8, 42u8, 51u8, 203u8, 65u8, 70u8,
     ];
 }
 /// Writes a persistable object's fields through a call-scoped object writer.
@@ -894,7 +1004,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xBBO\xC2>A\xC2\xC1\xDDq\xE8\xC2hm\x1DE\xC1p\xC3\xB0^\xF5\xEF\x8FuQ\x12\x93~\xF1m3~",
+        b"\"\n\x91\xF0\xF4\0\xE3\x11\x06m\xC7\x03\xFF\xB5W\xA2\xBFfx\xC0\x04\x96\xD6\xC8kb\x94b&\x10_|",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -942,9 +1052,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        165u8, 117u8, 151u8, 87u8, 82u8, 89u8, 128u8, 24u8, 117u8, 180u8, 2u8, 170u8,
-        241u8, 157u8, 61u8, 68u8, 200u8, 110u8, 126u8, 174u8, 243u8, 80u8, 116u8, 38u8,
-        86u8, 1u8, 95u8, 211u8, 97u8, 53u8, 33u8, 156u8,
+        164u8, 161u8, 176u8, 203u8, 64u8, 159u8, 144u8, 141u8, 178u8, 10u8, 165u8, 166u8,
+        53u8, 40u8, 146u8, 31u8, 240u8, 65u8, 206u8, 158u8, 190u8, 70u8, 209u8, 192u8,
+        252u8, 239u8, 13u8, 180u8, 220u8, 99u8, 70u8, 110u8,
     ];
 }
 /// Deferred assignment to an independently retained weak field.
@@ -1065,7 +1175,7 @@ const _: () = {
 impl IWeakAssignmentAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x85\x86\x891\xCA\xC1\xCEs\xDA\xC4\xF8\xEE\xF0\xF4Wc\xD4\xE7\x03\xFA -~\xC5,\xE3j1\xDCD\x81Y",
+        b"\xB1\xBC:\x9A%\xF9\x89cpf\xA7\xA5R\xDDQ\x0C\x02\xC6'\x87e\xCFKM:\x94\x9C4i\x90.\xED",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -1113,11 +1223,20 @@ impl IWeakAssignmentAbi {
 impl IWeakAssignmentAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        124u8, 142u8, 6u8, 103u8, 238u8, 92u8, 148u8, 131u8, 180u8, 70u8, 6u8, 91u8, 0u8,
-        104u8, 248u8, 195u8, 156u8, 2u8, 51u8, 57u8, 19u8, 217u8, 152u8, 43u8, 27u8,
-        195u8, 173u8, 106u8, 242u8, 189u8, 232u8, 18u8,
+        111u8, 66u8, 122u8, 22u8, 13u8, 53u8, 3u8, 242u8, 188u8, 60u8, 43u8, 246u8,
+        133u8, 32u8, 211u8, 58u8, 235u8, 218u8, 180u8, 141u8, 177u8, 46u8, 46u8, 185u8,
+        46u8, 252u8, 46u8, 206u8, 116u8, 30u8, 235u8, 119u8,
     ];
 }
+/// An ordinary tagged optional value. T follows the same ownership and layout
+/// rules as any other enum payload; absence does not provide layout indirection.
+/// Inferred persistence keeps live COM capabilities transportable without
+/// pretending that a decoder can recreate their implementation objects.
+/// IDL source: `neocogi/lang.ncidl:5:6` (module `neocogi.lang`).
+/// Closed IDL type: `neocogi::lang::Option<ComArc<IUnknown>>`. Rust name `OptionInstancea055a5d718295259a4f3151ba49826eb` appends `Instance` and the closed type's nominal UUID as hexadecimal digits. The UUID derives from the template and argument identities; it is not reversibly mangled source text. Use this closed spelling to interpret the generated name; decoding the UUID cannot recover the type arguments.
+pub type OptionInstancea055a5d718295259a4f3151ba49826eb = ::core::option::Option<
+    crate::ComArc<crate::IUnknown>,
+>;
 const _: () = {
     ::core::assert!(
         ::core::matches!(< crate ::serialization::IDeserializerAbi as crate
@@ -1159,14 +1278,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::IDeserializerAbi as crate ::ComInterface >
         ::INTERFACE_ID.abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"\xF6\xE2{:\x16\xB1\xF3\xFE6D \x1Ck\x9C\x18V\xE8\xBD0\xC0\xE0}\xC9\x82\x97\x9D\xE7\xA9l\x8B|\xCB")),
+        ::NcAbiDigest::from_static(b"G\xC0\x11\x93\x82\r9\xC4\x0C~\x94\xD5\x04#q\xA4C\x19\x8C[\xBD\xD7\x15fG\xAB\xD9YPz\x90\x8A")),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
     ::core::assert!(
         ::core::matches!(crate ::serialization::IDeserializerAbi::__NC_RUST_BINDING,
-        [230u8, 56u8, 122u8, 134u8, 72u8, 125u8, 23u8, 24u8, 135u8, 167u8, 17u8, 162u8,
-        81u8, 86u8, 252u8, 37u8, 79u8, 246u8, 228u8, 232u8, 159u8, 79u8, 47u8, 205u8,
-        252u8, 126u8, 82u8, 14u8, 24u8, 220u8, 34u8, 4u8]),
+        [192u8, 185u8, 229u8, 100u8, 158u8, 169u8, 98u8, 161u8, 197u8, 127u8, 208u8,
+        220u8, 200u8, 99u8, 55u8, 141u8, 73u8, 204u8, 242u8, 138u8, 97u8, 137u8, 39u8,
+        132u8, 145u8, 184u8, 114u8, 151u8, 213u8, 29u8, 31u8, 4u8]),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
 };
@@ -1211,14 +1330,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::ISerializerAbi as crate ::ComInterface > ::INTERFACE_ID
         .abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"\x8BcF\xAD\xC8\xBD\x946\xAA'\x99\xD4r\xB5\x11\xEF\xA6=\xB8d0^\xA7\xC5\xD1,\xBAG\xAF\x9F\xA7\xD0")),
+        ::NcAbiDigest::from_static(b"5\xA8\x1C\x90\xB0Jz\"\x8E{\xB0\rL\x05\xE0V\x05<'\xFF!\xDCVN\xE3\x85\xB4\xB5\xE9/T\xB1")),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
     ::core::assert!(
-        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING, [68u8,
-        220u8, 170u8, 207u8, 165u8, 208u8, 6u8, 166u8, 16u8, 158u8, 201u8, 92u8, 168u8,
-        53u8, 253u8, 50u8, 76u8, 99u8, 161u8, 245u8, 66u8, 212u8, 165u8, 18u8, 223u8,
-        191u8, 176u8, 254u8, 61u8, 161u8, 116u8, 44u8]),
+        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING, [14u8,
+        219u8, 75u8, 44u8, 245u8, 35u8, 187u8, 163u8, 228u8, 175u8, 93u8, 89u8, 194u8,
+        103u8, 116u8, 97u8, 84u8, 163u8, 165u8, 240u8, 51u8, 232u8, 9u8, 170u8, 234u8,
+        74u8, 214u8, 204u8, 245u8, 26u8, 146u8, 42u8]),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
 };

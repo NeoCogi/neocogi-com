@@ -140,7 +140,7 @@ fn standard_optional_root_uses_directional_passing() {
     assert_eq!(echo.return_passing().unwrap(), ReturnPassing::Copied);
     assert_eq!(
         child.return_passing().unwrap(),
-        ReturnPassing::SharedOwner { optional: true }
+        ReturnPassing::TaggedSharedOwner
     );
     assert_eq!(
         borrowed.return_passing().unwrap(),
@@ -210,7 +210,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
         .collect::<Vec<_>>();
     assert_eq!(lookup.len(), 3);
     for expected in [
-        ReturnPassing::SharedOwner { optional: true },
+        ReturnPassing::TaggedSharedOwner,
         ReturnPassing::BorrowedResult { mutable: false, optional: true },
         ReturnPassing::Copied,
     ] {
@@ -225,7 +225,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
             .1
             .return_passing()
             .unwrap(),
-        ReturnPassing::SharedOwner { optional: true }
+        ReturnPassing::TaggedSharedOwner
     );
     assert_eq!(
         actual.clone().find(|(template, _)| *template == "IBuffer").unwrap().1.parameters[0]
@@ -318,6 +318,18 @@ fn wrapped_generic_borrows_require_owned_value_fields() {
     let boxed = "interface ILoan {} struct Phantom<T> { n: u32 }
         struct Use { field: Phantom<Option<ComBox<ILoan>>> }";
     assert!(resolve(boxed).is_ok());
+}
+
+/// An invalid owning result contributes one shared-enum diagnostic and
+/// does not suppress independent errors in other methods.
+#[test]
+fn tagged_owner_field_errors_do_not_hide_other_invalid_methods() {
+    let source = "interface IItem {} enum Mixed { Owner(ComArc<IItem>), Text(String) }
+        interface IService { fn get(&self) -> Mixed; fn again(&self) -> Mixed; fn other(&self) -> String; }";
+    let ModuleGraphError::Resolution(error) = resolve(source).unwrap_err() else { panic!("expected slot errors") };
+    assert_eq!(error.diagnostics.len(), 2, "{error}");
+    assert!(error.to_string().contains("has no copied ABI lowering"), "{error}");
+    assert!(error.to_string().contains("return ComArc<INcString>"), "{error}");
 }
 
 /// Imported templates still resolve the bundled option after transitive substitution.

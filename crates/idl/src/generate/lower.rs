@@ -239,8 +239,8 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 value_abi: Some(value_abi),
             });
         }
-        ReturnPassing::SharedOwner { optional: false } => OwnerReturnKind::Arc,
-        ReturnPassing::SharedOwner { optional: true } => OwnerReturnKind::OptionalArc,
+        ReturnPassing::TaggedSharedOwner => return tagged_shared_owner(graph, module, method),
+        ReturnPassing::SharedOwner => OwnerReturnKind::Arc,
         ReturnPassing::BoxOwner => OwnerReturnKind::Box,
         ReturnPassing::SharedObserver => OwnerReturnKind::Weak,
         ReturnPassing::BorrowedResult { mutable, .. } | ReturnPassing::ScopedBorrow { mutable } => {
@@ -277,19 +277,12 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     let interface = object(graph, module, ty)?;
     let nc = &graph.support;
     let wrapper = match owner {
-        OwnerReturnKind::Arc | OwnerReturnKind::OptionalArc => quote! { ComArc },
+        OwnerReturnKind::Arc => quote! { ComArc },
         OwnerReturnKind::Box => quote! { ComBox },
         OwnerReturnKind::Weak => quote! { ComWeak },
     };
-    // Required slots transfer the typed owner. Optional shared ownership
-    // reserves the two-null raw owner record for absence.
-    let owned_ty = quote! { #nc::#wrapper<#interface> };
-    let (rust_ty, abi_ty) = if matches!(owner, OwnerReturnKind::OptionalArc) {
-        (rust_type(quote! { ::core::option::Option<#owned_ty> })?, syn::parse_quote!(#nc::NcRawSharedOwner<#interface>))
-    } else {
-        let owned_ty = rust_type(owned_ty)?;
-        (owned_ty.clone(), owned_ty)
-    };
+    let rust_ty = rust_type(quote! { #nc::#wrapper<#interface> })?;
+    let abi_ty = rust_ty.clone();
     Ok(AbiReturn {
         rust_ty,
         abi_ty,
@@ -299,4 +292,165 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             interface_ty: Box::new(interface),
         },
     })
+}
+
+/// Lowers an enum result in which each owner-bearing case transfers one credit.
+/// Copy descriptions and wire shapes come from the ordinary variant fields.
+fn tagged_shared_owner(
+    graph: &mut Generation<'_>,
+    module: &ResolvedModule,
+    method: &Method,
+) -> Result<AbiReturn, GenerateError> {
+    let ty = &method.output;
+    let IdlType::Named(name) = ty else { unreachable!("tagged owner result has an enum declaration") };
+    let definition = resolve(graph, module, name)?;
+    let DeclarationKind::Enum(enumeration) = &definition.declaration.kind else { unreachable!("tagged owner result is an enum") };
+    let rust_ty = value_type(graph, module, ty)?;
+    let descriptor = value_abi(graph, module, ty, false)?;
+    let id = definition.identity.id;
+    let wire_name = format_ident!("{}0_{}_out", crate::metadata_names::DEFINITION_PREFIX, id.to_string().replace('-', ""));
+    let abi_ty = syn::parse_quote!(self::#wire_name);
+    let rust_return = rust_type(rust_ty.clone())?;
+    let mut result = AbiReturn {
+        rust_ty: rust_return,
+        abi_ty,
+        kind: AbiReturnKind::TaggedSharedOwner { wire: TokenStream::new() },
+        value_abi: Some(descriptor),
+    };
+    if !graph.owner_result_wires.insert(id.to_uuid_bytes()) {
+        return Ok(result);
+    }
+    let union_name = format_ident!("{wire_name}_union");
+    let nc = graph.support.clone();
+    let mut cases = Vec::new();
+    let mut members = Vec::new();
+    let mut encode = Vec::new();
+    let mut decode = Vec::new();
+    let mut has_copied_fields = false;
+    for (index, variant) in enumeration.variants.iter().enumerate() {
+        let tag = Literal::i64_unsuffixed(index as i64);
+        let case_name = format_ident!("{wire_name}_case_{index}");
+        let member = format_ident!("case_{index}");
+        let variant_name = rust_ident(&variant.name)?;
+        let constructor = quote! { #rust_ty::#variant_name };
+        let mut raw_fields = Vec::new();
+        let mut raw_values = Vec::new();
+        let mut bindings = Vec::new();
+        let mut field_names = Vec::new();
+        let mut decoded = Vec::new();
+        let fields: Vec<_> = match &variant.fields {
+            VariantFields::Unit => Vec::new(),
+            VariantFields::Tuple(types) => types.iter().enumerate().map(|(i, ty)| (format_ident!("field_{i}"), ty)).collect(),
+            VariantFields::Named(fields) => fields.iter().map(|field| Ok((rust_ident(&field.name)?, &field.ty))).collect::<Result<_, GenerateError>>()?,
+        };
+        for (position, (field, ty)) in fields.iter().enumerate() {
+            let binding = format_ident!("__nc_value_{position}");
+            let (physical, encode, decode) = if let IdlType::ComArc(target) = ty {
+                let interface = object(graph, module, target)?;
+                (
+                    quote! { #nc::NcRawSharedOwner<#interface> },
+                    quote! { #binding.into_raw() },
+                    quote! {
+                        // SAFETY: this tag supplies one live shared transfer.
+                        unsafe { #nc::ComArc::<#interface>::try_from_raw(__nc_payload.#field) }?
+                    },
+                )
+            } else {
+                has_copied_fields = true;
+                let ty = value_type(graph, module, ty)?;
+                (
+                    quote! { <#ty as #nc::ComValue>::AbiRepr },
+                    quote! { Self::__nc_encode_copied(&#binding, __nc_budget)? },
+                    quote! {
+                        // SAFETY: the validated tag selects this initialized copied field.
+                        unsafe { <#ty as #nc::ComValue>::decode_value(&__nc_payload.#field, __nc_budget) }?
+                    },
+                )
+            };
+            raw_fields.push(quote! { pub #field: #physical });
+            raw_values.push(quote! { #field: #encode });
+            bindings.push(binding);
+            field_names.push(field);
+            decoded.push(decode);
+        }
+        if fields.is_empty() {
+            raw_fields.push(quote! { pub empty: ::core::primitive::u8 });
+            raw_values.push(quote! { empty: 0 });
+        }
+        let (pattern, value) = match &variant.fields {
+            VariantFields::Unit => (constructor.clone(), constructor),
+            VariantFields::Tuple(_) => (quote! { #constructor(#(#bindings),*) }, quote! { #constructor(#(#decoded),*) }),
+            VariantFields::Named(_) => (
+                quote! { #constructor { #(#field_names: #bindings),* } },
+                quote! { #constructor { #(#field_names: #decoded),* } },
+            ),
+        };
+        cases.push(quote! {
+            #[doc(hidden)] #[allow(non_camel_case_types)]
+            #[repr(C)]
+            /// Raw fields in this alternative of a COM result.
+            pub struct #case_name { #(#raw_fields,)* }
+        });
+        members.push(quote! { pub #member: ::core::mem::ManuallyDrop<#case_name> });
+        encode.push(quote! {
+            #pattern => ::core::result::Result::Ok(Self {
+                tag: #tag,
+                payload: #union_name { #member: ::core::mem::ManuallyDrop::new(#case_name { #(#raw_values,)* }) },
+            })
+        });
+        let read = (!fields.is_empty()).then(|| quote! {
+            // SAFETY: tag validation permits moving the selected union member.
+            let __nc_payload = unsafe { ::core::mem::ManuallyDrop::into_inner(self.payload.#member) };
+        });
+        decode.push(quote! { #tag => { #read ::core::result::Result::Ok(#value) } });
+    }
+
+    let encode_copied = has_copied_fields.then(|| quote! {
+        /// The inline bound ensures the wire stays valid when its storage drops.
+        fn __nc_encode_copied<T: #nc::ComInlineValue>(value: &T, budget: &mut #nc::ValueBudget)
+            -> ::core::result::Result<T::AbiRepr, #nc::NcStatus>
+        {
+            value.encode_value(budget).map(|(wire, _storage)| wire)
+        }
+    });
+    let wire = quote! {
+        #(#cases)*
+        #[doc(hidden)] #[allow(non_camel_case_types)] #[repr(C)]
+        /// The active COM result fields selected by a signed enum tag.
+        pub union #union_name { #(#members,)* }
+
+        #[doc(hidden)] #[allow(non_camel_case_types)] #[repr(C)]
+        /// Tagged return value, with one shared credit in each owner case.
+        pub struct #wire_name {
+            pub tag: ::core::primitive::i64,
+            pub payload: #union_name,
+        }
+
+        impl #wire_name {
+            #encode_copied
+            /// Writes the active tag and transfers the selected shared credit.
+            #[doc(hidden)]
+            pub fn __nc_encode(__nc_value: #rust_ty) -> ::core::result::Result<Self, #nc::NcStatus> {
+                #nc::ValueBudget::default().value(|__nc_budget| { match __nc_value { #(#encode,)* } })
+            }
+
+            /// Takes custody of the active shared credit before the caller checks
+            /// any companion output. An unknown tag transfers no payload.
+            ///
+            /// # Safety
+            /// The native callee returned success and initialized the selected
+            /// arm according to this vtable's signed contract.
+            #[doc(hidden)]
+            pub unsafe fn __nc_decode(self) -> ::core::result::Result<#rust_ty, #nc::NcStatus> {
+                #nc::ValueBudget::default().value(|__nc_budget| {
+                    match self.tag {
+                        #(#decode,)*
+                        _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG),
+                    }
+                })
+            }
+        }
+    };
+    result.kind = AbiReturnKind::TaggedSharedOwner { wire };
+    Ok(result)
 }

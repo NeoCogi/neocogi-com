@@ -119,6 +119,9 @@ pub enum AbiReturnKind {
     Void,
     /// ABI-safe value returned through an output pointer.
     Plain,
+    /// A tagged output with an owning case. The emitted wire defines raw
+    /// ownership and checked copied conversions for all other cases.
+    TaggedSharedOwner { wire: proc_macro2::TokenStream },
     /// Receiver-bound interface borrow issued without ownership transfer.
     BorrowedResult {
         /// Exact interface marker of the borrowed result.
@@ -149,8 +152,6 @@ pub enum AbiReturnKind {
 pub enum OwnerReturnKind {
     /// One required typed shared owner.
     Arc,
-    /// A raw shared-owner pair with two-null absence.
-    OptionalArc,
     /// The required typed exclusive owner.
     Box,
     /// One required typed shared weak token.

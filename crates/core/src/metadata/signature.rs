@@ -116,10 +116,18 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
             write_type(out, &returns.ty)?;
             out.push('>');
         }
+        crate::NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT => {
+            validate_threading_local(returns.passing.threading)?;
+            if returns.ty.tag != NC_ABI_TYPE_AGGREGATE {
+                return Err(NC_E_INVALID_ARG);
+            }
+            out.push_str("tagged_shared_owner_out<");
+            write_type(out, &returns.ty)?;
+            out.push('>');
+        }
         NC_ABI_PASSING_COM_ARC_OUT
         | crate::NC_ABI_PASSING_COM_BOX_OUT
         | crate::NC_ABI_PASSING_COM_WEAK_OUT
-        | crate::NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT
         | crate::NC_ABI_PASSING_COM_REF_OUT
         | crate::NC_ABI_PASSING_OPTIONAL_COM_REF_OUT
         | crate::NC_ABI_PASSING_COM_MUT_OUT
@@ -130,7 +138,6 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
             out.push_str(match returns.passing.tag {
                 crate::NC_ABI_PASSING_COM_BOX_OUT => "com_box_out<",
                 crate::NC_ABI_PASSING_COM_WEAK_OUT => "com_weak_out<",
-                crate::NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT => "optional_com_arc_out<",
                 crate::NC_ABI_PASSING_SCOPED_COM_REF_OUT => "scoped_com_ref_out<",
                 crate::NC_ABI_PASSING_COM_REF_OUT => "com_ref_out<",
                 crate::NC_ABI_PASSING_OPTIONAL_COM_REF_OUT => "optional_com_ref_out<",

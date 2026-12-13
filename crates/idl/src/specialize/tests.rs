@@ -215,7 +215,7 @@ fn reparsing_directory_module_preserves_specializations_and_optional_results() {
     let crate::DeclarationKind::Interface(store) = &reparsed.declaration_model("Store").unwrap().kind else {
         panic!("expected Store interface");
     };
-    assert_eq!(store.methods[0].return_passing(), Some(crate::ReturnPassing::SharedOwner { optional: true }));
+    assert_eq!(store.methods[0].return_passing(), Some(crate::ReturnPassing::TaggedSharedOwner));
 }
 
 /// Finite duplicate/phantom constructors proceed through exact origins,

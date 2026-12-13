@@ -77,6 +77,26 @@ pub(super) fn generate_rust_enum(
     declaration: &Declaration,
     backing: crate::standard::RustEnum,
 ) -> Result<String, GenerateError> {
+    let alias = rust_enum_alias(graph, module, declaration, backing)?;
+    let definition = metadata_definition_ident(&declaration.name)?;
+    let rust_type = public_rust_path(graph, module, &declaration.name)?;
+    let descriptor = value_metadata(graph, module, declaration, &rust_type, true)?;
+    let nc = &graph.support;
+    format_rust(quote! {
+        #alias
+        /// Resolved declaration for this standard Rust enum alias.
+        #[allow(non_upper_case_globals)]
+        static #definition: #nc::idl_metadata::TypeMetadata = #descriptor;
+    })
+}
+
+/// Emits the application alias in either the core bootstrap or ordinary bindings.
+pub(super) fn rust_enum_alias(
+    graph: &mut Generation<'_>,
+    module: &ResolvedModule,
+    declaration: &Declaration,
+    backing: crate::standard::RustEnum,
+) -> Result<TokenStream, GenerateError> {
     use crate::standard::RustEnum;
     let instance = declaration.specialization.as_ref().expect("standard enum is specialized");
     let key = instance.template.binding.declaration().expect("standard enum template is bound");
@@ -100,18 +120,7 @@ pub(super) fn generate_rust_enum(
         }
         _ => unreachable!("binding validated the standard enum arguments"),
     };
-    let definition = metadata_definition_ident(&declaration.name)?;
-    let rust_type = public_rust_path(graph, module, &declaration.name)?;
-    let descriptor = value_metadata(graph, module, declaration, &rust_type, true)?;
-    let nc = &graph.support;
-    format_rust(quote! {
-        #docs
-        pub type #name = #alias;
-
-        /// Resolved declaration for this standard Rust enum alias.
-        #[allow(non_upper_case_globals)]
-        static #definition: #nc::idl_metadata::TypeMetadata = #descriptor;
-    })
+    Ok(quote! { #docs pub type #name = #alias; })
 }
 
 /// The library definitions have one tuple field in each payload-bearing arm.
