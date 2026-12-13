@@ -462,6 +462,91 @@ unsafe impl<T: ComValue> ComValue for Option<T> {
     }
 }
 
+/// Raw payload of a Rust Result represented as an ordinary ABI enum.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union ValueResultPayload<T: Copy, E: Copy> {
+    /// The initialized field when the containing enum has tag zero.
+    pub ok: T,
+    /// The initialized field when the containing enum has tag one.
+    pub err: E,
+}
+
+/// Tagged ABI value for `Result<T, E>`. The tag and active payload are data.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ValueResult<T: Copy, E: Copy> {
+    /// Zero selects `Ok` and one selects `Err`.
+    pub tag: i64,
+    /// Only the field selected by the tag must be initialized.
+    pub payload: ValueResultPayload<T, E>,
+}
+
+// SAFETY: the tag is checked before interpreting either payload, and each
+// selected arm uses its own checked converter and retains any needed storage.
+unsafe impl<T: ComValue, E: ComValue> ComValue for Result<T, E> {
+    const FIXED_COST: Option<ValueCost> = ValueCost::alternatives(&[
+        ValueCost::aggregate(&[T::FIXED_COST]),
+        ValueCost::aggregate(&[E::FIXED_COST]),
+    ]);
+    const MAX_COST: Option<ValueCost> = ValueCost::maximum(&[
+        ValueCost::aggregate(&[T::MAX_COST]),
+        ValueCost::aggregate(&[E::MAX_COST]),
+    ]);
+    type AbiRepr = ValueResult<T::AbiRepr, E::AbiRepr>;
+    type KeepAlive = Result<T::KeepAlive, E::KeepAlive>;
+
+    fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
+        budget.value(|budget| match self {
+            Ok(value) => {
+                let (ok, storage) = value.encode_value(budget)?;
+                Ok((ValueResult { tag: 0, payload: ValueResultPayload { ok } }, Ok(storage)))
+            }
+            Err(error) => {
+                let (err, storage) = error.encode_value(budget)?;
+                Ok((ValueResult { tag: 1, payload: ValueResultPayload { err } }, Err(storage)))
+            }
+        })
+    }
+
+    unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
+        budget.value(|budget| match wire.tag {
+            // SAFETY: the selected payload is initialized and valid to inspect
+            // under its declared ComValue contract.
+            0 => unsafe { T::decode_value(&wire.payload.ok, budget) }.map(Ok),
+            1 => unsafe { E::decode_value(&wire.payload.err, budget) }.map(Err),
+            _ => Err(NC_E_INVALID_TAG),
+        })
+    }
+
+    unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
+        match self {
+            Ok(value) => {
+                // SAFETY: the enclosing bound includes this payload's maximum cost.
+                let (ok, storage) = unsafe { value.encode_prechecked() }?;
+                Ok((ValueResult { tag: 0, payload: ValueResultPayload { ok } }, Ok(storage)))
+            }
+            Err(error) => {
+                // SAFETY: the enclosing bound includes this payload's maximum cost.
+                let (err, storage) = unsafe { error.encode_prechecked() }?;
+                Ok((ValueResult { tag: 1, payload: ValueResultPayload { err } }, Err(storage)))
+            }
+        }
+    }
+
+    unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
+        match wire.tag {
+            // SAFETY: the selected field is initialized and its cost has been admitted.
+            0 => unsafe { T::decode_prechecked(&wire.payload.ok) }.map(Ok),
+            1 => unsafe { E::decode_prechecked(&wire.payload.err) }.map(Err),
+            _ => Err(NC_E_INVALID_TAG),
+        }
+    }
+}
+
+// SAFETY: neither inline alternative can reference any source storage.
+unsafe impl<T: ComInlineValue, E: ComInlineValue> ComInlineValue for Result<T, E> {}
+
 /// C-layout wrapper keeps arrays out of native Rust by-value array ABI positions.
 #[repr(C)]
 #[derive(Clone, Copy)]

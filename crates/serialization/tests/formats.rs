@@ -107,6 +107,22 @@ fn all_enabled_formats_preserve_the_same_typed_values() {
         assert!(format.deserialize::<Vec<u32>>(&bytes).unwrap().is_empty());
     }
 }
+
+/// The Rust enum follows the existing format variant convention for both arms.
+#[test]
+fn rust_result_serializes_as_an_ordinary_enum() {
+    for (name, format) in formats() {
+        for (value, ncb, json) in [
+            (Ok(7u8), &b"NCB\x01\0\0\0\0\x07"[..], &br#"{"$case":"Ok","$value":7}"#[..]),
+            (Err(9u8), &b"NCB\x01\x01\0\0\0\x09"[..], &br#"{"$case":"Err","$value":9}"#[..]),
+        ] {
+            let bytes = format.serialize(&value).unwrap();
+            let expected = if name == "ncb" { ncb } else { json };
+            assert_eq!(bytes, expected, "{name}");
+            assert_eq!(format.deserialize::<Result<u8, u8>>(&bytes).unwrap(), value, "{name}");
+        }
+    }
+}
 /// Exact encoded bytes and logical budgets apply independently of text framing.
 #[test]
 fn byte_value_container_and_depth_limits_are_enforced() {

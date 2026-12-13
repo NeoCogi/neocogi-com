@@ -97,6 +97,12 @@ flowchart LR
 
 ## Native copied enums
 
+The Rust SDK also uses the tagged enum representation for `Result<T, E>` when
+both payloads support checked value conversion. `ValueResult` carries an
+`i64` tag and a C union of the payload carriers. Tag zero selects `Ok` and tag one selects `Err`. The active payload contributes its ordinary value and depth
+costs. The typed NCB codec uses the corresponding variant indices. JSON uses the
+variant names. Both arms are values, including an `Err` carrying `NcStatus`.
+
 Generated Rust fields, parameters, results, and buffers use the native enum:
 `Choice`, `[Choice; N]`, and `&[Choice]`. The only foreign representation is
 `<Choice as ComValue>::AbiRepr`: an explicit C record with the existing `i64` tag

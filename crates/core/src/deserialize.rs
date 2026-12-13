@@ -65,6 +65,16 @@ impl<T: ComDeserialize> ComDeserialize for Option<T> {
         reader.deserialize_option()
     }
 }
+impl<T: ComDeserialize, E: ComDeserialize> ComDeserialize for Result<T, E> {
+    /// Reads one declared arm. An Err payload is a successful decoded value.
+    fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+        match reader.variant(&[("Ok", true), ("Err", true)])? {
+            0 => reader.read::<T>().map(Ok),
+            1 => reader.read::<E>().map(Err),
+            _ => Err(crate::NC_E_INVALID_TAG),
+        }
+    }
+}
 impl<T: ComDeserialize, const N: usize> ComDeserialize for [T; N] {
     /// Requires exactly N elements and drops initialized slots on every error.
     /// Length admission precedes child construction; one guard owns the prefix.

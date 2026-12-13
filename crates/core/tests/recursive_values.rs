@@ -2,7 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use neocogi_com::{
-    ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE,
+    ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueResult, ValueResultPayload, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG,
+    NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
 };
 
 /// A finite application tree with an explicitly indirect recursive edge.
@@ -95,6 +96,30 @@ fn optional_tag_selects_whether_payload_may_be_read() {
         unsafe { Option::<bool>::decode_value(&invalid, &mut ValueBudget::default()) },
         Err(NC_E_INVALID_TAG)
     );
+}
+
+#[test]
+fn result_uses_the_declared_arm_for_inline_and_checked_values() {
+    type Outcome = Result<u64, bool>;
+    for value in [Outcome::Ok(u64::MAX), Outcome::Err(true)] {
+        let wire = encode_inline(&value).unwrap();
+        assert_eq!(wire.tag, i64::from(value.is_err()));
+        // SAFETY: encode_inline initialized the active arm.
+        assert_eq!(unsafe { decode_inline::<Outcome>(&wire) }, Ok(value));
+        let mut budget = ValueBudget::new(0, 2, 2);
+        assert_eq!(unsafe { Outcome::decode_value(&wire, &mut budget) }, Ok(value));
+    }
+
+    // A malformed active bool is checked even after admitting a fixed cost.
+    let malformed = ValueResult { tag: 1, payload: ValueResultPayload { err: 7 } };
+    assert_eq!(unsafe { decode_inline::<Outcome>(&malformed) }, Err(NC_E_INVALID_ARG));
+
+    let invalid = ValueResult { tag: 9, payload: ValueResultPayload { ok: 0 } };
+    assert_eq!(unsafe { decode_inline::<Outcome>(&invalid) }, Err(NC_E_INVALID_TAG));
+
+    let text = Result::<u64, String>::Err(String::from("owned payload"));
+    let wire = NcValueRef::new(&text).unwrap();
+    assert_eq!(wire.to_owned().unwrap(), text);
 }
 
 #[test]

@@ -77,6 +77,15 @@ impl<T: ComSerialize> ComSerialize for Option<T> {
         s.serialize_option(self.as_ref())
     }
 }
+impl<T: ComSerialize, E: ComSerialize> ComSerialize for Result<T, E> {
+    /// Writes an ordinary enum variant and its active payload.
+    fn com_serialize(&self, serializer: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
+        match self {
+            Ok(value) => serializer.variant(0, "Ok", true, |serializer| serializer.write(value)),
+            Err(error) => serializer.variant(1, "Err", true, |serializer| serializer.write(error)),
+        }
+    }
+}
 impl<T: ComSerialize> ComSerialize for [T] {
     /// Streams elements without materializing a second collection.
     fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {

@@ -92,8 +92,8 @@ extern crate std;
 
 pub use abi::{__nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType};
 pub use value::{
-    encode_inline, decode_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption, ValueSlice,
-    MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
+    encode_inline, decode_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption, ValueResult,
+    ValueResultPayload, ValueSlice, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]
 pub use value::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_buffer};
