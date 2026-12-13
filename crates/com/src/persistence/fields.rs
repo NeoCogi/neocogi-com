@@ -14,9 +14,9 @@ use core::cell::Cell;
 pub trait PersistField: Sized {
     /// Resolved type of this field.
     const TYPE: ValueType;
-    /// Writes this value inside its caller's field or sequence element.
+    /// Writes exactly one value inside its caller's field or sequence element.
     fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus>;
-    /// Constructs this value inside its caller's field or sequence element.
+    /// Reads exactly one value inside its caller's field or sequence element.
     fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
 }
 
@@ -34,11 +34,11 @@ macro_rules! primitive_fields {
             const TYPE: ValueType = $descriptor;
 
             fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
-                writer.write_value(self)
+                writer.write_primitive(self)
             }
 
             fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-                reader.read_value()
+                reader.read_primitive()
             }
         }
     )* };

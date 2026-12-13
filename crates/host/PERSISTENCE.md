@@ -60,8 +60,10 @@ the saved type table for new files.
 
 ## Document representation
 
-The logical document is a sequence of three values. Field names are supplied
-to the codec. GUIDs are arrays of 16 canonical UUID bytes.
+The logical document is a sequence of three values. The codec receives field
+names, and its writer and reader define
+[record field order and lookup](../../docs/contracts/SERIALIZATION_FORMATS.md#record-field-order).
+GUIDs are arrays of 16 canonical UUID bytes.
 
 ```text
 [
@@ -176,6 +178,16 @@ A provider writes one counted body record. Each aggregate completes when its
 last child succeeds, and an empty aggregate completes when declared. Counted
 discovery applies those rules through the host's writer scope. The provider
 must complete its body before returning success.
+
+In an object body, a Rust `Option<T>` uses the graph's tagged representation.
+`None` is variant 0 with no payload. `Some` is variant 1 with one payload that
+uses the graph representation of `T`, including when `T` is another option.
+A declared option field is required in the record even when its value is
+`None`. Rust callers of `ObjectWriter::write_value` and
+`ObjectReader::read_value` use this representation, just as generated field
+operations do. The format encodes the tag and any payload using its normal
+variant operations. Standalone value serialization has separate option
+operations.
 
 A weak-first reference can reserve a file ID and keep a temporary weak credit
 for address stability without promoting the target. The host releases this pin

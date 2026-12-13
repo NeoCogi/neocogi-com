@@ -1322,6 +1322,11 @@ nonretainable objects. `ScopedSerializer::borrow_mut` and
 Format/schema failures make a session terminal, and finish
 requires exactly one complete document. ABI rejections do not enter the implementation.
 
+The selected format's writer and reader define record field order and lookup.
+The persistence host forwards these operations. JSON records use member names,
+and NCB records use field positions. See
+[record field order](contracts/SERIALIZATION_FORMATS.md#record-field-order).
+
 An ordinary write declares the aggregate count or payload arity once. After
 its last child completes successfully, the codec completes the aggregate and
 supplies it as a child of its parent. Typed readers keep one value scope so

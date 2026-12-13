@@ -74,7 +74,11 @@ pub(super) fn generate_field_support(
             (quote! { pub struct #name { #(#members,)* } }, write, read)
         }
         DeclarationKind::Enum(enumeration) if enumeration.has_payload() => enum_body(graph, module, &name, enumeration, projected, &nc, &mut bindings)?,
-        DeclarationKind::Enum(_) | DeclarationKind::BitEnum(_) => (TokenStream::new(), quote! { #writer.write_value(self) }, quote! { #reader.read_value() }),
+        DeclarationKind::Enum(_) | DeclarationKind::BitEnum(_) => (
+            TokenStream::new(),
+            quote! { #writer.write_value(&self.raw()) },
+            quote! { #reader.read_value().map(Self::from_raw) },
+        ),
         DeclarationKind::Interface(_) => unreachable!("interface declarations do not emit field implementations"),
     };
     let projection = projected.then(|| {

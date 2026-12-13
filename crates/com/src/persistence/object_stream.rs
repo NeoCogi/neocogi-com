@@ -6,7 +6,7 @@ use crate::{
     __NcSupportedBy,
     serialization::{Deserializer, Serializer},
 };
-use super::{IObjectReaderAbi, IObjectWriterAbi, IPersistableAbi, WeakSlot};
+use super::{IObjectReaderAbi, IObjectWriterAbi, IPersistableAbi, PersistField, WeakSlot};
 use crate::ComRaw;
 
 /// Static construction of a class from the object's current fields.
@@ -81,8 +81,13 @@ impl<'call> ObjectWriter<'call> {
         self.finish_operation(result)
     }
 
-    /// Writes one ordinary typed value through the scoped format prefix.
-    pub fn write_value<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
+    /// Writes a value using the field encoding of the object graph.
+    pub fn write_value<T: PersistField>(&mut self, value: &T) -> Result<(), NcStatus> {
+        self.element(|writer| value.write_field(writer))
+    }
+
+    /// Sends a primitive field to the selected format.
+    pub(super) fn write_primitive<T: ComSerialize>(&mut self, value: &T) -> Result<(), NcStatus> {
         let result = self.claim().and_then(|()| Serializer::for_object(self.interface.as_com_mut()).write(value));
         self.finish_operation(result)
     }
@@ -189,8 +194,14 @@ impl<'call> ObjectReader<'call> {
         self.finish_operation(result)
     }
 
-    /// Reads an ordinary value whose enclosing scope is already open.
-    pub fn read_value<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
+    /// Reads a value using the field encoding of the object graph.
+    pub fn read_value<T: PersistField>(&mut self) -> Result<T, NcStatus> {
+        let result = T::read_field(self);
+        self.finish_operation(result)
+    }
+
+    /// Reads a primitive field within the format's current value scope.
+    pub(super) fn read_primitive<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
         let mut codec = Deserializer::for_object(self.interface.as_com_mut());
         let result = T::com_deserialize(&mut codec);
         self.unread_fields |= codec.has_unread_fields();
@@ -380,10 +391,10 @@ mod tests {
         fn read_sequence(&mut self) -> Result<u32, NcStatus> {
             Ok(3)
         }
-        fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, _has_payload: bool) -> Result<bool, NcStatus> {
-            match (index, name.as_slice()) {
-                (0, b"None") => Ok(self.0 == 0),
-                (1, b"Some") => Ok(self.0 != 0),
+        fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
+            match (index, name.as_slice(), has_payload) {
+                (0, b"None", false) => Ok(self.0 == 0),
+                (1, b"Some", true) => Ok(self.0 != 0),
                 _ => Err(NC_E_INVALID_ARG),
             }
         }
@@ -612,6 +623,17 @@ mod tests {
     }
 
     #[test]
+    fn object_reader_uses_graph_variants_for_options() {
+        for (value, expected) in [(7, Some(7)), (0, None)] {
+            // The mock only implements named variants. Standalone read_option
+            // would fail before any payload could be read.
+            let mut scope = ScopedComObject::new(FieldSource(value, None));
+            let mut reader = ObjectReader::new(ScopedObjectReader::borrow_mut(&mut scope));
+            assert_eq!(reader.read_value::<Option<u16>>(), Ok(expected));
+        }
+    }
+
+    #[test]
     fn local_field_errors_preserve_the_first_scope_failure() {
         let mut scope = ScopedComObject::new(FieldSource(7, None));
         let view = ScopedObjectReader::borrow_mut(&mut scope);
@@ -634,6 +656,6 @@ mod tests {
 
         let mut scope = ScopedComObject::new(FieldSource(7, Some(NC_E_OUT_OF_RANGE)));
         let view = ScopedObjectReader::borrow_mut(&mut scope);
-        ObjectReader::new(view).read_value::<Observe>().unwrap();
+        ObjectReader::new(view).read_primitive::<Observe>().unwrap();
     }
 }

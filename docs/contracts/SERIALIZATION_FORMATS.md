@@ -88,10 +88,11 @@ Deserialization enters a typed value before constructing it and validates
 complete consumption when it leaves. The `read_record`, `read_sequence`
 and `read_map` calls admit counts before typed allocation. All selected
 containers complete at the existing value-leave boundary. Record constructors
-request declared field names; an implementation may look up those names independently
-of encoded order. False means genuine absence, never malformed or truncated
-input. Completion rejects unknown or unconsumed fields. Required fields fail on
-absence. Explicit default-backed named records retain their `Default` members
+request declared field names using the selected format's
+[field-order rules](#record-field-order). A `false` result means the field is
+absent. Malformed or truncated input returns an error. Completion rejects unknown
+or unconsumed fields. Missing required fields fail construction.
+Explicit default-backed named records retain their `Default` members
 for missing fields; NCB can omit only a trailing suffix because it is positional.
 
 A reader selects a representation only inside an entered, unread value.
@@ -126,6 +127,22 @@ JSON length and duplicate-key failures identify the enclosing container, without
 inventing a next child index. Selected or missing record fields retain their
 field name. A failure while entering a child identifies the attempted child;
 failed entry does not advance that cursor. The first diagnostic stays immutable.
+
+## Record field order
+
+Each format's serializer and deserializer define how record fields are written
+and selected. During graph output and input, the host passes field operations to
+the selected format. The host checks graph structure and the order of shared
+object definitions according to the [graph contract](../../crates/host/PERSISTENCE.md#object-order-and-ownership).
+
+- JSON identifies object members by name. `{"first":12,"second":34}` and
+  `{"second":34,"first":12}` represent the same record. The reader can request
+  those members in either order.
+- NCB stores record values in the order of the write calls and reads them by
+  position. Writers and readers use field declaration order for this format.
+
+Elements in a sequence have positions, including in JSON arrays. `[12,34]`
+and `[34,12]` represent different sequences.
 
 ## Limits and NCB
 
