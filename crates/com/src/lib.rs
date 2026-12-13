@@ -191,7 +191,7 @@ mod readme_examples {}
 
 // Recursive value transport is independent of whether a value is used as a message.
 pub use neocogi_com::{
-    ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueCost, ValueArray, ValueOption, ValueResult, ValueResultPayload, ValueSlice,
+    ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueCost, ValueArray, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload, ValueSlice,
     encode_inline, decode_inline, check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]

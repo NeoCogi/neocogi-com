@@ -74,7 +74,10 @@ impl ComSerialize for str {
 impl<T: ComSerialize> ComSerialize for Option<T> {
     /// Records absence independently from a present default value.
     fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
-        s.serialize_option(self.as_ref())
+        match self {
+            None => s.variant(0, "None", false, |_| Ok(())),
+            Some(value) => s.variant(1, "Some", true, |serializer| serializer.write(value)),
+        }
     }
 }
 impl<T: ComSerialize, E: ComSerialize> ComSerialize for Result<T, E> {

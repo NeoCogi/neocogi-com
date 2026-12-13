@@ -60,9 +60,13 @@ impl ComDeserialize for String {
     }
 }
 impl<T: ComDeserialize> ComDeserialize for Option<T> {
-    /// The presence tag is framing; only Some opens a child value scope.
+    /// Reads one tagged variant and opens a child value scope for Some.
     fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
-        reader.deserialize_option()
+        match reader.variant(&[("None", false), ("Some", true)])? {
+            0 => Ok(None),
+            1 => reader.read::<T>().map(Some),
+            _ => Err(crate::NC_E_INVALID_TAG),
+        }
     }
 }
 impl<T: ComDeserialize, E: ComDeserialize> ComDeserialize for Result<T, E> {

@@ -97,6 +97,14 @@ flowchart LR
 
 ## Native copied enums
 
+The Rust SDK's checked `Option<T>` uses the ordinary tagged ABI record.
+`ValueOption` carries an `i64` tag and a C union. Tag zero selects the unit
+arm and tag one selects the initialized child. Typed standalone NCB uses the
+four-byte variant index. JSON uses `{"$case":"None"}` or
+`{"$case":"Some","$value":...}`. The explicit low-level format option
+operations still provide the one-byte NCB presence tag and the JSON
+`null` or `{"$some":...}` representation.
+
 The Rust SDK also uses the tagged enum representation for `Result<T, E>` when
 both payloads support checked value conversion. `ValueResult` carries an
 `i64` tag and a C union of the payload carriers. Tag zero selects `Ok` and tag one selects `Err`. The active payload contributes its ordinary value and depth

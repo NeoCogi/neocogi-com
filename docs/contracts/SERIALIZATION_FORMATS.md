@@ -152,10 +152,12 @@ implementation owns format-specific syntax/framing limits. The typed facade also
 bounds foreign collection counts and string-allocation requests before reserving
 storage. Initial sequence reservation remains capped at 4 KiB.
 
-NCB retains its independent format version 1 and existing bytes: `NCB\x01`,
-little-endian scalars, u32 counts/ordinals, declaration-order record fields and
+NCB uses its independent format version 1, the `NCB\x01` prefix,
+little-endian scalars, u32 counts and ordinals, declaration-order record fields and
 8-byte pointer-sized integers. Names are available to format implementations but do
 not enter NCB output. No COM pointer, native padding or ABI signature is saved.
+Typed Rust `Option<T>` uses the ordinary u32 variant index for `None` and
+`Some`. The explicit option operation uses a one-byte presence flag.
 The NCB protocol stack supplies the open depth for both configured limits and
 its fixed ceiling of 128 values. Closing a value reduces the open depth without
 refunding cumulative value charges. The fixed stack keeps fixed-buffer
@@ -200,16 +202,17 @@ it. Parsing is single-pass after UTF-8 admission. Unescaped strings and output
 text runs are copied in bulk. Error coordinates/path strings are constructed only
 on failure. Rust's standard numeric conversion/formatting preserves finite floats.
 
-| Typed value | JSON representation |
+| Value or operation | JSON representation |
 | --- | --- |
-| Unit, absent option | `null` (distinguished by the requested typed operation) |
+| Unit | `null` |
 | Boolean, integer, finite float, string | Ordinary scalar syntax |
 | Record | Object/mapping using authored field names |
 | Tuple or sequence | Array/sequence |
-| Present option | `{"$some": value}` |
+| Explicit option operation | `null` for absence or `{"$some": value}` for presence |
 | Enum case | `{"$case": "Name"}` plus optional `"$value"` payload |
 | Map with arbitrary typed keys | `{"$map": [[key, value], ...]}` |
 
+Typed Rust `Option<T>` uses the ordinary enum row with cases `None` and `Some`.
 Nested options preserve `None`, `Some(None)` and `Some(Some(value))` distinctly.
 Non-finite floats are rejected by the text formats. Signed/unsigned integer
 endpoints and finite float bits, including negative zero/subnormals, round-trip.

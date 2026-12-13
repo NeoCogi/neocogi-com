@@ -274,9 +274,9 @@ fn json_container_errors_keep_real_paths_and_child_entry_keeps_attempted_index()
     let child = shallow.deserialize::<[u8; 1]>(b"[1]").unwrap_err();
     assert_eq!(child.status, neocogi_com_sdk::NC_E_OUT_OF_RANGE);
     assert_eq!(child.path, "$[0]");
-    let child = shallow.deserialize::<Option<u8>>(br#"{"$some":1}"#).unwrap_err();
+    let child = shallow.deserialize::<Option<u8>>(br#"{"$case":"Some","$value":1}"#).unwrap_err();
     assert_eq!(child.status, neocogi_com_sdk::NC_E_OUT_OF_RANGE);
-    assert_eq!(child.path, "$.$some");
+    assert_eq!(child.path, "$.$value");
     /// A matched enum has one selected payload even before its scope is entered.
     #[derive(Debug, ComSerialize, ComDeserialize)]
     enum Payload {

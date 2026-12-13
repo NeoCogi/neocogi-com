@@ -364,8 +364,8 @@ fn logical_paths_quote_ambiguous_literal_field_names() {
     let format = format();
     let nested = format.deserialize::<Nested>(br#"{"a":{"b":7}}"#).unwrap_err();
     assert_eq!(nested.path, "$.a.b");
-    let option = format.deserialize::<Option<bool>>(br#"{"$some":7}"#).unwrap_err();
-    assert_eq!(option.path, "$.$some");
+    let option = format.deserialize::<Option<bool>>(br#"{"$case":"Some","$value":7}"#).unwrap_err();
+    assert_eq!(option.path, "$.$value");
 
     /// Reads a single literal dotted name through the typed record facade.
     #[derive(Debug)]

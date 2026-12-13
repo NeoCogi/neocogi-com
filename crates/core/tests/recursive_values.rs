@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use neocogi_com::{
-    ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueResult, ValueResultPayload, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG,
+    ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG,
     NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
 };
 
@@ -82,18 +82,31 @@ fn invalid_boolean_inside_sequence_is_rejected_without_typed_bool_borrow() {
 
 #[test]
 fn optional_tag_selects_whether_payload_may_be_read() {
-    let absent = ValueOption::<u8> {
-        present: 0,
-        payload: core::mem::MaybeUninit::uninit(),
+    // The unit arm still contributes a byte when the other arm is zero-sized.
+    #[repr(C)]
+    struct CUnitOption {
+        _tag: i64,
+        _payload: u8,
+    }
+    let absent = ValueOption::<u64> {
+        tag: 0,
+        payload: ValueOptionPayload { none: 0 },
     };
-    let invalid = ValueOption::<u8> {
-        present: 9,
-        payload: core::mem::MaybeUninit::uninit(),
+    let invalid = ValueOption::<u64> {
+        tag: 9,
+        payload: ValueOptionPayload { none: 0 },
     };
-    // SAFETY: absent and invalid tags do not require initialized payload storage.
-    assert_eq!(unsafe { Option::<bool>::decode_value(&absent, &mut ValueBudget::default()) }, Ok(None));
+    let present = ValueOption { tag: 1, payload: ValueOptionPayload { some: 1 } };
     assert_eq!(
-        unsafe { Option::<bool>::decode_value(&invalid, &mut ValueBudget::default()) },
+        core::mem::size_of::<ValueOption<()>>(),
+        core::mem::size_of::<CUnitOption>()
+    );
+    // SAFETY: the active field of the present arm is an initialized wire bool.
+    assert_eq!(unsafe { Option::<bool>::decode_value(&present, &mut ValueBudget::default()) }, Ok(Some(true)));
+    // SAFETY: only the unit byte is initialized. Neither tag selects the wider payload.
+    assert_eq!(unsafe { Option::<u64>::decode_value(&absent, &mut ValueBudget::default()) }, Ok(None));
+    assert_eq!(
+        unsafe { Option::<u64>::decode_value(&invalid, &mut ValueBudget::default()) },
         Err(NC_E_INVALID_TAG)
     );
 }

@@ -108,9 +108,9 @@ fn all_enabled_formats_preserve_the_same_typed_values() {
     }
 }
 
-/// The Rust enum follows the existing format variant convention for both arms.
+/// Rust enums follow the format's ordinary variant convention.
 #[test]
-fn rust_result_serializes_as_an_ordinary_enum() {
+fn rust_option_and_result_serialize_as_ordinary_enums() {
     for (name, format) in formats() {
         for (value, ncb, json) in [
             (Ok(7u8), &b"NCB\x01\0\0\0\0\x07"[..], &br#"{"$case":"Ok","$value":7}"#[..]),
@@ -120,6 +120,15 @@ fn rust_result_serializes_as_an_ordinary_enum() {
             let expected = if name == "ncb" { ncb } else { json };
             assert_eq!(bytes, expected, "{name}");
             assert_eq!(format.deserialize::<Result<u8, u8>>(&bytes).unwrap(), value, "{name}");
+        }
+        for (value, ncb, json) in [
+            (None, &b"NCB\x01\0\0\0\0"[..], &br#"{"$case":"None"}"#[..]),
+            (Some(9u8), &b"NCB\x01\x01\0\0\0\x09"[..], &br#"{"$case":"Some","$value":9}"#[..]),
+        ] {
+            let bytes = format.serialize(&value).unwrap();
+            let expected = if name == "ncb" { ncb } else { json };
+            assert_eq!(bytes, expected, "{name}");
+            assert_eq!(format.deserialize::<Option<u8>>(&bytes).unwrap(), value, "{name}");
         }
     }
 }

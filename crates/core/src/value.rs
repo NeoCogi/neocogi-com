@@ -358,70 +358,54 @@ unsafe impl ComValue for bool {
 // SAFETY: boolean wire bytes do not borrow any source storage.
 unsafe impl ComInlineValue for bool {}
 
-/// C-layout optional value used by the recursive value codecs.
-///
-/// The discriminant selects the active payload. The carrier has no destructor.
+/// Raw payload of a Rust Option represented as an ordinary ABI enum.
 #[repr(C)]
-pub struct ValueOption<W> {
-    /// Zero denotes absent; one denotes the initialized payload.
-    pub present: u8,
-    /// Absent values do not require an initialized payload.
-    pub payload: core::mem::MaybeUninit<W>,
+#[derive(Clone, Copy)]
+pub union ValueOptionPayload<W: Copy> {
+    /// Unit storage for the absent arm. Decoding does not inspect this byte.
+    pub none: u8,
+    /// The initialized child when the containing enum has tag one.
+    pub some: W,
 }
-impl<W> ValueOption<W> {
-    /// Encodes absence without initializing a payload or moves a present value into the slot.
+
+/// Tagged ABI value for a Rust Option. The tag identifies the active arm.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ValueOption<W: Copy> {
+    /// Zero selects `None` and one selects `Some`.
+    pub tag: i64,
+    /// The child is initialized only when the tag selects `Some`.
+    pub payload: ValueOptionPayload<W>,
+}
+
+impl<W: Copy> ValueOption<W> {
+    /// Encodes absence or moves the initialized child into the present arm.
     pub fn from_option(value: Option<W>) -> Self {
         match value {
-            None => Self {
-                present: 0,
-                payload: core::mem::MaybeUninit::uninit(),
-            },
-            Some(value) => Self {
-                present: 1,
-                payload: core::mem::MaybeUninit::new(value),
-            },
+            None => Self { tag: 0, payload: ValueOptionPayload { none: 0 } },
+            Some(some) => Self { tag: 1, payload: ValueOptionPayload { some } },
         }
     }
 
-    /// Moves the initialized arm out after checking the discriminant.
+    /// Gets the child value after validating the tag.
     ///
     /// # Safety
-    /// Tag one supplies an initialized, valid W. Its ownership or borrowing
-    /// authority follows the declaring slot. Other tags transfer no payload.
+    ///
+    /// Tag one supplies an initialized W valid to inspect under the declaring
+    /// slot's ownership or borrowing contract. Other tags transfer no payload.
     pub unsafe fn into_option(self) -> Result<Option<W>, NcStatus> {
-        if self.is_present()? {
-            Ok(Some(unsafe { self.payload.assume_init() }))
-        } else {
-            Ok(None)
-        }
+        // SAFETY: the caller supplies the initialized present payload.
+        unsafe { self.as_option() }.map(|value| value.copied())
     }
 
-    /// Provides the active value after checking the discriminant.
-    ///
-    /// # Safety
-    /// Tag one supplies an initialized W valid to borrow for this call.
+    /// Borrows the selected child. The caller supplies the typed payload contract.
     unsafe fn as_option(&self) -> Result<Option<&W>, NcStatus> {
-        if self.is_present()? {
-            Ok(Some(unsafe { self.payload.assume_init_ref() }))
-        } else {
-            Ok(None)
-        }
-    }
-
-    /// Validates the only two supported tag values without reading the payload.
-    fn is_present(&self) -> Result<bool, NcStatus> {
-        match self.present {
-            0 => Ok(false),
-            1 => Ok(true),
+        match self.tag {
+            0 => Ok(None),
+            // SAFETY: the caller supplies an initialized present payload.
+            1 => Ok(Some(unsafe { &self.payload.some })),
             _ => Err(NC_E_INVALID_TAG),
         }
-    }
-}
-impl<W: Copy> Copy for ValueOption<W> {}
-impl<W: Copy> Clone for ValueOption<W> {
-    /// Copies raw storage without inspecting an absent payload.
-    fn clone(&self) -> Self {
-        *self
     }
 }
 // SAFETY: the optional tag is inspected before the recursively checked payload.
