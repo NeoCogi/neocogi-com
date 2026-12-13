@@ -240,10 +240,17 @@ is placed after the shared definitions. The finished document has the same
 structure and restore order as counted JSON.
 
 The first error recorded by a scoped writer takes precedence over the status
-returned by that provider. When the current provider returns an error after
-queuing a new shared child, save stops before calling that child's provider.
-If a later shared child call fails, save returns that failure. Inline box
-failures propagate through the field operation in the active writer.
+returned by that provider. After Rust `ObjectWriter` observes a write error,
+later operations on that Rust writer return the first status before calling
+another field callback or a native writer method. Enclosing write operations
+return that same status even if their callbacks catch it and return success
+or a different error. The host retains its first recorded status across
+separate Rust borrows.
+
+When the current provider returns an error after queuing a new shared child,
+save stops before calling that child's provider. If a later shared child
+call fails, save returns that failure. Inline box failures propagate through
+the field operation in the active writer.
 
 Restore requires a registered reader for every type table row before invoking
 any reader. The registry may contain additional classes. Restore constructs

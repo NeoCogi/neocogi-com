@@ -674,7 +674,7 @@ mod shared_traversal {
     use super::*;
     use neocogi_com_sdk::{
         ComObject, NC_E_CLOSED,
-        persistence::{restore_box, save_box},
+        persistence::{PersistField, restore_box, save_box},
         serialization::Format,
     };
     use std::ptr::NonNull;
@@ -987,6 +987,93 @@ mod shared_traversal {
             failures.set([None; 4]);
             assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
             assert_eq!(failures.get(), [Some(NC_E_CLOSED); 4], "{codec}");
+        }
+    }
+
+    /// Counts entry into a typed field before it attempts any writer call.
+    struct ObservedField<'a> {
+        value: u8,
+        calls: &'a Cell<usize>,
+    }
+
+    impl PersistField for ObservedField<'_> {
+        const TYPE: neocogi_com_sdk::idl_metadata::ValueType = u8::TYPE;
+
+        fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+            self.calls.set(self.calls.get() + 1);
+            self.value.write_field(writer)
+        }
+
+        fn read_field(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            unreachable!("the writer emits no document")
+        }
+    }
+
+    /// Tries a second typed field after the first element writes and then refuses.
+    #[com_object(persist = "nc.tests.RefusedTypedField")]
+    struct RefusedTypedField {
+        values: [u8; 2],
+        #[com_persist(skip)]
+        calls: Rc<Cell<usize>>,
+        #[com_persist(skip)]
+        failures: Rc<Cell<[Option<NcStatus>; 5]>>,
+    }
+
+    impl ReadObject for RefusedTypedField {
+        fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            unreachable!("the writer emits no document")
+        }
+    }
+
+    impl WriteFixture for RefusedTypedField {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            let mut failures = [None; 5];
+            let object = ObjectWriter::new(writer).object(1, |writer| {
+                let field = writer.field("values", |writer| {
+                    let sequence = writer.sequence(self.values.len(), |writer| {
+                        let first = writer.element(|writer| {
+                            self.values[0].write_field(writer)?;
+                            Err(NC_E_CLOSED)
+                        });
+                        failures[0] = first.err();
+                        let observed = ObservedField {
+                            value: self.values[1],
+                            calls: &self.calls,
+                        };
+                        failures[1] = writer.write_value(&observed).err();
+                        Ok(())
+                    });
+                    failures[2] = sequence.err();
+                    Err(NC_E_OUT_OF_RANGE)
+                });
+                failures[3] = field.err();
+                Ok(())
+            });
+            failures[4] = object.err();
+            self.failures.set(failures);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn object_writer_skips_later_typed_fields_after_ignored_failure() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<RefusedTypedField>().unwrap();
+        let calls = Rc::new(Cell::new(0));
+        let failures = Rc::new(Cell::new([None; 5]));
+        let root = ComArc::<IUnknown>::new(ManualWriter(RefusedTypedField {
+            values: [7, 9],
+            calls: calls.clone(),
+            failures: failures.clone(),
+        }));
+        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+        for (codec, format) in formats().into_iter().chain([("JSON graph", assembly)]) {
+            calls.set(0);
+            failures.set([None; 5]);
+            assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
+            assert_eq!(calls.get(), 0, "{codec} must skip the second field callback");
+            assert_eq!(failures.get(), [Some(NC_E_CLOSED); 5], "{codec}");
         }
     }
 

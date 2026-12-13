@@ -21,16 +21,23 @@ pub trait ReadObject: Sized {
 }
 
 /// Opens and writes the field record of one live persistence object.
+///
+/// The first observed error ends this Rust writer. Later operations return it
+/// before entering another callback or calling the native writer. The native
+/// scope retains its first failure across separate borrows.
 pub struct ObjectWriter<'call> {
+    /// Exclusive borrow of the current native writer scope.
     interface: ComMut<'call, IObjectWriterAbi>,
     /// Unwritten children admitted by the current typed scope.
     remaining: usize,
+    /// Terminal status once this facade observes a failure.
+    failure: Option<NcStatus>,
 }
 
 impl<'call> ObjectWriter<'call> {
     /// Wraps an exact live writer scope supplied by the current call.
     pub fn new(interface: ComMut<'call, IObjectWriterAbi>) -> Self {
-        Self { interface, remaining: 1 }
+        Self { interface, remaining: 1, failure: None }
     }
 
     /// Writes the provider's object body. The host owns its class and object identifiers.
@@ -55,30 +62,30 @@ impl<'call> ObjectWriter<'call> {
 
     /// Writes a nested value's record inside the current object body.
     pub fn record(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = (|| {
+        self.attempt(|this| {
             let abi_fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            self.claim()?;
-            self.interface.write_record(abi_fields)?;
-            self.children(fields, write)
-        })();
-        self.finish_operation(result)
+            this.claim()?;
+            this.interface.write_record(abi_fields)?;
+            this.children(fields, write)
+        })
     }
 
     /// Writes one field name and exactly one value within the record.
     pub fn field(&mut self, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = (|| {
-            self.claim()?;
-            self.interface.field(text(name))?;
-            self.children(1, write)
-        })();
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            this.interface.field(text(name))?;
+            this.children(1, write)
+        })
     }
 
     /// Writes exactly one element from a typed persistence provider.
     #[doc(hidden)]
     pub fn element(&mut self, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = self.claim().and_then(|()| self.children(1, write));
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            this.children(1, write)
+        })
     }
 
     /// Writes a value using the field encoding of the object graph.
@@ -88,51 +95,52 @@ impl<'call> ObjectWriter<'call> {
 
     /// Sends a primitive field to the selected format.
     pub(super) fn write_primitive<T: ComSerialize>(&mut self, value: &T) -> Result<(), NcStatus> {
-        let result = self.claim().and_then(|()| Serializer::for_object(self.interface.as_com_mut()).write(value));
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            Serializer::for_object(this.interface.as_com_mut()).write(value)
+        })
     }
 
     /// Writes an ordered collection and its exact number of elements.
     pub fn sequence(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = (|| {
+        self.attempt(|this| {
             let abi_count = u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            self.claim()?;
-            self.interface.write_sequence(abi_count)?;
-            self.children(count, write)
-        })();
-        self.finish_operation(result)
+            this.claim()?;
+            this.interface.write_sequence(abi_count)?;
+            this.children(count, write)
+        })
     }
 
     /// Writes one named variant with the declared payload arity.
     pub fn variant(&mut self, index: u32, name: &str, has_payload: bool, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = (|| {
-            self.claim()?;
-            self.interface.write_variant(index, text(name), has_payload)?;
-            self.children(usize::from(has_payload), write)
-        })();
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            this.interface.write_variant(index, text(name), has_payload)?;
+            this.children(usize::from(has_payload), write)
+        })
     }
 
     /// Writes a shared reference while retaining the caller's original credit.
     pub fn write_arc<I: ComInterface>(&mut self, owner: &ComArc<I>) -> Result<(), NcStatus> {
-        let source = SharedBorrow::from_arc(owner);
-        let result = self.claim().and_then(|()| source.project::<IUnknown>()).and_then(|source| self.interface.write_arc(source));
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            let source = SharedBorrow::from_arc(owner);
+            this.interface.write_arc(source.project::<IUnknown>()?)
+        })
     }
 
     /// Writes a weak reference without promoting its target.
     pub fn write_weak<I: ComInterface>(&mut self, owner: &ComWeak<I>) -> Result<(), NcStatus> {
-        let source = WeakBorrow::from_weak(owner);
-        let result = self.claim().and_then(|()| source.project::<IUnknown>()).and_then(|source| self.interface.write_weak(source));
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            let source = WeakBorrow::from_weak(owner);
+            this.interface.write_weak(source.project::<IUnknown>()?)
+        })
     }
 
     /// Writes an initialized persistable weak field.
     pub fn write_weak_slot<I: ComInterface + __NcSupportedBy<IUnknown> + 'static>(&mut self, slot: &WeakSlot<I>) -> Result<(), NcStatus> {
-        match slot.get() {
-            Some(weak) => self.write_weak(weak),
-            None => self.finish_operation(Err(NC_E_INVALID_ARG)),
-        }
+        self.attempt(|this| this.write_weak(slot.get().ok_or(NC_E_INVALID_ARG)?))
     }
 
     /// Writes a persistable box inside its containing object field.
@@ -140,19 +148,33 @@ impl<'call> ObjectWriter<'call> {
     where
         IPersistableAbi: __NcSupportedBy<I>,
     {
-        let source = BoxBorrow::from_box(owner);
-        let result = self.claim().and_then(|()| source.project::<IPersistableAbi>()).and_then(|source| self.interface.write_box(source));
-        self.finish_operation(result)
+        self.attempt(|this| {
+            this.claim()?;
+            let source = BoxBorrow::from_box(owner);
+            this.interface.write_box(source.project::<IPersistableAbi>()?)
+        })
     }
 
-    /// Reports typed Rust failures through the same native scope as its value calls.
-    fn finish_operation<T>(&mut self, result: Result<T, NcStatus>) -> Result<T, NcStatus> {
+    /// Runs an operation only while active and retains the first failure from this scope.
+    fn attempt(&mut self, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        if let Some(status) = self.failure {
+            return Err(status);
+        }
+        let result = write(self);
+        // A callback can catch a nested error and return success or a different error.
+        if let Some(status) = self.failure {
+            return Err(status);
+        }
         result.map_err(|status| {
             let status = status.normalize_error();
-            self.interface
+            // A prior borrow can have recorded an earlier native failure.
+            let first = self
+                .interface
                 .fail(status, text("invalid persisted field"))
                 .err()
-                .map_or(status, NcStatus::normalize_error)
+                .map_or(status, NcStatus::normalize_error);
+            self.failure = Some(first);
+            first
         })
     }
 }
