@@ -191,7 +191,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
             loan: ComArc<ILookup<&INcString>>,
             scalar: ComArc<ILookup<u32>>,
             whole: ComArc<IGeneric<neocogi::lang::Option<ComArc<INcString>>>>,
-            buffers: ComArc<IBuffer<Slice<u8>>>,
+            buffers: ComArc<IBuffer<[u8]>>,
         }",
     )
     .unwrap();
@@ -241,7 +241,7 @@ fn writable_output_methods_require_explicit_result() {
     for returns in ["", " -> ()", " -> u32", " -> Option<ComArc<INcString>>"] {
         for source in [
             format!("interface IBuffer {{\n    fn fill(&self, output: &mut [bool]){returns};\n}}"),
-            format!("interface IBuffer<T> {{\n    fn fill(&self, output: &mut T){returns};\n}}\ninterface IUse: IBuffer<Slice<bool>> {{}}"),
+            format!("interface IBuffer<T> {{\n    fn fill(&self, output: &mut T){returns};\n}}\ninterface IUse: IBuffer<[bool]> {{}}"),
         ] {
             let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
                 panic!("expected an output result diagnostic: {source}");
@@ -261,7 +261,7 @@ fn writable_output_methods_require_explicit_result() {
 fn imported_writable_buffer_admission_identifies_the_template_and_request() {
     let template_path = Path::new("implementation/buffers.ncidl");
     let request_path = Path::new("consumer/call.ncidl");
-    let request = "extern implementation.buffers;\nuse implementation.buffers::IBuffer;\ninterface ICall: IBuffer<Slice<bool>> {}";
+    let request = "extern implementation.buffers;\nuse implementation.buffers::IBuffer;\ninterface ICall: IBuffer<[bool]> {}";
     let declared = "interface IBuffer<T> {\n    fn fill(&self, output: &mut T);\n}";
     let template = parse_module(template_path, declared).unwrap();
     resolve_modules(vec![template.clone()]).unwrap();

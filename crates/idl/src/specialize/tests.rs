@@ -147,7 +147,7 @@ fn semantic_budget_preserves_recursive_reuse_at_admission_limit() {
 #[test]
 fn semantic_budget_covers_bases_and_borrowed_slice_substitutions() {
     for text in [
-        "interface IBase<T> { fn take(&self, value: &T) -> Result<()>; } interface IDerived: IBase<Slice<u8>> {}",
+        "interface IBase<T> { fn take(&self, value: &T) -> Result<()>; } interface IDerived: IBase<[u8]> {}",
         "interface IBase<T> {} interface IDerived: IBase<u8> {}",
     ] {
         let error = resolve(
@@ -367,7 +367,7 @@ fn composed_inline_height_is_checked_before_generated_copies() {
 #[test]
 fn composed_height_preserves_slice_normalization_and_phantom_arguments() {
     let element = format!("{}u8{}", "[".repeat(93), "; 1]".repeat(93));
-    let text = format!("interface View<T> {{ fn take(&self, value: &T) -> Result<()>; }} interface Root: View<Slice<{element}>> {{}}");
+    let text = format!("interface View<T> {{ fn take(&self, value: &T) -> Result<()>; }} interface Root: View<[{element}]> {{}}");
     resolve(&text, Limits::default()).unwrap();
     let argument = format!("{}u8{}", "Vec<".repeat(94), ">".repeat(94));
     resolve(

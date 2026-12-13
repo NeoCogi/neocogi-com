@@ -64,8 +64,7 @@ The dependency floor is the audited `proc-macro2` 1.0.107 implementation.
 
 Normalized inline types have a maximum height of 96: a leaf has height one, a
 constructor adds one, and generic siblings contribute their maximum, not their
-sum. Nominal declaration edges are not unfolded. Slice/array sugar has the same
-normalized bound as its intrinsic spelling; `Result` is fixed method framing.
+sum. Nominal declaration edges are not unfolded. Slices and fixed arrays use bracket syntax; `Result` is fixed method framing.
 Excessive nesting returns an owned `EIDL068` diagnostic at its actual source part
 and location. These are compiler complexity limits, independent of runtime COM
 value budgets and specialization work/materialization limits. They preserve the

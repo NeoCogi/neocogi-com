@@ -2626,9 +2626,10 @@ fn symbol_kind(kind: &DeclarationKind) -> SymbolKind {
 /// Returns whether an identifier collides with an IDL built-in.
 pub(crate) fn is_reserved_name(name: &str) -> bool {
     crate::ScalarType::from_name(name).is_some()
+        || bind::unary_constructor(name).is_some()
         || matches!(
             name,
-            "IUnknown" | "INcBytes" | "INcString" | "ComArc" | "ComWeak" | "ComBox" | "Vec" | "Slice" | "Array" | "str" | "String" | "Result"
+            "IUnknown" | "INcBytes" | "INcString" | "str" | "String" | "Result"
         )
 }
 

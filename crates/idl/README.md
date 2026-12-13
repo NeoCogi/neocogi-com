@@ -347,8 +347,8 @@ borrowed optional COM capabilities, and the remaining explicit limitations.
 
 ## Directional method buffers
 
-Readable `&[T]` lowers to `NcCopyFromBufferOffset`; `&mut [T]` and
-`&mut Slice<T>` lower to fresh `NcOutputWriter` implementation parameters and
+Readable `&[T]` lowers to `NcCopyFromBufferOffset`. Writable `&mut [T]` lowers
+to fresh `NcOutputWriter` implementation parameters and
 `NcOutput` call arguments. Output expands to offset, capacity, wire pointer,
 and initialized-prefix count pointer in ABI v3. Existing destination
 contents are never input. A transformation needs an explicit readable argument

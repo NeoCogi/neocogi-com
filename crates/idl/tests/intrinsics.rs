@@ -7,28 +7,17 @@ fn graph(source: &str) -> neocogi_idl::ResolvedModules {
     resolve_modules(vec![parse_module(Path::new("proof/intrinsics.ncidl"), source).unwrap()]).unwrap()
 }
 
-/// Equivalent intrinsic spellings must not manufacture incompatible contracts.
+/// Nonintrinsic names use ordinary declarations, even when they name containers.
 #[test]
-fn array_and_slice_shorthands_have_identical_fingerprints() {
-    let bracket = graph(
-        "struct Data { values: [bool; 3] } interface IInput { fn read(&self, values: &[u32]) -> Result<()>; fn write(&self, values: &mut [u32]) -> Result<()>; }",
-    );
-    let named = graph(
-        "struct Data { values: Array<bool, 3> } interface IInput { fn read(&self, values: &Slice<u32>) -> Result<()>; fn write(&self, values: &mut Slice<u32>) -> Result<()>; }",
-    );
-    assert_eq!(bracket.modules()[0].abi_fingerprint, named.modules()[0].abi_fingerprint);
-    for name in ["Data", "IInput"] {
-        assert_eq!(
-            bracket.modules()[0].declaration(name).unwrap().abi_signature,
-            named.modules()[0].declaration(name).unwrap().abi_signature
-        );
-    }
+fn former_slice_and_array_aliases_are_ordinary_names() {
+    let resolved = graph("struct Slice<T> { item: T } struct Array<T> { item: T } struct Data { a: Slice<u8>, b: Array<bool> }");
+    assert!(resolved.module("proof.intrinsics").unwrap().declaration("Data").is_some());
 }
 
 /// Closing a borrowed generic referent selects the ordinary slice calling convention.
 #[test]
 fn generic_slice_referents_normalize_after_substitution() {
-    let resolved = graph("interface IInput<T> { fn read(&self, values: &T) -> Result<()>; } interface Reader: IInput<Slice<u32>> {}");
+    let resolved = graph("interface IInput<T> { fn read(&self, values: &T) -> Result<()>; } interface Reader: IInput<[u32]> {}");
     let module = &resolved.modules()[0];
     let instance = module.declarations().iter().find(|value| value.specialization.is_some()).unwrap();
     let DeclarationKind::Interface(interface) = &instance.kind else {
@@ -47,7 +36,7 @@ fn vector_fields_own_values_and_slice_fields_are_rejected() {
         resolved.values().definitions["proof.intrinsics.Node"].fields[0],
         neocogi_idl::ValueType::Sequence(_)
     ));
-    for field in ["&[u8]", "&Slice<u8>", "Slice<u8>", "[u8]", "Vec<Slice<u8>>"] {
+    for field in ["&[u8]", "[u8]", "Vec<[u8]>"] {
         let source = format!("struct Data {{ items: {field} }}");
         let parsed = parse_module(Path::new("proof/invalid.ncidl"), &source).unwrap();
         let error = resolve_modules(vec![parsed]).unwrap_err().to_string();
@@ -57,19 +46,38 @@ fn vector_fields_own_values_and_slice_fields_are_rejected() {
 
 /// Intrinsic counts are fixed compile-time integers, with no implicit evaluator.
 #[test]
-fn arrays_reject_invalid_counts_and_arity() {
+fn arrays_reject_nonliteral_or_out_of_range_lengths() {
     for ty in [
-        "Array<u8>",
-        "Array<u8, u32>",
-        "Array<u8, -1>",
-        "Array<u8, 4294967296>",
-        "Array<u8, {1 + 1}>",
-        "Vec<u8, u32>",
+        "[u8;]",
+        "[u8; u32]",
+        "[u8; -1]",
+        "[u8; 4294967296]",
+        "[u8; {1 + 1}]",
     ] {
         let source = format!("struct Data {{ items: {ty} }}");
         assert!(parse_module(Path::new("proof/invalid.ncidl"), &source).is_err(), "{ty}");
     }
-    graph("struct Empty { items: Array<u8, 0> }");
+    graph("struct Empty { items: [u8; 0] }");
+}
+
+/// Named generic constructors use the same parsed argument list and binder.
+#[test]
+fn intrinsic_arity_is_checked_after_parsing() {
+    for constructor in ["Vec", "ComArc", "ComWeak", "ComBox"] {
+        for arguments in ["", "<u8, u32>"] {
+            let source = format!("struct Data {{ items: {constructor}{arguments} }}");
+            let parsed = parse_module(Path::new("proof/invalid.ncidl"), &source).unwrap();
+            let error = resolve_modules(vec![parsed]).unwrap_err().to_string();
+            assert!(error.contains("expects one type argument"), "{source}: {error}");
+        }
+    }
+    let parsed = parse_module(
+        Path::new("proof/invalid.ncidl"),
+        "struct Alpha { item: Missing } interface Item {} interface Invalid: ComArc<Item> {}",
+    ).unwrap();
+    let error = resolve_modules(vec![parsed]).unwrap_err().to_string();
+    assert!(error.contains("unknown IDL type \"Missing\""), "{error}");
+    assert!(error.contains("interface base must resolve to a named interface"), "{error}");
 }
 
 /// Empty arrays are legal storage, but an actual callable value representation
@@ -80,7 +88,7 @@ fn zero_length_arrays_reject_each_reachable_callable_wire() {
         "interface IUse { fn take(&self, value: [u64; 0]); }",
         "interface IUse { fn get(&self) -> Result<[[u8; 0]; 2]>; }",
         "struct Data { empty: [u64; 0], stamp: u8 } interface IUse { fn take(&self, value: Data); }",
-        "interface IUse { fn take(&self, value: Option<Array<u8, 0>>); }",
+        "interface IUse { fn take(&self, value: Option<[u8; 0]>); }",
         "interface IUse { fn take(&self, values: &[[u32; 0]]); }",
         "interface IUse { fn fill(&mut self, values: &mut [[u32; 0]]) -> Result<()>; }",
         "struct Data { items: Vec<[u8; 0]> } interface IUse { fn take(&self, value: &Data); }",
@@ -138,11 +146,11 @@ fn zero_length_array_admission_tracks_specialized_fields() {
 fn copied_arrays_compile_and_cross_real_com_thunks() {
     let resolved = graph(
         r#"
-        struct Flags { bits: Array<[bool; 2], 2> }
+        struct Flags { bits: [[bool; 2]; 2] }
         interface IArrays {
-            fn echo(&self, value: Array<bool, 3>) -> Result<[bool; 3]>;
+            fn echo(&self, value: [bool; 3]) -> Result<[bool; 3]>;
             fn record(&self, value: Flags) -> Result<Flags>;
-            fn input(&self, values: &[Array<bool, 3>]) -> Result<u32>;
+            fn input(&self, values: &[[bool; 3]]) -> Result<u32>;
             fn output(&self, values: &mut [[bool; 3]]) -> Result<()>;
         }
     "#,

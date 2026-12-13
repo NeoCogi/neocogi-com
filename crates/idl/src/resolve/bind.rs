@@ -11,8 +11,8 @@ pub(super) fn bind(entries: &mut [ModuleEntry]) -> Result<Vec<Diagnostic>, Resol
         let mut declarations = std::mem::take(&mut entries[index].module.declarations);
         for declaration in &mut declarations {
             let parameters = declaration.parameters.clone();
-            crate::specialize::visit_types(declaration, &mut |ty| {
-                bind_type(index, &parameters, ty, entries, &mut diagnostics);
+            crate::specialize::visit_types_and_bases(declaration, &mut |ty, interface_base| {
+                bind_type(index, &parameters, ty, interface_base, entries, &mut diagnostics);
                 Ok(())
             })?;
         }
@@ -22,16 +22,40 @@ pub(super) fn bind(entries: &mut [ModuleEntry]) -> Result<Vec<Diagnostic>, Resol
 }
 
 /// Assigns semantic ownership once; recursive arguments retain their own scopes.
-fn bind_type(index: usize, parameters: &[String], ty: &mut IdlType, entries: &[ModuleEntry], diagnostics: &mut Vec<Diagnostic>) {
+fn bind_type(index: usize, parameters: &[String], ty: &mut IdlType, interface_base: bool, entries: &[ModuleEntry], diagnostics: &mut Vec<Diagnostic>) {
     match ty {
         IdlType::Named(name) => {
+            let constructor = match name.segments.as_slice() {
+                [local] => unary_constructor(local).map(|constructor| (local, constructor)),
+                _ => None,
+            };
+            if let Some((local, constructor)) = constructor {
+                for argument in &mut name.arguments {
+                    bind_type(index, parameters, argument, false, entries, diagnostics);
+                }
+                if interface_base {
+                    diagnostics.extend(source_error(
+                        "EIDL060",
+                        &name.span,
+                        "an interface base must resolve to a named interface",
+                        "a type constructor cannot supply an interface base",
+                    ).diagnostics);
+                } else if name.arguments.len() == 1 {
+                    let argument = name.arguments.pop().expect("checked intrinsic arity");
+                    *ty = constructor(Box::new(argument));
+                } else {
+                    let error = source_error("EIDL060", &name.span, format!("{local} expects one type argument"), "invalid type arguments");
+                    diagnostics.extend(error.diagnostics);
+                }
+                return;
+            }
             let result = bind_name(index, parameters, name, entries);
             match result {
                 Ok(binding) => name.binding = binding,
                 Err(error) => diagnostics.extend(error.diagnostics),
             }
             for argument in &mut name.arguments {
-                bind_type(index, parameters, argument, entries, diagnostics);
+                bind_type(index, parameters, argument, false, entries, diagnostics);
             }
         }
         IdlType::ComArc(value)
@@ -44,10 +68,22 @@ fn bind_type(index: usize, parameters: &[String], ty: &mut IdlType, entries: &[M
         | IdlType::Slice(value)
         | IdlType::OutputSlice(value)
         | IdlType::Array { element: value, .. } => {
-            bind_type(index, parameters, value, entries, diagnostics);
+            bind_type(index, parameters, value, false, entries, diagnostics);
         }
         IdlType::Unit | IdlType::Scalar(_) | IdlType::String => {}
     }
+}
+
+/// Selects a reserved unary language constructor. Binding uses it after the
+/// common type-argument parser has admitted the complete argument list.
+pub(super) fn unary_constructor(name: &str) -> Option<fn(Box<IdlType>) -> IdlType> {
+    Some(match name {
+        "ComArc" => IdlType::ComArc,
+        "ComWeak" => IdlType::ComWeak,
+        "ComBox" => IdlType::ComBox,
+        "Vec" => IdlType::Vector,
+        _ => return None,
+    })
 }
 
 /// Parameters shadow bare declarations/intrinsics; qualified names always name owners.

@@ -159,7 +159,7 @@ fn ordinary_optional_payload_rules_apply_at_every_use_site() {
         "struct Invalid { value: Option<&mut IUnknown> }",
         "interface Invalid { fn text(&self) -> Result<Option<String>>; }",
         "struct Invalid { child: Option<Invalid> }",
-        "struct Invalid { value: Option<Slice<u8>> }",
+        "struct Invalid { value: Option<[u8]> }",
     ] {
         assert!(
             resolve_modules(vec![parse_module(Path::new("proof/invalid.ncidl"), source).unwrap()]).is_err(),

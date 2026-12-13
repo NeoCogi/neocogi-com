@@ -13,21 +13,20 @@ all consumers.
 | `ComWeak<I>` | Shared weak reference to a closed interface | Used in record and enum fields and method results. Keeps the allocation header live after value destruction. |
 | `ComBox<I>` | Exclusive object owner | By-value method input or explicit owned result |
 | `Vec<T>` | Owned collection of values | Record/enum fields; explicitly indirect, including recursive trees |
-| `Slice<T>` or `[T]` | Unsized sequence referent | Cannot be stored in a record; must be borrowed for a call |
-| `&Slice<T>` or `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
-| `&mut Slice<T>` or `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
-| `Array<T, N>` or `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
+| `[T]` | Unsized sequence referent | Cannot be stored in a record; must be borrowed for a call |
+| `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
+| `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
+| `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
 | `Option<T>` | An ordinary enum from `neocogi.lang` | Ordinary value positions follow the generic enum rules. Method-root interface borrows and optional shared-owner results use the optional call-slot contract. |
 
 `N` is a nonnegative integer literal fitting u32. This does not introduce user
-const parameters or arbitrary const expressions. `Array<T, N>` and `[T; N]`
-normalize before identities are computed, as do `Slice<T>` and `[T]`. A generic
-`fn consume(&self, values: &T)` closed with `T = Slice<u32>` has the same input
+const parameters or arbitrary const expressions. A generic
+`fn consume(&self, values: &T)` closed with `T = [u32]` has the same input
 buffer contract as an explicitly written `&[u32]`.
 
 Ownership does not change with context: `values: &[u32]` is rejected as a record
 field; `values: Vec<u32>` owns the collection. Arrays do not make an owning
-element transferable as a copied result. For example, `Array<String, 2>` may
+element transferable as a copied result. For example, `[String; 2]` may
 be stored in a named value borrowed during a call, but cannot be returned through
 a copied output slot whose temporary text storage dies when the call returns.
 

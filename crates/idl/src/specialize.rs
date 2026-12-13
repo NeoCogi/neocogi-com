@@ -658,7 +658,20 @@ macro_rules! visit_type_roots {
 
 /// Visits each mutable type root once. Recursion belongs to the supplied operation.
 pub(crate) fn visit_types(declaration: &mut Declaration, visit: &mut impl FnMut(&mut IdlType) -> Result<(), ResolutionError>) -> Result<(), ResolutionError> {
-    visit_type_roots!(declaration, [mut], visit, |name| visit_named(name, visit))
+    visit_types_and_bases(declaration, &mut |ty, _| visit(ty))
+}
+
+/// Visits the same type roots while identifying interface bases for binding.
+pub(crate) fn visit_types_and_bases(
+    declaration: &mut Declaration,
+    visit: &mut impl FnMut(&mut IdlType, bool) -> Result<(), ResolutionError>,
+) -> Result<(), ResolutionError> {
+    visit_type_roots!(
+        declaration,
+        [mut],
+        |ty| visit(ty, false),
+        |name| visit_named(name, &mut |ty| visit(ty, true))
+    )
 }
 
 /// A borrowed authored root in either general or named-only syntax storage.

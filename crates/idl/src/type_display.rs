@@ -157,7 +157,7 @@ mod tests {
             ("[u8]", "[u8]"),
             ("&[u8]", "&[u8]"),
             ("&mut [u8]", "&mut [u8]"),
-            ("Array<u8,4>", "[u8; 4]"),
+            ("[u8;4]", "[u8; 4]"),
             ("neocogi::lang::Option<[[u8; 2]; 3]>", "neocogi::lang::Option<[[u8; 2]; 3]>"),
         ] {
             let source = format!("struct Marker<T> {{ value: u8 }} struct Root {{ value: Marker<{argument}> }}");

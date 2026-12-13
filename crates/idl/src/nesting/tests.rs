@@ -17,17 +17,15 @@ fn source_error(source: &str) -> Box<crate::Diagnostic> {
     error
 }
 
-/// Limits count normalized type height, independently of each sugar spelling.
+/// Limits count normalized type height, including readable and writable slices.
 #[test]
-fn normalized_type_height_preserves_boundaries_and_sugar() {
+fn normalized_type_height_preserves_boundaries_for_slices() {
     parse_module(Path::new("proof/limits.ncidl"), &vector(super::TYPE_HEIGHT - 1)).unwrap();
     assert_eq!(source_error(&vector(super::TYPE_HEIGHT)).code, "EIDL068");
     let element = format!("{}u8{}", "Vec<".repeat(super::TYPE_HEIGHT - 2), ">".repeat(super::TYPE_HEIGHT - 2));
     for wrapper in [
         format!("&[{element}]"),
-        format!("&Slice<{element}>"),
         format!("&mut [{element}]"),
-        format!("&mut Slice::<{element}>"),
     ] {
         let text = format!("interface Probe {{ fn put(&self, value: {wrapper}) -> Result<()>; }}");
         parse_module(Path::new("proof/limits.ncidl"), &text).unwrap();
@@ -43,8 +41,6 @@ fn all_recursive_type_spellings_share_the_inline_height_boundary() {
         ("ComArc<", ">"),
         ("ComWeak<", ">"),
         ("ComBox<", ">"),
-        ("Slice<", ">"),
-        ("Array<", ", 1>"),
         ("[", "; 1]"),
         ("[", "]"),
         ("& ", ""),

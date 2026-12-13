@@ -344,16 +344,16 @@ fingerprints, lexical scope, nested types, and retained source names.
 
 ## Collection constructors and borrows
 
-`Vec<T>` is owned variable-length storage. `Slice<T>` and `[T]` describe an
-unsized sequence referent; `&Slice<T>` / `&[T]` borrow readable elements and
-`&mut Slice<T>` / `&mut [T]` are output-only: implementations receive `NcOutputWriter`,
+`Vec<T>` is owned variable-length storage. `[T]` describes an
+unsized sequence referent; `&[T]` borrow readable elements and
+`&mut [T]` are output-only: implementations receive `NcOutputWriter`,
 callers supply `NcOutput`, and only a successfully reported initialized prefix
 becomes native values. Old destination values are not input.
 A record field cannot store either a slice or a borrowed slice. The old field
 spelling `items: &[T]` no longer implicitly creates an owned vector; write
 `items: Vec<T>` instead. Method buffers retain their call-scoped ownership.
 
-`Array<T, N>` and `[T; N]` normalize to the same inline type before signatures,
+`[T; N]` describes the inline type used for signatures,
 specialization, metadata and code generation. `N` is a literal nonnegative u32
 count, not a runtime value or an arbitrary const expression. Generic element
 parameters are supported; const parameters on user-defined templates are not
@@ -369,7 +369,7 @@ of readable and writable buffers. It follows record, enum, array, and sequence
 fields. An unused type argument creates no wire field. NCB retains the ordinary
 zero-count sequence encoding for stored arrays.
 
-A generic method borrowing `&T` may be closed with `T = Slice<u32>`; it then uses
+A generic method borrowing `&T` may be closed with `T = [u32]`; it then uses
 the same buffer contract as `&[u32]`. A slice type argument does not grant storage
 ownership or make an unsized record field valid. Owned vectors break recursive
 layout cycles; arrays and optional inline payloads do not.
@@ -489,7 +489,7 @@ addresses safe; the raw memory obligations above remain part of every call.
 
 ### Copied arrays
 
-`Array<T, N>` and `[T; N]` are copied values when `T` is recursively copied.
+`[T; N]` arrays are copied values when `T` is recursively copied.
 Within a live callable value slot, each fixed array has a positive length.
 These arrays can occur directly in arguments and results, inside copied
 records and enums, and as readable or writable buffer elements. The checked

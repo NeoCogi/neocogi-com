@@ -129,33 +129,6 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
         if name == "Result" {
             return Err(syn::Error::new(path.span, "IDL `Result` is valid only as a method return"));
         }
-        if name == "Array" {
-            input.parse::<Token![<]>()?;
-            let child = value(input, descent + 1)?;
-            input.parse::<Token![,]>()?;
-            let len = length(input)?;
-            if input.peek(Token![,]) {
-                input.parse::<Token![,]>()?;
-            }
-            input.parse::<Token![>]>()?;
-            return child.wrap(path.span, |element| IdlType::Array { element, len });
-        }
-        if matches!(name, "ComArc" | "ComWeak" | "ComBox" | "Vec" | "Slice") {
-            input.parse::<Token![<]>()?;
-            let child = value(input, descent + 1)?;
-            if input.peek(Token![,]) {
-                input.parse::<Token![,]>()?;
-            }
-            input.parse::<Token![>]>()?;
-            return child.wrap(path.span, |child| match name {
-                "ComArc" => IdlType::ComArc(child),
-                "ComWeak" => IdlType::ComWeak(child),
-                "ComBox" => IdlType::ComBox(child),
-                "Vec" => IdlType::Vector(child),
-                "Slice" => IdlType::UnsizedSlice(child),
-                _ => unreachable!("checked intrinsic"),
-            });
-        }
     }
     named(input, path, descent)
 }

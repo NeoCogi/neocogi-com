@@ -82,7 +82,7 @@ fn parameter_renames_preserve_interface_signatures() {
     "#;
     let consumer = r#"
         use positions.library::{IBuffer, IInspect, Payload};
-        interface Object: IBuffer<u32> + IInspect<Payload, Slice<u32>> {}
+        interface Object: IBuffer<u32> + IInspect<Payload, [u32]> {}
     "#;
     assert_same_contract(&graph(before, consumer), &graph(after, consumer));
 }

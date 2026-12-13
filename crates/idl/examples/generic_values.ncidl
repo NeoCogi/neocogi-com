@@ -29,5 +29,5 @@ interface IValues {
     /// Borrows a tagged capability; absence has its own enum tag.
     fn capability(&self, value: &Option<ComArc<IToken>>) -> Result<u32>;
     /// Borrows an array of independently checked optional boolean elements.
-    fn flags(&self, values: &Slice<Option<bool>>) -> Result<u32>;
+    fn flags(&self, values: &[Option<bool>]) -> Result<u32>;
 }
