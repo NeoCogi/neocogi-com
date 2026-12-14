@@ -613,7 +613,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
             assert_eq!(BaseAbi::with_tooltip(source, true, |tip| {
                 assert_eq!(source.with_tooltip(), Ok(47));
                 assert_eq!(writer.update(), Err(NC_E_BUSY));
-                tip.unwrap().value()
+                Option::<neocogi_com_sdk::ComRef<'_, value::LoanAbi>>::from(tip).unwrap().value()
             }), Ok(Ok(23)));
             assert_eq!(writer.update(), Ok(()));
             assert_eq!(BaseAbi::with_tooltip(source, false, |tip| assert!(matches!(tip, neocogi_com_sdk::ComOption::None))), Ok(()));

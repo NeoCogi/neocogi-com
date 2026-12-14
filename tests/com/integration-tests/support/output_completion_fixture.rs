@@ -1,5 +1,6 @@
 //! Shared real-ABI regressions, compiled against independently generated IDL declarations.
 use super::*;
+use neocogi_com_sdk::ComOption;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering::SeqCst},
@@ -108,11 +109,12 @@ impl IComplete for Receiver {
     fn visit_input<R>(
         &self,
         item: ComBox<IItemAbi>,
-        flags: NcCopyFromBufferOffset<'_, bool>,
+        flags: NcCopyFromBufferOffset<'_, ComOption<()>>,
         callback: impl for<'borrow> FnOnce(Result<neocogi_com_sdk::ComOption<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
     ) -> R {
         self.calls.fetch_add(1, SeqCst);
-        callback(Ok(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()).into()))
+        let present = matches!(flags.as_slice().first(), Some(ComOption::Some(())));
+        callback(Ok(present.then(|| item.as_com_ref()).into()))
     }
 }
 
@@ -160,7 +162,8 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
         visits.fetch_add(1, SeqCst);
         Option::<ComRef<'_, IItemAbi>>::from(borrow).unwrap().value().unwrap()
     };
-    let flags = NcCopyFromBufferOffset::new(0, &[true]);
+    // The ABI represents unit with a byte, so this input requires conversion.
+    let flags = NcCopyFromBufferOffset::new(0, &[ComOption::Some(())]);
     let probe = Probe::start(Some(0));
     let failed = ICompleteAbi::with_visit_input(receiver.as_com_ref(), first, flags, visit);
     assert!(probe.finish().attempts > 0);

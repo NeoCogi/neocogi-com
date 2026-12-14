@@ -4,7 +4,7 @@ pub mod contract;
 mod tests {
     use std::cell::RefCell;
     use super::contract::*;
-    use neocogi_com_sdk::{com_object, ComArc, ComOption, ComResult, ComValue, NcValueRef, NcStatus, NcCopyFromBufferOffset, NC_E_INVALID_TAG, NC_E_INVALID_ARG};
+    use neocogi_com_sdk::{com_object, ComArc, ComOption, ComResult, ComValue, DecodedInput, NcValueRef, NcStatus, NcCopyFromBufferOffset, NC_E_INVALID_TAG, NC_E_INVALID_ARG};
 
     /// An independently owned live capability used to check receiver retention.
     #[com_object(IToken)]
@@ -38,7 +38,7 @@ mod tests {
                 MaybeToken::Some(token) => { let result = token.value()?; self.tokens.borrow_mut().push(token); Ok(result) },
             }
         }
-        /// Input buffer elements have already passed the copied enum decoder.
+        /// Receives typed input buffer elements from a matched caller.
         fn flags(&self, values: NcCopyFromBufferOffset<'_, MaybeFlag>) -> Result<u32, NcStatus> { Ok(values.len() as u32) }
         fn outcome(&self, reply: ComResult<ComOption<u32>, NcStatus>) -> Result<ComResult<ComOption<u32>, NcStatus>, NcStatus> {
             if reply == ComResult::Ok(ComOption::Some(99)) {
@@ -145,9 +145,9 @@ mod tests {
         assert_eq!(result.value(), Ok(42));
     }
 
-    /// No nullable-pointer shortcut or unchecked active enum payload survives lowering.
+    /// By-value thunks and explicit raw imports check tags and active payloads.
     #[test]
-    fn invalid_optional_tags_are_rejected_by_generated_thunks() {
+    fn invalid_optional_values_are_rejected_by_checked_imports() {
         let tokens = std::rc::Rc::default();
         let text = std::rc::Rc::default();
         let interface = ::neocogi_com_sdk::ComArc::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
@@ -160,13 +160,12 @@ mod tests {
         assert_eq!(unsafe { ((*view.vtable).number)(view.object, raw, out.as_mut_ptr()) }, NC_E_INVALID_TAG);
         let (mut raw, _storage) = MaybeFlag::None.encode_value(&mut Default::default()).unwrap();
         raw.tag = 9;
-        let mut count = 0;
-        // SAFETY: one initialized raw enum element is readable for this call.
-        assert_eq!(unsafe { ((*view.vtable).flags)(view.object, 0, 1, &raw, &mut count) }, NC_E_INVALID_TAG);
+        // SAFETY: one initialized raw enum element is readable for the import.
+        assert!(matches!(unsafe { DecodedInput::<MaybeFlag>::from_raw(&raw, 1) }, Err(NC_E_INVALID_TAG)));
         let (mut raw, _storage) = MaybeFlag::Some(true).encode_value(&mut Default::default()).unwrap();
-        // A valid Some tag must still validate its recursively lowered boolean.
         raw.payload.some = 2;
-        assert_eq!(unsafe { ((*view.vtable).flags)(view.object, 0, 1, &raw, &mut count) }, NC_E_INVALID_ARG);
+        // SAFETY: Some's raw payload is an initialized u8 that the importer checks.
+        assert!(matches!(unsafe { DecodedInput::<MaybeFlag>::from_raw(&raw, 1) }, Err(NC_E_INVALID_ARG)));
         // A unit variant has no active payload at all. The union may therefore
         // remain uninitialized; only the integer tag is initialized and read.
         let mut absent = core::mem::MaybeUninit::<<MaybeCount as ComValue>::AbiRepr>::uninit();

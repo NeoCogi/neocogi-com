@@ -88,7 +88,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             InterfaceBorrow::Mutable => "Supply two non-null pointers to the exact interface with exclusive target access through the call.",
         },
         AbiArgKind::CopyFromBufferOffset { .. } => {
-            "Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer."
+            "Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer."
         }
         AbiArgKind::OutputBuffer { .. } => {
             "Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read."

@@ -43,7 +43,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
 | Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v27 with tagged interface borrow enums |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v28 with producer-valid readable copied buffers |
 | Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
@@ -709,7 +709,7 @@ identity and canonical encoding. Special class/factory/event IDL roles are absen
 `ComValue` supplies a raw `AbiRepr` and a `KeepAlive` for producer-owned
 temporaries. The source value and `KeepAlive` retain the regions addressed by
 `AbiRepr` through the call.
-Boolean wire fields are bytes checked for 0 or 1. Payload enums decode an integer
+Checked conversion admits Boolean bytes 0 and 1. Payload enums decode an integer
 tag before reading only its selected lowered payload. Records, options, arrays
 and sequences use the same recursive conversion. `ComInlineValue` additionally
 proves self-contained copied wire storage; native `repr(C)` alone is insufficient.
@@ -727,12 +727,20 @@ never the borrowed pointers. An active borrowed enum case carries the same two
 pointer words under [directional interface slots](#directional-interface-slots).
 The `ValueOption` carrier represents an optional copied value.
 
+A matched readable copied buffer supplies valid values of its declared ABI
+element type. The producer guarantees all Boolean values, tags, and active
+fields, alongside live, aligned, immutable storage for the call. The receiver can borrow
+storage in place when the recursive layout proof holds. This is available for
+Boolean values and layout-identical core enums as well as unrestricted scalars.
+Explicit checked raw imports, by-value arguments, and writable output keep
+their checked conversions. The extent must fit in a Rust slice. Length zero
+permits a null element pointer and preserves the logical offset.
+
 One shared conversion budget bounds temporary/acquired storage to 8 MiB,
-one million visited values and depth 64. Allocation is fallible. Recursive
-identity-wire proofs permit unrestricted numeric/direct buffers without per-element
-conversion or allocation; their lengths are not capped by hypothetical conversion
-work. Operation-specific bounds still apply. Inline cycles fail resolution;
-sequence indirection permits finite recursive values. See the
+one million visited values and depth 64. Allocation is fallible. Direct borrows
+use no conversion storage or per-element conversion work. Operation-specific
+bounds still apply. Inline cycles fail resolution; sequence indirection permits
+finite recursive values. See the
 [recursive-value contract](contracts/RECURSIVE_VALUE_CONTRACT.md).
 
 Built-in data interfaces exercise shared ownership and checked native calls:
@@ -829,8 +837,8 @@ Each output is checked and all needed caller capacity is reserved before any
 owning argument is transferred. Implementation thunks settle boxed inputs on entry,
 then validate the writable storage and output shapes before invoking the
 implementation. Converted output buffers prepay the whole capacity's finite
-maximum byte/value/depth cost. Copied inputs and copied scalar or aggregate
-returns use ordinary actual-value accounting. Prepared buffer completion uses
+maximum byte/value/depth cost. Converted copied inputs and copied scalar or
+aggregate returns use ordinary actual-value accounting. Prepared buffer completion uses
 reserved storage and the prepaid conversion budget.
 
 Thunks publish counts only after implementation success and result encoding.

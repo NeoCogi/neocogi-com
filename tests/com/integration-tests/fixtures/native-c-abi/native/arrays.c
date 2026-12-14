@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdint.h>
 
 /* These C layouts are declared independently from the generated Rust wire. */
@@ -51,6 +52,29 @@ int nc_c_exercise_fixed_arrays(void *object, Rotate rotate, Increment increment,
                 }
             }
         }
+    }
+    return 0;
+}
+
+/* A matched C producer supplies the active copied cases and the original address. */
+typedef struct {
+    int64_t tag;
+    union { uint8_t none; uint32_t some; } payload;
+} OptionU32;
+
+typedef int32_t (*ReadOptions)(void *, uint64_t, uint64_t, const OptionU32 *, uint64_t, uint32_t *);
+
+int nc_c_exercise_option_buffer(void *object, ReadOptions read, size_t size, size_t align, size_t payload_offset) {
+    if (sizeof(OptionU32) != size || _Alignof(OptionU32) != align || offsetof(OptionU32, payload) != payload_offset) {
+        return 1;
+    }
+    const OptionU32 values[] = {{.tag = 1, .payload.some = 42}, {.tag = 0}};
+    uint32_t value = 0;
+    if (read(object, 9, 2, values, (uint64_t)(uintptr_t)values, &value) != 0 || value != 42) {
+        return 2;
+    }
+    if (read(object, 9, 0, NULL, 0, &value) != 0 || value != 0) {
+        return 3;
     }
     return 0;
 }

@@ -379,8 +379,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 let ptr = buffer_ptr_ident(ident);
                 let values = buffer_values_ident(ident);
                 quote! {
-                    // SAFETY: initialized input is checked before native access;
-                    // identity borrowing additionally requires the codec proof.
+                    // SAFETY: the producer supplies live, aligned storage and valid wire values.
+                    // A direct borrow also requires the matching layout proof.
                     let #values = match unsafe { #nc::DecodedInput::<#element_ty>::from_call(#ptr, #len) } {
                         ::core::result::Result::Ok(#values_local) => #values_local,
                         ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),

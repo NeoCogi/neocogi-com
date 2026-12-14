@@ -105,6 +105,7 @@ mod fixed_arrays {
     /// A real buffer element containing two fixed arrays.
     type Rows = [[u32; 2]; 2];
     type RowWire = <Rows as ComValue>::AbiRepr;
+    type OptionWire = <neocogi_com_sdk::ComOption<u32> as ComValue>::AbiRepr;
 
     // Independent C signature declarations exercise these exact generated slots.
     unsafe extern "C" {
@@ -113,6 +114,13 @@ mod fixed_arrays {
             rotate: unsafe extern "C" fn(*mut c_void, Direct, *mut Direct) -> NcStatus,
             increment: unsafe extern "C" fn(*mut c_void, Record, *mut Record) -> NcStatus,
             transfer: unsafe extern "C" fn(*mut c_void, u64, u64, *const RowWire, u64, u64, *mut RowWire, *mut u64) -> NcStatus,
+        ) -> i32;
+        fn nc_c_exercise_option_buffer(
+            object: *mut c_void,
+            read: unsafe extern "C" fn(*mut c_void, u64, u64, *const OptionWire, u64, *mut u32) -> NcStatus,
+            size: usize,
+            align: usize,
+            payload_offset: usize,
         ) -> i32;
     }
 
@@ -142,6 +150,41 @@ mod fixed_arrays {
             }
             Ok(())
         }
+
+        fn read_options(&self, input: NcCopyFromBufferOffset<'_, neocogi_com_sdk::ComOption<u32>>, address: u64) -> Result<u32, NcStatus> {
+            use neocogi_com_sdk::ComOption;
+            if input.offset() != 9 {
+                return Err(NC_E_OUT_OF_RANGE);
+            }
+            let values = input.as_slice();
+            match values {
+                [] => Ok(0),
+                [ComOption::Some(value), ComOption::None] if values.as_ptr().addr() as u64 == address => Ok(*value),
+                _ => Err(neocogi_com_sdk::NC_E_INVALID_ARG),
+            }
+        }
+    }
+
+    /// Both generated callers pass the original enum buffer. Empty calls still carry the offset.
+    #[test]
+    fn native_c_borrows_copied_options_without_conversion() {
+        use core::mem::{align_of, offset_of, size_of};
+        use neocogi_com_sdk::ComOption;
+
+        let owner = ComArc::<INativeArraysAbi>::new(Arrays);
+        let values = [ComOption::Some(42u32), ComOption::None];
+        assert_eq!(owner.read_options(NcCopyFromBufferOffset::new(9, &values), values.as_ptr().addr() as u64), Ok(42));
+        let raw = owner.as_raw();
+        // SAFETY: the owner, exact vtable and C-created input arrays live through the calls.
+        assert_eq!(unsafe {
+            nc_c_exercise_option_buffer(
+                raw.object,
+                (*raw.vtable).read_options,
+                size_of::<OptionWire>(),
+                align_of::<OptionWire>(),
+                offset_of!(OptionWire, payload),
+            )
+        }, 0);
     }
 
     /// Strict C calls by-value slots and walks a two-element buffer by C stride.

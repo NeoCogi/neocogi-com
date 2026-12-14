@@ -93,12 +93,10 @@ mod unit_tests {
             // SAFETY: only legal u8 storage contains a semantically bad leaf.
             assert_eq!(unsafe { ((*raw.vtable).mixed)(raw.object,bad,result.as_mut_ptr()) },NC_E_INVALID_ARG);
         }
-        let invalid=[0u8,4,0];
-        let mut wire_output=[99u8;3];
-        let mut written=99;
-        assert_eq!(unsafe { ((*raw.vtable).buffers)(raw.object,0,3,invalid.as_ptr(),0,3,wire_output.as_mut_ptr(),&mut written) },NC_E_INVALID_ARG);
-        assert_eq!(wire_output,[99;3]);
         assert_eq!(calls.get(),accepted);
+        let invalid=[0u8,4,0];
+        // SAFETY: all three raw unit elements are readable u8 storage.
+        assert!(matches!(unsafe { DecodedInput::<()>::from_raw(invalid.as_ptr(),3) },Err(NC_E_INVALID_ARG)));
         let (_,guard)=mixed.encode_value(&mut ValueBudget::new(0,5,2)).unwrap();
         let _=guard;
         assert!(matches!(mixed.encode_value(&mut ValueBudget::new(0,4,2)),Err(NC_E_OUT_OF_RANGE)));

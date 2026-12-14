@@ -25,13 +25,13 @@ ordinary generic enum, not another aggregate category. Text is
 UTF-8 byte storage. A sequence is a collection of values, including a sequence
 of bytes; it is not implicitly an opaque binary blob.
 
-Every boundary conversion follows the same rules:
+Checked conversions follow these rules:
 
 * Booleans use raw bytes, and only 0 and 1 decode successfully.
 * Nested unit `()` uses one raw byte; only zero decodes successfully. It is
   eligible in copied records, enum payloads, ordinary ComOption, arrays and buffers.
   Native unit is zero-sized, so unit and unit arrays never borrow wire storage
-  directly. Conversion buffers require allocation support. Each unit still
+  directly. Converting a nonempty buffer of unit requires allocation support. Each unit still
   consumes one logical value in the shared count/depth budget.
 * An enum uses an integer tag and raw payload storage. Decode matches the tag
   before reading the selected payload. Inactive payloads are never read.
@@ -46,9 +46,9 @@ An omitted return or an explicit `-> ()` has only a call status. A
 named unit-containing result has real checked output storage. Bare unit method
 parameters remain excluded; nested value support does not add that input form.
 
-Application values and wire values are different types. A wire descriptor never
-points at application records whose layout or bit-pattern validity differs from
-that of raw records. The synchronous call guard retains both the source borrow
+The raw wire types describe the C records used at call boundaries. A direct
+readable buffer can borrow Rust values whose layout and initialized active
+fields satisfy that raw representation. The synchronous call guard retains the source borrow
 and typed temporary storage for converted indirect elements. No `Any` registry,
 erased allocation list, or shared mutable parent object is involved.
 
@@ -118,13 +118,13 @@ and recursively lowered active payload. There is no `ChoiceAbi` application
 wrapper, public `ChoiceTag`/`ChoicePayload`, or wrapper conversion API.
 Interface markers such as `IWidgetAbi` remain a separate object contract.
 
-Copied capability means the codec's wire is self-contained. It does **not**
-promise stable native Rust enum layout. `AbiType` supplies nominal metadata;
-`ComInlineValue` proves the codec's copied capability. Application-memory layout
-tables are not published: concrete wire records, checked conversions, and the
-recursive `BORROW_ABI_REPR` proof own the foreign-storage contract. Generated calls
-must continue encoding/decoding even when native and wire sizes happen to match.
-This permits separately compiled libraries to use different Rust layouts.
+Copied capability means the codec's wire is self-contained. `AbiType` supplies
+nominal metadata and `ComInlineValue` proves the codec's copied capability.
+Layout and validity proofs govern direct storage access. Equal sizes alone
+supply neither proof. Checked imports and writable output require
+`BORROW_ABI_REPR` for direct access, including the unrestricted bit-pattern
+guarantee. Matched read-only inputs can use the separate layout proof with
+producer-supplied value validity. Types with differing layouts still convert.
 
 Unknown payload-enum tags are expressible only in raw wire storage and fail
 before the payload is read. Unit/integer enum newtypes retain their separate
@@ -266,8 +266,8 @@ recursive accounting unless their unsafe implementation supplies these proofs.
 Permanent tests cover exact counts/depths, mixed fixed and dynamic records,
 booleans in arrays, enum alternatives with different costs, buffer totals, and
 an optional value whose largest shape exceeds the default depth while its absent
-shape still succeeds. Numeric arrays also prove pointer identity; arrays that
-contain booleans remain on the checked conversion path.
+shape still succeeds. Tests also verify pointer identity for matching readable
+arrays and checked acquisition of Boolean values from explicit raw imports.
 
 ## Closed types and inferred persistence
 
@@ -403,10 +403,13 @@ converted wire is self-contained. Generated wrappers encode before calling the
 vtable; generated thunks decode before invoking application methods. A successful
 foreign result is recursively validated before the wrapper returns it.
 
-Readable buffers contain checked raw element representations. Identity input
-borrowing requires an explicit recursive layout/validity proof; restricted bool
-and payload-enum elements use bounded conversion storage. A retained native
-`Vec` must still keep its source borrowed while its identity wire view exists.
+A matched readable buffer borrows live, aligned, producer-valid elements for
+the call. The producer supplies valid Boolean values, enum tags and active
+fields. A recursively proven matching layout allows direct borrowing, including
+Boolean and eligible `ComOption` and `ComResult` elements. Fallback conversion
+uses bounded temporary storage for nonempty input. Zero elements require no
+allocation or pointer access, and their logical offset still reaches the
+method. Direct borrowing keeps the source immutable and live throughout the call.
 
 Outputs use fresh write-only slots and a separate initialized-prefix count.
 The caller never supplies old destination contents as input. Both identity
@@ -421,9 +424,9 @@ Shared recursive conversion charges actual selected fields against the enclosing
 budget. Converted output buffers reserve a finite element maximum for their whole
 capacity before dispatch. Copied returns use ordinary actual-value accounting.
 
-External native adapters must explicitly implement the generated contract's
-checked wire semantics. Native C layout alone does not prove restricted field
-validity. IDL owns no native packing, alignment, or external-field mode. See the
+External native adapters supply the values and storage required by the declared
+call. Use checked raw import to test raw proposals before forwarding them to a
+matched readable buffer. IDL owns no native packing, alignment, or external-field mode. See the
 [current ABI entrypoint](../abi.md) for binary versions.
 
 ## Current IDL spelling and supported use sites
@@ -486,11 +489,11 @@ exclusive and weak object capabilities.
 
 | Contract | Executed proof |
 | --- | --- |
-| Nested booleans never become unchecked Rust values | [Copied argument, enum payload, and readable/writable buffer thunks](../../tests/com/integration-tests/checked_values.rs) receive literal invalid raw bytes and return errors. |
+| Checked paths reject invalid Boolean bytes | [By-value, explicit raw import, and writable buffer checks](../../tests/com/integration-tests/checked_values.rs) receive invalid raw values and report errors. |
 | Only the selected enum/optional payload is read | [Core value tests](../../crates/core/tests/recursive_values.rs) cover uninitialized absent payloads; copied enum tests cover unknown tags. |
 | Recursion is explicit and bounded | [IDL resolution tests](../../crates/idl/tests/resolution.rs) reject inline cycles; compiled generated bindings round-trip recursive trees and reject cyclic raw pointers. |
 | Sibling fields share resource limits | Core and generated-binding tests exceed cumulative text/storage or depth budgets; zero-sized elements still consume work. |
-| Numeric buffers remain direct borrows | Pointer-identity assertions prove numeric record and writable scalar buffers retain the original allocation; boolean-bearing records use separate storage. |
+| Matched read-only buffers preserve the source address | The no-default consumer and independent C test cover direct input, checked import, and zero-count admission. |
 | Borrowed values cannot escape the call | [IDL resolution](../../crates/idl/tests/resolution.rs) checks source ownership positions; [compile-fail fixtures](../../tests/com/integration-tests/ui.rs) check receiver and source-guard lifetimes. |
 | Acquired values survive producer storage | [Generated COM calls](../../tests/com/integration-tests/borrowed_values.rs) retain nested strings after source mutation/drop, accept static producer data without a static receiver borrow, and replace empty/repeated messages. |
 | Failed buffer acquisition does not leak an owned result | [Foreign-style lifecycle test](../../tests/com/integration-tests/borrowed_calls.rs) transfers a real reference beside an invalid byte and checks its release plus destination preservation. |
@@ -508,9 +511,10 @@ Within a live callable value slot, each fixed array has a positive length.
 These arrays can occur directly in arguments and results, inside copied
 records and enums, and as readable or writable buffer elements. The checked
 `ValueArray<T::AbiRepr, N>`
-codec validates every element; a `[bool; N]` is never reconstructed from foreign
-bytes as a native Rust boolean array. Owning elements still require borrowing a
-named aggregate; a fixed length does not remove their ownership obligations.
+codec validates every element on the checked path. A matched read-only buffer
+can borrow fixed-array elements directly when the producer and recursive
+layout proof establish the validity of the Rust array. Owning elements still
+require borrowing a named aggregate.
 
 Intrinsic array ABI identity is SHA-256 of the 16 ASCII bytes `neocogi.array:v1`, a little-endian
 u32 element ABI tag, a little-endian u64 length, and a 32-byte element aggregate

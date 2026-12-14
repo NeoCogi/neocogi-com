@@ -1,9 +1,9 @@
 //! Borrowed native-value views for readable interface arguments.
 //!
 //! This view groups a logical offset with an already-valid shared slice. Generated
-//! callers retain direct or converted wire storage in [`crate::EncodedInput`];
-//! implementations use [`crate::DecodedInput`] to validate raw input before providing its
-//! native values to an implementation. The guard remains alive throughout the call.
+//! callers retain direct or converted wire storage in [`crate::EncodedInput`].
+//! [`crate::DecodedInput`] borrows matching producer-valid elements or converts
+//! them into native storage. The guard remains alive throughout the call.
 //! Output uses the separate `NcOutput` and `NcOutputWriter` types.
 
 /// Call-scoped readable buffer parameter with an explicit source offset.

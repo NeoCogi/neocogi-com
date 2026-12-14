@@ -3,7 +3,7 @@
 mod tests {
     use super::*;
     use std::cell::Cell;
-    use neocogi_com_sdk::{com_object, ComArc, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, ValueArray, NC_E_INVALID_ARG};
+    use neocogi_com_sdk::{com_object, ComArc, DecodedInput, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, ValueArray, NC_E_INVALID_ARG};
 
     /// Counts accepted input calls, so validation failures cannot hide dispatch.
     #[com_object(IArrays)]
@@ -20,7 +20,7 @@ mod tests {
         }
         /// Preserves arrays inside copied structs as well as direct arrays.
         fn record(&self, value: Flags) -> Result<Flags, NcStatus> { Ok(value) }
-        /// Decodes each array element through the normal checked input buffer.
+        /// Receives the caller's matched array buffer.
         fn input(&self, values: NcCopyFromBufferOffset<'_, [bool; 3]>) -> Result<u32, NcStatus> {
             let decoded = values.as_slice();
             self.accepted.set(self.accepted.get() + decoded.len());
@@ -47,12 +47,11 @@ mod tests {
         let raw = arrays.as_raw();
         let bad = ValueArray { elements: [0u8, 2, 1] };
         let mut out = core::mem::MaybeUninit::uninit();
-        let mut count = 99u32;
         // SAFETY: all wire storage and the object/table pair are live. The bad
         // byte is legal u8 storage and must never become an unchecked Rust bool.
         unsafe {
             assert_eq!(((*raw.vtable).echo)(raw.object, bad, out.as_mut_ptr()), NC_E_INVALID_ARG);
-            assert_eq!(((*raw.vtable).input)(raw.object, 0, 1, &bad, &mut count), NC_E_INVALID_ARG);
+            assert!(matches!(DecodedInput::<[bool; 3]>::from_raw(&bad, 1), Err(NC_E_INVALID_ARG)));
         }
         assert_eq!(calls.get(), 2);
     }

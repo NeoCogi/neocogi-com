@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    194u8, 6u8, 74u8, 228u8, 249u8, 207u8, 226u8, 183u8, 86u8, 165u8, 110u8, 210u8,
-    155u8, 51u8, 98u8, 255u8, 128u8, 41u8, 193u8, 1u8, 160u8, 189u8, 173u8, 235u8, 103u8,
-    11u8, 91u8, 170u8, 12u8, 9u8, 44u8, 113u8,
+    227u8, 207u8, 67u8, 221u8, 79u8, 65u8, 254u8, 3u8, 7u8, 180u8, 142u8, 194u8, 66u8,
+    209u8, 170u8, 21u8, 223u8, 204u8, 13u8, 33u8, 36u8, 109u8, 153u8, 113u8, 193u8,
+    125u8, 131u8, 202u8, 148u8, 85u8, 213u8, 136u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -88,19 +88,26 @@ const _: () = {
         }
     };
     unsafe impl crate::ComValue for DiagnosticInfo {
-        const BORROW_ABI_REPR: ::core::primitive::bool = {
+        const BORROW_MATCHED_ABI_REPR: ::core::primitive::bool = {
             let mut valid = true;
-            valid = valid && <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR;
             valid = valid
-                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+                && (<crate::NcStatus as crate::ComValue>::BORROW_MATCHED_ABI_REPR
+                    || <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR);
             valid = valid
-                && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
+                && (<::core::primitive::u64 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
+                    || <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR);
             valid = valid
-                && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
+                && (<::core::primitive::u32 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
+                    || <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR);
             valid = valid
-                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+                && (<::core::primitive::u32 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
+                    || <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR);
             valid = valid
-                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+                && (<::core::primitive::u64 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
+                    || <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR);
+            valid = valid
+                && (<::core::primitive::u64 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
+                    || <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR);
             valid = valid
                 && ::core::mem::size_of::<Self>()
                     == ::core::mem::size_of::<<Self as crate::ComValue>::AbiRepr>();
@@ -137,6 +144,21 @@ const _: () = {
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, path_len
                     );
+            valid
+        };
+        const BORROW_ABI_REPR: ::core::primitive::bool = {
+            let mut valid = <Self as crate::ComValue>::BORROW_MATCHED_ABI_REPR;
+            valid = valid && <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
             valid
         };
         const FIXED_COST: ::core::option::Option<crate::ValueCost> = crate::ValueCost::aggregate(
@@ -563,7 +585,7 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"\xD1:2a\xB9\x0E\xF5\x99\x1A\xBB\xE73\xD3\x9C+\xAB\x87f\x81_\xE3\x9F\x9Ah\x7F\xD9\x9Cg@+\xBCt",
+            b"N\x0F\x8C\x96\xE5\xFEg?\xA6\xDD\xA2`!\xB3\xB03\x8BH^^\t*qw*\x9E/H\x9B8?\xA2",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {}
@@ -641,9 +663,9 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        137u8, 104u8, 182u8, 217u8, 199u8, 231u8, 27u8, 131u8, 114u8, 168u8, 152u8,
-        132u8, 62u8, 193u8, 217u8, 212u8, 53u8, 212u8, 111u8, 233u8, 11u8, 162u8, 183u8,
-        188u8, 65u8, 183u8, 154u8, 112u8, 240u8, 43u8, 71u8, 245u8,
+        173u8, 153u8, 46u8, 89u8, 124u8, 116u8, 246u8, 149u8, 179u8, 241u8, 69u8, 32u8,
+        78u8, 88u8, 187u8, 17u8, 207u8, 126u8, 0u8, 4u8, 167u8, 51u8, 45u8, 111u8, 81u8,
+        86u8, 141u8, 60u8, 225u8, 178u8, 4u8, 53u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
@@ -1192,7 +1214,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1264,7 +1286,7 @@ pub struct IDeserializerVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
@@ -1294,7 +1316,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
-    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -2143,7 +2165,7 @@ const _: () = {
 impl IDeserializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x11}\x88*\xCF\xEE\xD2R\\\xDB\x82]\xF2\x8AC\xE5\xE1\xAA\xD1:\\\xED\xE1\0\xDF(\xF6.\xDC\x9AN!",
+        b"A\xC3\x993\t\xEB\xA9D\x82%\xAF:\x0FZ;\x04`k\x97\xF6\x1D\x9A\x99}\x80U\x02\xC4(\xF1{\x13",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 24usize] = [
@@ -2570,9 +2592,9 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        167u8, 185u8, 238u8, 203u8, 205u8, 221u8, 140u8, 233u8, 138u8, 20u8, 34u8, 41u8,
-        108u8, 151u8, 53u8, 83u8, 83u8, 173u8, 50u8, 61u8, 61u8, 12u8, 109u8, 10u8,
-        194u8, 216u8, 147u8, 123u8, 99u8, 176u8, 25u8, 4u8,
+        245u8, 116u8, 157u8, 226u8, 129u8, 251u8, 215u8, 236u8, 27u8, 53u8, 80u8, 179u8,
+        118u8, 94u8, 13u8, 50u8, 22u8, 232u8, 24u8, 20u8, 248u8, 242u8, 15u8, 148u8,
+        22u8, 124u8, 37u8, 242u8, 66u8, 111u8, 178u8, 230u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
@@ -2854,7 +2876,7 @@ const _: () = {
 impl ISerializationDiagnosticsAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x1B\x8B\x14\x0B\xA4\xB3\x9D\x13\xC4\xAAM\xB9H\xEA6A?\x96\x8C;\xA2\xE5\x95\xDB\x84\"\x92\xB2\xEFB\x82\xAF",
+        b"g\n\x11R\x96B\xB26\x08\x12JF\x16y\x07\x98\xA6\xD1|\x9D\xB2\x99\xF6\xA9\x05\x87\x0F\x07\xDC\xA2>\x1E",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -2870,7 +2892,7 @@ impl ISerializationDiagnosticsAbi {
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(
                     crate::NcAbiType::Aggregate(
                         crate::NcAbiDigest::from_static(
-                            b"\xD1:2a\xB9\x0E\xF5\x99\x1A\xBB\xE73\xD3\x9C+\xAB\x87f\x81_\xE3\x9F\x9Ah\x7F\xD9\x9Cg@+\xBCt",
+                            b"N\x0F\x8C\x96\xE5\xFEg?\xA6\xDD\xA2`!\xB3\xB03\x8BH^^\t*qw*\x9E/H\x9B8?\xA2",
                         ),
                     ),
                 ),
@@ -2947,9 +2969,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        7u8, 160u8, 165u8, 74u8, 205u8, 99u8, 25u8, 147u8, 127u8, 135u8, 23u8, 99u8,
-        82u8, 169u8, 214u8, 224u8, 99u8, 22u8, 66u8, 77u8, 172u8, 140u8, 152u8, 175u8,
-        142u8, 94u8, 192u8, 169u8, 238u8, 203u8, 161u8, 12u8,
+        87u8, 238u8, 112u8, 143u8, 23u8, 18u8, 100u8, 70u8, 100u8, 19u8, 57u8, 4u8, 17u8,
+        14u8, 249u8, 183u8, 81u8, 103u8, 45u8, 9u8, 48u8, 78u8, 48u8, 171u8, 119u8,
+        182u8, 122u8, 107u8, 183u8, 143u8, 193u8, 167u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3029,7 +3051,7 @@ pub struct ISerializationFormatVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `max_depth` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
@@ -3211,7 +3233,7 @@ const _: () = {
 impl ISerializationFormatAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"`.\x15\xD1c17\xD1\xF5\x8A\xC2\x9B\x8C\xAA\xF5\xBE\xAE+\x82\xF56\xA3@\xBC\x12\xD8\xA0\xCFC\xD8\xDFK",
+        b"\xB5uQ\x83\\\xC2fqAk\xCC\t\x9Ar\xAB\x16js\x8A\xBF\xCC\xEF\x97\x1B!\xED)?\x8B)x\n",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3349,9 +3371,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        222u8, 218u8, 226u8, 68u8, 106u8, 5u8, 93u8, 110u8, 244u8, 65u8, 226u8, 151u8,
-        50u8, 55u8, 151u8, 75u8, 5u8, 154u8, 61u8, 82u8, 211u8, 15u8, 128u8, 59u8, 68u8,
-        60u8, 155u8, 73u8, 223u8, 21u8, 24u8, 159u8,
+        65u8, 168u8, 171u8, 135u8, 129u8, 210u8, 228u8, 211u8, 236u8, 144u8, 146u8,
+        194u8, 85u8, 225u8, 169u8, 253u8, 189u8, 7u8, 42u8, 233u8, 3u8, 108u8, 15u8,
+        180u8, 51u8, 51u8, 171u8, 46u8, 206u8, 87u8, 215u8, 15u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3557,7 +3579,7 @@ const _: () = {
 impl ISerializationOutputAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xAE\xF3\xFA\xEE\xB7:\x85\xE16\x8E\xA0\xA4!j\x0E\xB7\xC4\xCE\xE6\xB5N\xEDj9\xEB\xDC~\xA6Y\x16\xC8N",
+        b"\xF5\x9D\xF5F\xA7@p7\x94\xC8\xA2\xD7\xCF\xF5\xBF@'\xD7\xED\xB3\x7FL\x91\x9FT\xC8\n\x86q5'\xCB",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3621,9 +3643,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        212u8, 176u8, 217u8, 68u8, 190u8, 33u8, 20u8, 77u8, 109u8, 41u8, 115u8, 106u8,
-        82u8, 13u8, 80u8, 88u8, 113u8, 29u8, 255u8, 235u8, 170u8, 32u8, 193u8, 210u8,
-        107u8, 247u8, 147u8, 92u8, 230u8, 220u8, 150u8, 27u8,
+        200u8, 77u8, 60u8, 41u8, 81u8, 71u8, 137u8, 154u8, 214u8, 156u8, 35u8, 24u8,
+        231u8, 174u8, 197u8, 207u8, 79u8, 10u8, 11u8, 13u8, 182u8, 131u8, 248u8, 207u8,
+        26u8, 58u8, 9u8, 246u8, 4u8, 89u8, 92u8, 74u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3693,7 +3715,7 @@ pub struct ISerializationPluginVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, `out` receives `crate :: ComArc < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
@@ -3829,7 +3851,7 @@ const _: () = {
 impl ISerializationPluginAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x89e\x8FY.\xEF\x02\xBC\xCD\r\"g\xF6<;\xBF\x0E\x19\x8C\xC6\xE3Q@\xE8\x17\xB1oQ6E\xD1q",
+        b"\xEC\xFE[9|#\x90(\x1E>\xA9\xFC6I\xE5\xAD\"\xE0q\x0E\xC5\xDE\xB6iK\xA4R\n\x11\xBA]\xDF",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3891,9 +3913,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        199u8, 203u8, 107u8, 255u8, 195u8, 41u8, 64u8, 218u8, 13u8, 121u8, 64u8, 84u8,
-        160u8, 103u8, 63u8, 182u8, 16u8, 89u8, 55u8, 206u8, 20u8, 249u8, 22u8, 177u8,
-        99u8, 207u8, 156u8, 51u8, 165u8, 153u8, 184u8, 166u8,
+        87u8, 51u8, 14u8, 160u8, 177u8, 91u8, 48u8, 246u8, 164u8, 196u8, 95u8, 231u8,
+        10u8, 140u8, 8u8, 191u8, 181u8, 50u8, 75u8, 197u8, 16u8, 121u8, 45u8, 150u8,
+        93u8, 245u8, 55u8, 52u8, 105u8, 58u8, 208u8, 130u8,
     ];
 }
 /// An optional serializer capability for producing values before their sequence order is known.
@@ -4001,8 +4023,8 @@ pub struct ISerializationSequenceAssemblyVTable {
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///- `order` uses ABI storage `* const < :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u32 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
-    ///- `values` uses ABI storage `* const < :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u32 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `order` uses ABI storage `* const < :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u32 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
+    ///- `values` uses ABI storage `* const < :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u32 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4186,7 +4208,7 @@ const _: () = {
 impl ISerializationSequenceAssemblyAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xB2\x02\xD0F\x88E\xF7F\0e\xCE\xBF\xBD\t.\xF4\x9B\x8D}\xD8\xA1W\xB3\x08\xB9\xF9\xB0\x7F\xD4\xB03d",
+        b"p\x85\xCCv\xC1\x91\xBD\xF8\xE9\x14N\x19\rP\xC6\xC0\xCD\xE8;\xEBU~\x9F,\x8Do\x1F\xBF\xF0\xA1\xB4B",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -4300,9 +4322,9 @@ impl ISerializationSequenceAssemblyAbi {
 impl ISerializationSequenceAssemblyAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        18u8, 9u8, 232u8, 220u8, 75u8, 142u8, 126u8, 134u8, 101u8, 156u8, 205u8, 150u8,
-        69u8, 123u8, 155u8, 155u8, 246u8, 157u8, 186u8, 153u8, 100u8, 60u8, 140u8, 67u8,
-        233u8, 143u8, 112u8, 143u8, 190u8, 249u8, 88u8, 9u8,
+        83u8, 183u8, 34u8, 56u8, 246u8, 166u8, 5u8, 214u8, 1u8, 33u8, 70u8, 22u8, 122u8,
+        25u8, 125u8, 12u8, 14u8, 237u8, 36u8, 182u8, 141u8, 170u8, 184u8, 96u8, 81u8,
+        100u8, 179u8, 17u8, 106u8, 70u8, 135u8, 114u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -4717,7 +4739,7 @@ pub struct ISerializerVTable {
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///- `value` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `value` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4785,7 +4807,7 @@ pub struct ISerializerVTable {
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4854,7 +4876,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4883,7 +4905,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
-    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -5547,7 +5569,7 @@ const _: () = {
 impl ISerializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"0\xC8\x89\x1C\xCD\xE6XF\xD9\xB8\x94:\xBA\xFC\xF7\x86A\x139\xDD\xA20\x81\x83\xC5\xF1\xDB\xCE\x7F\xB15m",
+        b"+weSP\x05*\x89\x9D\x91n\0\xBAJ\xA5\x91r\x17\xDA\x1ER\x05<\x17\xE2X\x04\x13\x82B,T",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 21usize] = [
@@ -6052,8 +6074,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        62u8, 58u8, 196u8, 120u8, 14u8, 231u8, 126u8, 255u8, 118u8, 145u8, 145u8, 114u8,
-        165u8, 231u8, 74u8, 254u8, 127u8, 22u8, 162u8, 58u8, 123u8, 113u8, 196u8, 132u8,
-        165u8, 186u8, 112u8, 148u8, 31u8, 66u8, 146u8, 33u8,
+        240u8, 150u8, 36u8, 174u8, 11u8, 183u8, 139u8, 100u8, 155u8, 108u8, 192u8, 92u8,
+        218u8, 170u8, 197u8, 16u8, 27u8, 142u8, 43u8, 203u8, 181u8, 159u8, 205u8, 231u8,
+        200u8, 103u8, 63u8, 137u8, 3u8, 29u8, 139u8, 108u8,
     ];
 }

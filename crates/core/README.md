@@ -105,10 +105,10 @@ policy belong in other crates.
 storage. `NcValueRef::new(&value)?` keeps that storage alive through a synchronous
 call; `to_owned()` recursively checks fields and acquires receiver-owned data.
 `ComInlineValue` additionally permits self-contained copied results and buffers.
-Booleans and enum tags are validated before typed values are constructed, even
-inside nested ordinary records. Numeric buffers can borrow in place only when
-all fields prove identical layout and unrestricted contents. See the normative
-[recursive value contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/RECURSIVE_VALUE_CONTRACT.md).
+Checked conversion validates Boolean values and enum tags before constructing
+Rust values. Matched read-only buffers can use the same storage when the layout
+proof holds and the producer supplies valid values. Empty inputs need no
+allocator. See the [recursive value contract](../../docs/contracts/RECURSIVE_VALUE_CONTRACT.md).
 
 ## Descriptor text validation
 

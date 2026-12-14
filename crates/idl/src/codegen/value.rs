@@ -255,7 +255,7 @@ pub(crate) fn expand(
         maximum_costs[0].clone()
     };
     let borrow_wire = if !is_enum && inline {
-        let fields = cases.iter().flat_map(|case| case.fields.iter()).map(|field| &field.ty);
+        let fields = cases.iter().flat_map(|case| case.fields.iter()).map(|field| &field.ty).collect::<Vec<_>>();
         let offsets = cases.iter().flat_map(|case| case.fields.iter().enumerate()).map(|(index, field)| {
             let application = field.ident.as_ref().map(|name| quote! { #name }).unwrap_or_else(|| {
                 let index = syn::Index::from(index);
@@ -266,14 +266,22 @@ pub(crate) fn expand(
         });
         // Sibling breadth must not become a recursively nested Syn binary tree.
         // Each statement remains shallow and preserves left-to-right short circuit.
-        quote! { const BORROW_ABI_REPR: ::core::primitive::bool = {
-            let mut valid = true;
-            #(valid = valid && <#fields as #nc::ComValue>::BORROW_ABI_REPR;)*
-            valid = valid && ::core::mem::size_of::<Self>() == ::core::mem::size_of::<<Self as #nc::ComValue>::AbiRepr>();
-            valid = valid && ::core::mem::align_of::<Self>() == ::core::mem::align_of::<<Self as #nc::ComValue>::AbiRepr>();
-            #(valid = valid && #offsets;)*
-            valid
-        }; }
+        quote! {
+            const BORROW_MATCHED_ABI_REPR: ::core::primitive::bool = {
+                let mut valid = true;
+                #(valid = valid && (<#fields as #nc::ComValue>::BORROW_MATCHED_ABI_REPR || <#fields as #nc::ComValue>::BORROW_ABI_REPR);)*
+                valid = valid && ::core::mem::size_of::<Self>() == ::core::mem::size_of::<<Self as #nc::ComValue>::AbiRepr>();
+                valid = valid && ::core::mem::align_of::<Self>() == ::core::mem::align_of::<<Self as #nc::ComValue>::AbiRepr>();
+                #(valid = valid && #offsets;)*
+                valid
+            };
+            const BORROW_ABI_REPR: ::core::primitive::bool = {
+                // Checked imports and outputs also need every field to accept unrestricted bits.
+                let mut valid = <Self as #nc::ComValue>::BORROW_MATCHED_ABI_REPR;
+                #(valid = valid && <#fields as #nc::ComValue>::BORROW_ABI_REPR;)*
+                valid
+            };
+        }
     } else {
         quote! {}
     };

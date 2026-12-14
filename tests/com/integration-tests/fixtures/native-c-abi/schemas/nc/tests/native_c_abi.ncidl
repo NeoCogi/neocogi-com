@@ -16,6 +16,7 @@ interface INativeArrays {
     fn rotate(&self, value: [u32; 3]) -> [u32; 3];
     fn increment(&self, record: NativeArrayRecord) -> NativeArrayRecord;
     fn transfer(&self, input: &[[[u32; 2]; 2]], output: &mut [[[u32; 2]; 2]]);
+    fn read_options(&self, input: &[ComOption<u32>], address: u64) -> u32;
 }
 
 #[id("7d83570c-632d-5dfb-b7f3-094248f1ba9e")]

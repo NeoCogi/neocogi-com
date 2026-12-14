@@ -98,7 +98,7 @@ are no incoming output elements whose actual contents could justify admission.
 | --- | --- |
 | Converted output buffer | Finite allocation-free element maximum. Capacity times maximum logical cost, depth, native bytes, and wire bytes must fit before invocation. |
 | Identity-wire output | Recursive `BORROW_ABI_REPR` proof, representable region and pre-reserved native capacity; no conversion scratch. |
-| Readable input | Existing checked decoding and actual-input resource policy. |
+| Readable input | Matched calls borrow producer-valid, layout-compatible elements after extent admission. Layout conversion applies the actual-input resource limits. |
 | Copied scalar or aggregate return | Actual-value budget applied during result conversion. |
 
 Fresh caller preparation checks the capacity against the converted element maximum
@@ -177,8 +177,9 @@ The generated Rust tests observe actual returned-owner settlement through
 [`returned_weak_owner_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs).
 
 [Native C](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
-uses independent output signatures and raw storage. Readable-input regressions
-still reject malformed bits before implementation entry; transformations now
-supply explicit input plus separate output. See
+uses independent output signatures and raw storage. The
+[matched C input calls](../../tests/com/integration-tests/fixtures/native-c-abi/native/arrays.c)
+borrow valid elements at the original address. Explicit raw import regressions
+reject malformed values. Transformations supply explicit input plus separate output. See
 [output ownership regressions](../../tests/com/integration-tests/output_completion.rs)
 for executed behavior checks.

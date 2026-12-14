@@ -239,3 +239,48 @@ fn generated_ncb_values_execute_without_allocation_features() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("test concrete_codecs_use_only_caller_storage ... ok"));
 }
+
+/// Compiles the generated caller with the allocation-free SDK and invokes a live stack receiver.
+#[test]
+fn generated_input_buffers_execute_without_allocation_features() {
+    let source = r#"
+        interface IInput {
+            fn flags(&self, values: &[bool]);
+            fn numbers(&self, values: &[u32]);
+            fn slots(&self, values: &[ComOption<u32>]);
+            fn units(&self, values: &[ComOption<()>]);
+        }
+    "#;
+    let graph = resolve_modules(vec![parse_module(Path::new("proof/buffers.ncidl"), source).unwrap()]).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(
+        project.path().join("Cargo.toml"),
+        format!(
+            "[package]\nname='noalloc-input-proof'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={:?},default-features=false}}\n",
+            root.join("crates/com"),
+        ),
+    )
+    .unwrap();
+    fs::write(project.path().join("src/contract.rs"), neocogi_idl::generate_rust(&graph, "proof.buffers").unwrap()).unwrap();
+    fs::write(project.path().join("src/lib.rs"), include_str!("fixtures/noalloc_input.rs")).unwrap();
+    let output = Command::new("cargo")
+        .args(["test", "--offline", "--manifest-path"])
+        .arg(project.path().join("Cargo.toml"))
+        .env(
+            "CARGO_TARGET_DIR",
+            std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| root.join("target").into_os_string()),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let executed = String::from_utf8_lossy(&output.stdout);
+    assert!(executed.contains("tests::generated_wrapper_borrows_without_alloc ... ok"), "{executed}");
+    assert!(executed.contains("tests::explicit_raw_import_keeps_checked_conversion_without_alloc ... ok"), "{executed}");
+}

@@ -5,7 +5,7 @@
 //! remains owned by the call guard. No application model or allocation crosses
 //! the boundary, and no erased allocation registry participates in conversion.
 
-use core::marker::PhantomData;
+use core::{marker::PhantomData, mem::MaybeUninit};
 use crate::{ComOption, ComResult, ValueCost, NcStatus, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, NC_E_POINTER, lang::{ComOptionTag, ComResultTag}};
 #[cfg(feature = "alloc")]
 use alloc::{string::String, vec::Vec};
@@ -128,6 +128,18 @@ pub unsafe trait ComValue: Sized + 'static {
     /// bit patterns require no content validation, ownership, or conversion.
     /// The unsafe implementor must prove this for every field recursively.
     const BORROW_ABI_REPR: bool = false;
+    /// Proves that typed read-only calls can share this value's raw layout.
+    ///
+    /// If true, every valid Rust value must already provide valid ABI storage
+    /// for the declared type. In reverse, producer-valid ABI storage must be
+    /// directly borrowable as `Self`, including its active fields. This proves
+    /// equal size, alignment, discriminants and active field offsets, with no
+    /// conversion, allocation or ownership action. The producer initializes
+    /// the active fields, and the proof may not depend on reading padding or
+    /// inactive storage. An explicit raw import still needs `BORROW_ABI_REPR`
+    /// to borrow arbitrary initialized raw values without checking contents.
+    #[doc(hidden)]
+    const BORROW_MATCHED_ABI_REPR: bool = Self::BORROW_ABI_REPR;
     /// Exact cost when every active alternative has the same allocation-free shape.
     /// Some(cost) promises that the hidden fixed converters validate the same raw
     /// fields as ordinary conversion without allocating or visiting dynamic data.
@@ -331,6 +343,8 @@ scalar_values!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize, f32, f64, cra
 
 // SAFETY: boolean wire storage is an unrestricted byte, checked before conversion.
 unsafe impl ComValue for bool {
+    // Rust bool uses the same byte layout. A matched producer supplies 0 or 1.
+    const BORROW_MATCHED_ABI_REPR: bool = same_size_and_alignment::<Self, Self::AbiRepr>();
     const FIXED_COST: Option<ValueCost> = Some(ValueCost::SCALAR);
     type AbiRepr = u8;
     type KeepAlive = ();
@@ -363,6 +377,11 @@ const OPTION_SOME_TAG: i64 = ComOptionTag::Some as i64;
 const RESULT_OK_TAG: i64 = ComResultTag::Ok as i64;
 const RESULT_ERR_TAG: i64 = ComResultTag::Err as i64;
 
+/// The size and alignment parts of a layout proof. Callers also prove validity and offsets.
+const fn same_size_and_alignment<T, W>() -> bool {
+    core::mem::size_of::<T>() == core::mem::size_of::<W>() && core::mem::align_of::<T>() == core::mem::align_of::<W>()
+}
+
 /// Raw payload of a [`ComOption`] represented as an ordinary ABI enum.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -371,6 +390,9 @@ pub union ValueOptionPayload<W: Copy> {
     pub none: u8,
     /// The initialized child when the containing enum has tag one.
     pub some: W,
+    /// The inactive payload of a borrowed typed `None` can be uninitialized.
+    #[doc(hidden)]
+    pub inactive: MaybeUninit<W>,
 }
 
 /// Raw ABI record for a [`ComOption`]. The tag identifies the active arm.
@@ -415,6 +437,13 @@ impl<W: Copy> ValueOption<W> {
 }
 // SAFETY: the optional tag is inspected before the recursively checked payload.
 unsafe impl<T: ComValue> ComValue for ComOption<T> {
+    // repr(C, i64) fixes the discriminants and the tag-plus-union layout, with
+    // the present field at the start of the union. The raw unit byte can make
+    // the total sizes differ, so prove the closed stride and payload offset.
+    const BORROW_MATCHED_ABI_REPR: bool = T::BORROW_MATCHED_ABI_REPR
+        && same_size_and_alignment::<Self, Self::AbiRepr>()
+        && core::mem::offset_of!(ValueOption<T::AbiRepr>, payload)
+            == core::mem::size_of::<i64>().next_multiple_of(core::mem::align_of::<T>());
     const MAX_COST: Option<ValueCost> = ValueCost::aggregate(&[T::MAX_COST]);
     type AbiRepr = ValueOption<T::AbiRepr>;
     type KeepAlive = Option<T::KeepAlive>;
@@ -466,6 +495,12 @@ pub union ValueResultPayload<T: Copy, E: Copy> {
     pub ok: T,
     /// The initialized field when the containing enum has tag one.
     pub err: E,
+    /// Only the error field is initialized when that case is active.
+    #[doc(hidden)]
+    pub inactive_ok: MaybeUninit<T>,
+    /// Only the success field is initialized when that case is active.
+    #[doc(hidden)]
+    pub inactive_err: MaybeUninit<E>,
 }
 
 /// Raw ABI record for a [`ComResult`]. The tag and active payload are data.
@@ -481,6 +516,18 @@ pub struct ValueResult<T: Copy, E: Copy> {
 // SAFETY: the tag is checked before interpreting either payload, and each
 // selected arm uses its own checked converter and retains any needed storage.
 unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
+    // repr(C, i64) places each case field at the union's start. The union
+    // aligns to the stricter payload, and both declared tags match the raw record.
+    const BORROW_MATCHED_ABI_REPR: bool = {
+        let ok_alignment = core::mem::align_of::<T>();
+        let err_alignment = core::mem::align_of::<E>();
+        let payload_alignment = if ok_alignment >= err_alignment { ok_alignment } else { err_alignment };
+        T::BORROW_MATCHED_ABI_REPR
+            && E::BORROW_MATCHED_ABI_REPR
+            && same_size_and_alignment::<Self, Self::AbiRepr>()
+            && core::mem::offset_of!(ValueResult<T::AbiRepr, E::AbiRepr>, payload)
+                == core::mem::size_of::<i64>().next_multiple_of(payload_alignment)
+    };
     const FIXED_COST: Option<ValueCost> = ValueCost::alternatives(&[
         ValueCost::aggregate(&[T::FIXED_COST]),
         ValueCost::aggregate(&[E::FIXED_COST]),
@@ -553,9 +600,8 @@ pub struct ValueArray<W: Copy, const N: usize> {
 // SAFETY: every array element uses its declared checked raw representation.
 unsafe impl<T: ComValue, const N: usize> ComValue for [T; N] {
     // The repr(C) wrapper contains exactly the element array at offset zero.
-    const BORROW_ABI_REPR: bool = T::BORROW_ABI_REPR
-        && core::mem::size_of::<Self>() == core::mem::size_of::<Self::AbiRepr>()
-        && core::mem::align_of::<Self>() == core::mem::align_of::<Self::AbiRepr>();
+    const BORROW_ABI_REPR: bool = T::BORROW_ABI_REPR && same_size_and_alignment::<Self, Self::AbiRepr>();
+    const BORROW_MATCHED_ABI_REPR: bool = T::BORROW_MATCHED_ABI_REPR && same_size_and_alignment::<Self, Self::AbiRepr>();
     const FIXED_COST: Option<ValueCost> = ValueCost::array(T::FIXED_COST, N);
     const MAX_COST: Option<ValueCost> = ValueCost::array(T::MAX_COST, N);
     type AbiRepr = ValueArray<T::AbiRepr, N>;
@@ -641,12 +687,11 @@ impl<W: Copy> Clone for ValueSlice<W> {
     }
 }
 impl<W: Copy> ValueSlice<W> {
-    /// A matched call already guarantees alignment and non-null data when nonempty.
-    /// Explicit raw imports additionally check the pointer shape before reading.
-    pub(crate) unsafe fn borrow_elements<'a, const CHECK_POINTER: bool>(&self) -> Result<&'a [W], NcStatus> {
+    /// Bounds the slice extent. Checked imports also verify pointer shape.
+    pub(crate) fn checked_len<const CHECK_POINTER: bool>(&self) -> Result<usize, NcStatus> {
         let len = usize::try_from(self.len).map_err(|_| NC_E_OUT_OF_RANGE)?;
         if len == 0 {
-            return Ok(&[]);
+            return Ok(0);
         }
         if CHECK_POINTER {
             if self.pointer.is_null() {
@@ -658,6 +703,17 @@ impl<W: Copy> ValueSlice<W> {
         }
         if len.checked_mul(core::mem::size_of::<W>()).is_none_or(|bytes| bytes > isize::MAX as usize) {
             return Err(NC_E_OUT_OF_RANGE);
+        }
+        Ok(len)
+    }
+
+    /// Borrows initialized raw elements after checking their extent.
+    /// A matched call already guarantees non-null and aligned nonempty input.
+    #[cfg(feature = "alloc")]
+    pub(crate) unsafe fn borrow_elements<'a, const CHECK_POINTER: bool>(&self) -> Result<&'a [W], NcStatus> {
+        let len = self.checked_len::<CHECK_POINTER>()?;
+        if len == 0 {
+            return Ok(&[]);
         }
         // SAFETY: the length fits, and the caller guarantees live, aligned backing.
         Ok(unsafe { core::slice::from_raw_parts(self.pointer, len) })

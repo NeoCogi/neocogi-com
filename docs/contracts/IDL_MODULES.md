@@ -354,7 +354,7 @@ and buffers; their wire byte must be zero. A unit return has no output slot, and
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v27`. The former separate template string
+encoder under `neocogi-idl:module-abi:v28`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -377,8 +377,9 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v27 covers ordinary value and callable-interface contracts,
+Canonical encoding v28 covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
+It signs the producer-valid contract for matched readable copied buffers.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
 Tag 32 signs an enum result whose active case can move one shared owner.
 Tags 33, 34 and 35 sign a borrowed enum input, receiver-bound output, and
@@ -819,8 +820,8 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, implementations and
-hosts together. Compiler encoding v27 records the versionless contract with
-shared owner records and tagged interface borrow records. COM discovery uses ABI v2 for SDK 0.3.0,
+hosts together. Compiler encoding v28 covers shared owner records, tagged
+interface borrow records, and producer-valid readable copied buffers. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
 
@@ -928,7 +929,9 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 - `&str` lowers to a readable byte view for text. Implementations validate UTF-8 when
   acquiring text. Stored `String` is owned UTF-8 data; an owned COM string object
   uses the explicit `ComArc<INcString>` capability.
-- `&[T]` is a borrowed contiguous input slice whose element type is ABI-safe.
+- `&[T]` is a read-only input slice. A matched native producer supplies valid
+  elements of the declared ABI type. Equal layouts under the recursive proof
+  permit direct borrowing. Length zero permits a null pointer.
 - `&mut [T]` is fresh caller-owned output storage filled synchronously by the callee;
   old contents are never input. Implementations receive `NcOutputWriter`, callers pass
   `NcOutputBuffer::output`, and only the reported prefix is acquired. A real

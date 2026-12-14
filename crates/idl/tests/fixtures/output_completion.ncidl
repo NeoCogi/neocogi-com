@@ -15,5 +15,5 @@ interface IComplete {
     /// Replaces one owner and completes a direct and a converted output together.
     fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> ComBox<IItem>;
     #[scoped]
-    fn visit_input(&self, item: ComBox<IItem>, flags: &[bool]) -> ComOption<&IItem>;
+    fn visit_input(&self, item: ComBox<IItem>, flags: &[ComOption<()>]) -> ComOption<&IItem>;
 }

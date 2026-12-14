@@ -47,7 +47,7 @@ impl ICheck for Check {
 }
 
 #[test]
-fn invalid_nested_bool_fails_copied_and_buffer_thunks() {
+fn invalid_nested_bool_fails_copied_and_explicit_raw_imports() {
     let check = ::neocogi_com_sdk::ComArc::<ICheckAbi>::new(Check);
     let ptr = check.as_raw();
     let mut wire = encode_inline(&Settings { flags: Flags { enabled: true } }).unwrap();
@@ -57,8 +57,7 @@ fn invalid_nested_bool_fails_copied_and_buffer_thunks() {
     // deliberately test conversion before a restricted Rust value is created.
     unsafe {
         assert_eq!(((*ptr.vtable).settings)(ptr.object, wire, out.as_mut_ptr()), NC_E_INVALID_ARG);
-        let mut count = 0;
-        assert_eq!(((*ptr.vtable).input)(ptr.object, 0, 1, &wire, &mut count), NC_E_INVALID_ARG);
+        assert!(matches!(DecodedInput::<Settings>::from_raw(&wire, 1), Err(NC_E_INVALID_ARG)));
         // Old output bytes are not input, even when they contain invalid booleans.
         let mut destination = wire;
         let mut written = 99;
@@ -134,11 +133,9 @@ fn native_enums_cross_copied_nested_array_and_buffer_slots() {
     const { assert!(!ActionSet::BORROW_ABI_REPR) };
 }
 
-/// A later malformed enum element must not publish an earlier valid element's mutation.
+/// An explicit raw import rejects the whole slice when a later element is invalid.
 #[test]
-fn enum_buffer_validation_is_atomic_before_native_dispatch() {
-    let check = ::neocogi_com_sdk::ComArc::<ICheckAbi>::new(Check);
-    let raw = check.as_raw();
+fn checked_enum_buffer_import_rejects_malformed_elements() {
     for (tag, enabled, expected) in [(99, 1, NC_E_INVALID_TAG), (0, 3, NC_E_INVALID_ARG)] {
         let mut wire = [
             encode_inline(&Action::Idle).unwrap(),
@@ -146,24 +143,17 @@ fn enum_buffer_validation_is_atomic_before_native_dispatch() {
         ];
         wire[1].tag = tag;
         wire[1].payload.case_0.field_0.flags.enabled = enabled;
-        // SAFETY: both records are initialized wire storage, with a bad raw tag
-        // or boolean byte. The callee must reject before materializing native enums.
-        let mut output = [encode_inline(&Action::Idle).unwrap(); 2];
-        let mut written = 99;
-        assert_eq!(
-            unsafe { ((*raw.vtable).actions)(raw.object, 0, 2, wire.as_ptr(), 0, 2, output.as_mut_ptr(), &mut written) },
-            expected
-        );
-        assert_eq!(output[0].tag, 1);
-        assert_eq!(output[1].tag, 1);
+        // SAFETY: both records are readable raw storage. This is a checked import.
+        let decoded = unsafe { DecodedInput::<Action>::from_raw(wire.as_ptr(), 2) };
+        assert!(matches!(decoded, Err(status) if status == expected));
         assert_eq!(wire[0].tag, 1);
         assert_eq!(wire[1].tag, tag);
     }
 }
 
-/// Identity proof retains zero-copy behavior without admitting restricted fields.
+/// A matched call can borrow a Boolean-bearing record. Checked import acquires a separate slice.
 #[test]
-fn unrestricted_buffers_borrow_in_place_and_restricted_buffers_are_separate() {
+fn matched_buffers_borrow_valid_records_and_raw_import_still_checks() {
     let values = [Coordinates { x: 1.0, y: 2.0 }];
     let encoded = EncodedInput::new(NcCopyFromBufferOffset::new(7, &values)).unwrap();
     assert_eq!(encoded.as_ptr().cast::<Coordinates>(), values.as_ptr());
@@ -172,7 +162,10 @@ fn unrestricted_buffers_borrow_in_place_and_restricted_buffers_are_separate() {
     assert_eq!(decoded.as_slice().as_ptr(), values.as_ptr());
     let restricted = [Settings { flags: Flags { enabled: true } }];
     let encoded = EncodedInput::new(NcCopyFromBufferOffset::new(0, &restricted)).unwrap();
-    assert_ne!(encoded.as_ptr().cast::<Settings>(), restricted.as_ptr());
+    assert_eq!(encoded.as_ptr().cast::<Settings>(), restricted.as_ptr());
+    // SAFETY: the encoded pointer comes from the valid matched Rust argument.
+    let matched = unsafe { DecodedInput::<Settings>::from_call(encoded.as_ptr(), encoded.len()) }.unwrap();
+    assert_eq!(matched.as_slice().as_ptr(), restricted.as_ptr());
     let decoded = unsafe { DecodedInput::<Settings>::from_raw(encoded.as_ptr(), encoded.len()) }.unwrap();
     assert_ne!(decoded.as_slice().as_ptr(), restricted.as_ptr());
 }

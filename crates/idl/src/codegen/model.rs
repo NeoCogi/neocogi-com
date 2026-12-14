@@ -76,7 +76,7 @@ pub enum AbiArgKind {
     Plain,
     /// Call-scoped source buffer lowered to a const element pointer plus bounds.
     CopyFromBufferOffset {
-        /// Application element acquired from each checked readable wire.
+        /// Application element supplied by the read-only buffer.
         element_ty: Box<Type>,
     },
     /// Write-only copied output lowered to offset, capacity, wire pointer and prefix-count pointer.
