@@ -18,9 +18,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    239u8, 200u8, 121u8, 113u8, 124u8, 197u8, 198u8, 21u8, 103u8, 162u8, 15u8, 63u8,
-    208u8, 164u8, 197u8, 139u8, 229u8, 66u8, 224u8, 171u8, 187u8, 179u8, 102u8, 20u8,
-    55u8, 193u8, 74u8, 73u8, 131u8, 54u8, 80u8, 245u8,
+    244u8, 144u8, 223u8, 14u8, 163u8, 154u8, 207u8, 237u8, 117u8, 226u8, 240u8, 206u8,
+    38u8, 202u8, 166u8, 149u8, 207u8, 184u8, 149u8, 39u8, 87u8, 8u8, 91u8, 91u8, 226u8,
+    47u8, 156u8, 3u8, 99u8, 31u8, 250u8, 182u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -454,7 +454,7 @@ const _: () = {
 impl IObjectReaderAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x81\n\x85\xC2\xCE!u\xCFV\xFE\x92\x93\xC9\xFA\x9A\xCE\xCD\xFD-\xDDC\x0F\xE0\x19\xDF\xFF\xCA\xD1\x10\x08\xD4M",
+        b"-m\xB8\x18\xC63t\x90\xBC\xAA\x85x\x08\x0B\xD2\x81\xC0\x03\x19J\xF2\xC9\xBC\x1F\t`\xB1V\x13%c\xA5",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
@@ -521,7 +521,7 @@ impl IObjectReaderAbi {
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(
                     crate::NcAbiType::Aggregate(
                         crate::NcAbiDigest::from_static(
-                            b"\x1F\xED\xFA\xFC\xA2\xC9kx\xFC\xB2wm\xB2Q\x95\xF9>\x7F\x04ds*\xC6!\xAC\x07\xDB\xD5\xF1b*\x8C",
+                            b"\x93\x1F\xDE:$+otU\x0EGB\xF9(\xF7\xAF\xB3\xC9\xF6\xAE\xEAR\xDA\x1D\xE4\x92\xE3D\xAE\xF6{g",
                         ),
                     ),
                 ),
@@ -549,9 +549,9 @@ impl IObjectReaderAbi {
 impl IObjectReaderAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        173u8, 195u8, 176u8, 72u8, 88u8, 100u8, 47u8, 98u8, 121u8, 228u8, 228u8, 19u8,
-        156u8, 42u8, 121u8, 114u8, 238u8, 49u8, 205u8, 16u8, 56u8, 72u8, 233u8, 190u8,
-        149u8, 64u8, 95u8, 140u8, 163u8, 76u8, 68u8, 38u8,
+        73u8, 217u8, 22u8, 217u8, 237u8, 26u8, 103u8, 77u8, 52u8, 22u8, 43u8, 207u8,
+        175u8, 73u8, 239u8, 213u8, 139u8, 197u8, 153u8, 90u8, 139u8, 150u8, 123u8, 79u8,
+        153u8, 1u8, 133u8, 214u8, 103u8, 233u8, 89u8, 147u8,
     ];
 }
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
@@ -796,7 +796,7 @@ const _: () = {
 impl IObjectWriterAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x07]\x0F+\xAE\xC5[fx\xDE\x1B\xAC-\xAAh\x9A6\xF1G\xD1\xD9\x0ED\x98\x1Ca\xE4\xA1@\x0C\xD5t",
+        b"\xCD\x96\xD5\\\xD1\0\xA9h\x08|\xB1$\xEE\xE3[\x01\xEC\t\xB3J\x81OSy\x17\x8E\xD4~\x0E\xB5\x19-",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -891,9 +891,9 @@ impl IObjectWriterAbi {
 impl IObjectWriterAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        198u8, 223u8, 24u8, 182u8, 67u8, 244u8, 181u8, 56u8, 40u8, 72u8, 193u8, 132u8,
-        30u8, 178u8, 67u8, 4u8, 42u8, 90u8, 198u8, 224u8, 9u8, 148u8, 10u8, 252u8, 234u8,
-        50u8, 173u8, 131u8, 116u8, 58u8, 209u8, 77u8,
+        66u8, 15u8, 13u8, 232u8, 131u8, 112u8, 207u8, 75u8, 78u8, 110u8, 200u8, 43u8,
+        141u8, 139u8, 170u8, 129u8, 82u8, 122u8, 101u8, 23u8, 226u8, 172u8, 193u8, 203u8,
+        90u8, 171u8, 162u8, 190u8, 5u8, 91u8, 34u8, 44u8,
     ];
 }
 /// Writes a persistable object's fields through a call-scoped object writer.
@@ -1023,7 +1023,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xD5\xD4U\xD5M?\xE1\xBE\x9E\xE5\xE6u\x12\x8B\xD9\xC3\xF9\x13\xAF\x8E\xE7\xF7qe\xAA\xBD\x15\xB9z\x85\xB1\xA7",
+        b"\x8E\rQ&\x02\x1D8\xEC\xD2\xA5\xF9!\xDF~\x1Ay\x85\xF2\xB6C\xA2\xBB\x9D%\xD6J\xA8L\x19\x08=\x15",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -1071,9 +1071,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        4u8, 151u8, 242u8, 178u8, 63u8, 138u8, 7u8, 71u8, 78u8, 192u8, 131u8, 110u8,
-        192u8, 89u8, 111u8, 155u8, 169u8, 179u8, 199u8, 139u8, 66u8, 226u8, 232u8, 128u8,
-        107u8, 146u8, 236u8, 85u8, 83u8, 19u8, 240u8, 170u8,
+        10u8, 189u8, 14u8, 59u8, 109u8, 0u8, 211u8, 143u8, 165u8, 32u8, 116u8, 21u8,
+        253u8, 127u8, 106u8, 190u8, 34u8, 199u8, 72u8, 247u8, 205u8, 41u8, 77u8, 121u8,
+        244u8, 35u8, 177u8, 241u8, 81u8, 163u8, 9u8, 23u8,
     ];
 }
 /// Deferred assignment to an independently retained weak field.
@@ -1194,7 +1194,7 @@ const _: () = {
 impl IWeakAssignmentAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"|3\x04\xEA\x08\xC7\xF9\xAC=\xE6\x11@\xEB\xB3\x84\x86\xCE\x86zO\xDF\xAC\xA2@\xB2\xD9\xB8*y\xB8\xC6i",
+        b"]*\xE5\xB9\x04!\xBB\xF4\x10\xB6\xA9\xA9u\xF5}\x89&\xECN\x11\xD0\xA1\xE7q.Pge\x8BD\xA9\xF1",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -1242,9 +1242,9 @@ impl IWeakAssignmentAbi {
 impl IWeakAssignmentAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        199u8, 116u8, 9u8, 122u8, 138u8, 65u8, 116u8, 9u8, 94u8, 0u8, 213u8, 172u8,
-        214u8, 233u8, 154u8, 128u8, 161u8, 153u8, 2u8, 91u8, 119u8, 199u8, 241u8, 255u8,
-        136u8, 50u8, 90u8, 47u8, 96u8, 59u8, 145u8, 32u8,
+        111u8, 82u8, 35u8, 77u8, 14u8, 187u8, 179u8, 169u8, 64u8, 92u8, 100u8, 150u8,
+        105u8, 215u8, 62u8, 180u8, 47u8, 189u8, 56u8, 64u8, 243u8, 233u8, 76u8, 14u8,
+        89u8, 80u8, 104u8, 213u8, 253u8, 97u8, 138u8, 125u8,
     ];
 }
 const _: () = {
@@ -1288,14 +1288,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::IDeserializerAbi as crate ::ComInterface >
         ::INTERFACE_ID.abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"A\xC3\x993\t\xEB\xA9D\x82%\xAF:\x0FZ;\x04`k\x97\xF6\x1D\x9A\x99}\x80U\x02\xC4(\xF1{\x13")),
+        ::NcAbiDigest::from_static(b"s0\xC6\x8D\xDD:\x13\xFA\xD8z\x84\x8B+\xEAq\x9C\xD0pR\tY\xD7\x08\xA9+\x83\x8D\xD0C\xC3\x1Dk")),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
     ::core::assert!(
         ::core::matches!(crate ::serialization::IDeserializerAbi::__NC_RUST_BINDING,
-        [245u8, 116u8, 157u8, 226u8, 129u8, 251u8, 215u8, 236u8, 27u8, 53u8, 80u8, 179u8,
-        118u8, 94u8, 13u8, 50u8, 22u8, 232u8, 24u8, 20u8, 248u8, 242u8, 15u8, 148u8,
-        22u8, 124u8, 37u8, 242u8, 66u8, 111u8, 178u8, 230u8]),
+        [48u8, 103u8, 82u8, 86u8, 93u8, 7u8, 172u8, 80u8, 244u8, 143u8, 6u8, 114u8,
+        188u8, 10u8, 187u8, 18u8, 96u8, 121u8, 255u8, 41u8, 212u8, 236u8, 169u8, 157u8,
+        119u8, 150u8, 85u8, 121u8, 20u8, 210u8, 118u8, 18u8]),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
 };
@@ -1340,14 +1340,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::ISerializerAbi as crate ::ComInterface > ::INTERFACE_ID
         .abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"+weSP\x05*\x89\x9D\x91n\0\xBAJ\xA5\x91r\x17\xDA\x1ER\x05<\x17\xE2X\x04\x13\x82B,T")),
+        ::NcAbiDigest::from_static(b"w\x1Al}\xF3\x16\xE97\xA7\xE2\x15A\xEA\xD5W*\xBD\xE7R\xA8i,\x82\xD1\xA3\xE9\xC8fy\x97j\x10")),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
     ::core::assert!(
-        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING,
-        [240u8, 150u8, 36u8, 174u8, 11u8, 183u8, 139u8, 100u8, 155u8, 108u8, 192u8, 92u8,
-        218u8, 170u8, 197u8, 16u8, 27u8, 142u8, 43u8, 203u8, 181u8, 159u8, 205u8, 231u8,
-        200u8, 103u8, 63u8, 137u8, 3u8, 29u8, 139u8, 108u8]),
+        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING, [38u8,
+        34u8, 207u8, 190u8, 107u8, 148u8, 169u8, 33u8, 181u8, 66u8, 200u8, 197u8, 71u8,
+        42u8, 190u8, 180u8, 12u8, 152u8, 73u8, 247u8, 83u8, 149u8, 250u8, 110u8, 221u8,
+        187u8, 91u8, 142u8, 238u8, 103u8, 208u8, 203u8]),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
 };

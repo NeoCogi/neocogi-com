@@ -674,11 +674,12 @@ pub(crate) fn signature(graph: &crate::ResolvedModules, specialization: &Special
     named_signature(graph, &specialization.template, &specialization.arguments)
 }
 
-/// Begins parallel preimages with independent domains for native and Rust proofs.
+/// Begins parallel preimages with fixed labels for native and Rust proofs.
+/// The template's module fingerprints carry the native ABI version.
 fn specialization_preimages() -> (Vec<u8>, Vec<u8>) {
     (
-        b"neocogi-idl:specialized-abi:v1\0".to_vec(),
-        b"neocogi-idl:specialized-rust-binding:v1\0".to_vec(),
+        b"neocogi-idl:specialized-abi\0".to_vec(),
+        b"neocogi-idl:specialized-rust-binding\0".to_vec(),
     )
 }
 
@@ -704,8 +705,10 @@ fn type_signature(graph: &crate::ResolvedModules, ty: &IdlType) -> Result<Contra
                 IdlType::Borrowed(_) => b"borrow",
                 IdlType::BorrowedMut(_) => b"borrow_mut",
                 IdlType::Vector(_) => b"vector",
-                IdlType::UnsizedSlice(_) => b"unsized_slice",
-                IdlType::Slice(_) => b"slice",
+                // An unsized argument can become a read-only buffer after
+                // substituting it into a template's shared borrow.
+                IdlType::UnsizedSlice(_) => b"unsized_slice:producer_valid_input",
+                IdlType::Slice(_) => b"producer_valid_input",
                 IdlType::OutputSlice(_) => b"output",
                 _ => b"array",
             };

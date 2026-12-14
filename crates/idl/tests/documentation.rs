@@ -35,15 +35,9 @@ fn current_abi_specification_matches_the_runtime_version() {
     assert!(migration.lines().any(|line| line == native_abi));
 }
 
-/// Current guidance consumes the actual compiler encoding and Cargo name policy.
+/// The authoring guide matches the Cargo name policy and active keywords.
 #[test]
-fn authoring_guides_match_current_encoding_and_module_mangling() {
-    let domain = std::str::from_utf8(neocogi_idl::MODULE_ABI_ENCODING_DOMAIN).unwrap().trim_end_matches('\0');
-    let language = include_str!("../../../docs/contracts/IDL_MODULES.md");
-    assert!(
-        language.contains(&format!("`{domain}`")),
-        "owning language reference must name the current encoding"
-    );
+fn authoring_guide_matches_cargo_module_mangling_and_keywords() {
     let setup = include_str!("../README.md");
     let links = setup.lines().find_map(|line| line.strip_prefix("links = ")).unwrap().trim_matches('"');
     assert_eq!(links, neocogi_idl::cargo::contract_links_name("example.widgets"));

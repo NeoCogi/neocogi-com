@@ -332,11 +332,11 @@ protocol; fieldless enums and bit sets preserve their raw scalar values.
 Record-only `#[persistence(default)]` retains Rust `Default` values for fields
 the selected format reports absent. JSON can skip earlier named fields. NCB
 records are positional and can omit only a trailing suffix. `persistence(sequence)`
-and the old decoder opt-ins are rejected. Both generic and concrete
-contracts share canonical module encoding v24, including authored assignments,
-the default policy and positional generic binders. Exact SHA-256 signatures
-detect contract changes without declaration version numbers; use distinct named
-types for semantic distinctions that the IDL cannot express.
+and the old decoder opt-ins are rejected. Generic and concrete contracts
+share the canonical encoding of authored assignments, the default policy and
+positional generic binders. The compiler hashes `NC_COM_ABI_VERSION` and the
+declared contract. Use distinct named types for semantic distinctions that
+the IDL cannot express.
 
 Core supplies the NCIDL source and the Rust types `ComOption<T>` and
 `ComResult<T, E>` from the same [bundled enum definitions](../core/schemas/neocogi/lang.rs).

@@ -131,9 +131,9 @@ authored declarations therefore do not consume one native call frame per edge.
 The frames also retain cycle ancestry: inline/projection cycles keep source-located
 `EIDL063` errors, and module cycles keep their deterministic dependency path.
 Dependency completion retains canonical module-name order and identical digest
-bytes; this traversal change does not alter IDL encoding v14 or impose a new
-authored graph-depth limit. Syntax nesting and generated-specialization budgets
-remain separate policies.
+bytes. The traversal uses native call depth independent of dependency-chain
+length. Syntax nesting and generated-specialization budgets remain separate
+policies.
 
 ### Nominal traversal and bounded expression ownership
 
@@ -215,10 +215,9 @@ later codec limit is not such a bound. The current owner/check inventory is:
 The inventory is a maintained ownership/validation map, not a proof from a text
 search that every possible Rust call graph is bounded. Runtime logical budgets,
 format framing, compiler expression height, nominal graph length and rustc trait
-proof recursion are separate. No native ABI version, IDL-v14 fingerprint,
-NCB-v1 byte, callback ordering or caller-limit policy changes follow from this
-traversal repair. Windows CI runs the native small-caller selections explicitly;
-a Linux result alone is not evidence of Windows execution.
+proof recursion are separate. This traversal preserves canonical fingerprints,
+NCB framing, callback ordering and caller limits. Windows CI runs the native
+small-caller selections explicitly.
 
 ## Closed generic values and interfaces
 
@@ -353,15 +352,15 @@ Unit fields and payloads are checked copied data, including through fixed arrays
 and buffers; their wire byte must be zero. A unit return has no output slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
-Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v28`. The former separate template string
-encoding and its Debug-formatted policy values are removed. Both paths encode
-parameter positions, resolved free identities, member order, authored enum
-assignment presence, and declaration policies. Regenerate bindings and rebuild
-all contracts/consumers after adopting this encoding; there is no compatibility
-adapter for the old signatures. Module-wide revision checking is retained.
-Changing implicit enum values to explicit assignments changes the fingerprint even
-when the resolved integers agree; see [contract changes](#contract-changes).
+Templates and concrete declarations share the canonical binary encoder.
+The module's SHA-256 input starts with a fixed label followed by
+`NC_COM_ABI_VERSION` as a big-endian `u32`. This supplies the only version used
+for NCIDL signatures. The rest encodes the module, its dependencies and declarations,
+including parameter positions, resolved free identities, member order, enum
+assignment presence and declaration policies. Declarations and closed
+specializations inherit the ABI version through their module fingerprints.
+Changing implicit enum values to explicit assignments changes the fingerprint
+even when the resolved integers agree. See [contract changes](#contract-changes).
 
 Base reference slots encode a discriminator before either the bound
 parameter ordinal or the free module/declaration IDs and recursively encoded
@@ -371,15 +370,16 @@ named `B`. Bound parameters cannot accept arguments. Ordinary type and named-onl
 reference positions use one lexical classifier; hashing does not resolve a bound
 name as a declaration or mutate the authored syntax model.
 
-Every recursive type expression has a disjoint tag. A bound
-parameter uses tag 16 followed by its u32 ordinal; fresh output uses tag 14
-followed by its element type. Base slots retain the explicit bound/free grammar
-described above.
+Every recursive type expression has a distinct tag. A bound parameter uses
+tag 16 followed by its `u32` ordinal. Fresh output uses tag 14 followed by its
+element type. Readable copied input uses tag 36 followed by its element type
+and requires the producer to supply valid elements. A closed specialization
+combines the template's borrow with the slice argument's proof to cover inputs
+that become buffers only after substitution.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v28 covers ordinary value and callable-interface contracts,
+The canonical signature covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
-It signs the producer-valid contract for matched readable copied buffers.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
 Tag 32 signs an enum result whose active case can move one shared owner.
 Tags 33, 34 and 35 sign a borrowed enum input, receiver-bound output, and
@@ -819,11 +819,9 @@ for parser API callers; both Cargo build helpers emit them through
 enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
-Generated nominal IDs and signatures change: rebuild contracts, implementations and
-hosts together. Compiler encoding v28 covers shared owner records, tagged
-interface borrow records, and producer-valid readable copied buffers. COM discovery uses ABI v2 for SDK 0.3.0,
-ABI v3 for SDK 0.4.0, and ABI v4 on
-this development branch.
+Regenerate the bindings and rebuild hosts, implementations and consumers
+together after a signature change. COM discovery uses ABI v2 for SDK 0.3.0,
+ABI v3 for SDK 0.4.0, and ABI v4 on this development branch.
 
 Generated values and interface markers carry a hidden Rust binding proof. A
 consumer checks the actual selected Rust type, including a type reached through

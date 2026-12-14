@@ -11,7 +11,7 @@ use std::{
     fmt,
 };
 
-use neocogi_com::{NcComDenseEnumMember, NcGuid, guid_from_name, guid_from_qualified_name};
+use neocogi_com::{NC_COM_ABI_VERSION, NcComDenseEnumMember, NcGuid, guid_from_name, guid_from_qualified_name};
 
 use crate::{
     LabelStyle, IdlType, BitEnum, Declaration, DeclarationKind, Diagnostic, Enum, EnumRepr, Method, Module, NamedType, SourceFile, SourceSpan, Threading,
@@ -2254,21 +2254,14 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
     Ok(fingerprints)
 }
 
-/// Exact domain prefix for canonical module ABI fingerprint bytes.
-///
-/// This compiler/build-time encoding revision is independent of runtime and
-/// the native ABI version. Documentation checks use this same prefix;
-/// changing source provenance or Cargo name mangling must not change its bytes.
-/// Revision 28 requires producers of matched read-only copied buffers to supply valid values.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v28\0";
-
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
     let entry = &entries[index];
     let mut encoder = CanonicalEncoder::new();
     // Templates and concrete declarations share this encoding, including
     // ordinary type dependencies and authored policies. Build/debug locations are absent.
-    encoder.bytes(MODULE_ABI_ENCODING_DOMAIN);
+    encoder.bytes(b"neocogi-idl:module-abi\0");
+    encoder.u32(NC_COM_ABI_VERSION);
     encoder.guid(entry.module_id);
     // Templates and concrete declarations use exactly the same grammar. Bound
     // parameters require a scope, not a second serializer or diagnostic strings.
@@ -2296,7 +2289,7 @@ fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, 
     }
     let native = digest(&encoder.bytes);
     let mut binding = CanonicalEncoder::new();
-    binding.bytes(b"neocogi-idl:module-rust-binding:v3\0");
+    binding.bytes(b"neocogi-idl:module-rust-binding\0");
     binding.bytes(&native);
     binding.u32(u32_len(dependencies.len(), &entry.name, "dependency count")?);
     for (_, dependency) in dependencies {
@@ -2523,9 +2516,9 @@ fn encode_methods(
 }
 
 /// Disjoint alternatives of the recursive type-expression grammar.
-/// Explicit values are contract bytes. Rust rejects duplicate discriminants;
-/// changing this enum also requires a module encoding revision and regeneration.
-/// Values 7, 8, 13 and 21 are reserved for retired ownership forms.
+/// These bytes identify the contract represented by each variant. Allocate a
+/// new tag when replacing a contract and regenerate the affected bindings.
+/// Values 5, 7, 8, 13 and 21 are reserved for retired forms.
 #[repr(u8)]
 #[derive(Clone, Copy)]
 enum TypeTag {
@@ -2539,8 +2532,6 @@ enum TypeTag {
     Named = 3,
     /// Call-scoped value borrow.
     Borrowed = 4,
-    /// Readable element buffer.
-    Slice = 5,
     /// Fixed-length recursively encoded array.
     Array = 6,
     /// Shared strong object capability.
@@ -2581,6 +2572,8 @@ enum TypeTag {
     TaggedBorrowOut = 34,
     /// A tagged enum delivered with a callback-bounded lifetime.
     ScopedTaggedBorrow = 35,
+    /// A read-only buffer with producer-valid, call-scoped elements.
+    ProducerValidInput = 36,
 }
 
 /// Encodes one recursively structured ABI type.
@@ -2622,7 +2615,7 @@ fn encode_type(scope: EncodingScope<'_>, ty: &IdlType, entries: &[ModuleEntry], 
             encode_type(scope, referent, entries, encoder)?;
         }
         IdlType::Slice(element) => {
-            encoder.type_tag(TypeTag::Slice);
+            encoder.type_tag(TypeTag::ProducerValidInput);
             encode_type(scope, element, entries, encoder)?;
         }
         IdlType::Array { element, len } => {
@@ -2665,7 +2658,7 @@ fn encode_type(scope: EncodingScope<'_>, ty: &IdlType, entries: &[ModuleEntry], 
 ///
 /// Unlike an ordinary type expression, this position has no enclosing type tag.
 /// Both alternatives therefore have an explicit discriminator; a free UUID must
-/// never be mistaken for a parameter ordinal. This grammar is retained from v11.
+/// never be mistaken for a parameter ordinal.
 fn encode_named(scope: EncodingScope<'_>, name: &NamedType, entries: &[ModuleEntry], encoder: &mut CanonicalEncoder) -> Result<(), ResolutionError> {
     match classify_name(name)? {
         NameBinding::Parameter { position } => {
@@ -2807,7 +2800,7 @@ pub(crate) fn derive_declaration_id(qualified_name: &str) -> NcGuid {
 /// identity in runtime descriptors.
 fn derive_declaration_signature(module_fingerprint: [u8; 32], declaration_id: NcGuid) -> [u8; 32] {
     let mut preimage = Vec::with_capacity(80);
-    preimage.extend_from_slice(b"neocogi-idl:declaration-abi:v1\0");
+    preimage.extend_from_slice(b"neocogi-idl:declaration-abi\0");
     preimage.extend_from_slice(&module_fingerprint);
     preimage.extend_from_slice(&declaration_id.to_uuid_bytes());
     digest(&preimage)
@@ -2994,7 +2987,7 @@ mod reference_encoding_tests {
             (IdlType::String, 2),
             (named(Binding::Declaration(DeclarationKey { module: 0, name: "Item".into() })), 3),
             (IdlType::Borrowed(unit()), 4),
-            (IdlType::Slice(unit()), 5),
+            (IdlType::Slice(unit()), 36),
             (IdlType::Array { element: unit(), len: 0 }, 6),
             (IdlType::ComArc(unit()), 9),
             (IdlType::Vector(unit()), 10),

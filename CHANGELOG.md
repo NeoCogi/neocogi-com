@@ -35,8 +35,11 @@ Use the SDK release tags for the full historical ABI specifications.
   `NC_COM_ABI_VERSION` as the sole native compatibility version. Rebuild WIP
   hosts, plugins, and generated consumers from the same revision. Saved
   inspections compare the recorded contract.
-- Use IDL signature encoding v23. Generated calls move the sender's exact boxed
-  owner and require live receiver, result storage and scoped callback arguments.
+- Use `NC_COM_ABI_VERSION` as the sole version in NCIDL signature generation.
+  Hash the declared contract, including producer-valid readable copied buffers.
+  Regenerate bindings and rebuild against the newly generated signatures.
+- Generated calls move the sender's exact boxed owner and require live
+  receiver, result storage and scoped callback arguments.
   A registered plugin can bind its signed root once for repeated acquisitions.
   The implementation's `IUnknown` vtable is the first interface table.
 
@@ -47,7 +50,6 @@ Use the SDK release tags for the full historical ABI specifications.
 - Move admitted shared, boxed and weak owners directly in generated result
   slots. Use one tagged layout for optional owners and borrows. Admit receiver
   addresses once and carry validated weak borrows through borrowed values.
-  This change used IDL encoding v21.
 
 - Borrow admitted shared owners for persistence registration and save. Save
   acquires only the active frame's persistence projection. Shared value fields
@@ -84,7 +86,7 @@ Use the SDK release tags for the full historical ABI specifications.
   their encoding.
 - Separate live shared `ComRef` borrows from move-only `ComMut` access.
 - Add optional shared transfers, optional shared inputs and scoped borrowed
-  getters. NCIDL v15 fingerprints distinguish the native passing contracts,
+  getters. NCIDL signatures distinguish the native passing contracts,
   while actual Rust type checks distinguish direct and fallible projections.
 - Carry the originating status through serializer and deserializer failures and
   retain the first recorded provider diagnostic.

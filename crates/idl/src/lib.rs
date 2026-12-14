@@ -41,8 +41,7 @@ pub use diagnostic::{Diagnostic, DiagnosticLabel, DiagnosticSeverity, LabelStyle
 pub use parser::{ModuleSource, ParseError, parse_module, parse_module_parts};
 pub use path::{ModuleName, ModulePathError};
 pub use resolve::{
-    MODULE_ABI_ENCODING_DOMAIN, DeclarationIdentity, ModuleGraphError, ResolutionError, ResolvedDeclaration, ResolvedDependency, ResolvedModule,
-    ResolvedModules, resolve_modules,
+    DeclarationIdentity, ModuleGraphError, ResolutionError, ResolvedDeclaration, ResolvedDependency, ResolvedModule, ResolvedModules, resolve_modules,
 };
 
 /// One parsed and structurally validated IDL module.

@@ -15,10 +15,10 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The permanent `NCBA` marker lets the runtime locate the
 version before reading implementation metadata. The ABI version alone versions
-the native layouts. Validate an independently supplied host graph once. A bound
-factory receives that validated graph on every acquisition. The IDL fingerprint
-encoding and inspection JSON schema apply to their own data. Exact IID and
-signature checks still apply.
+the native layouts. NCIDL hashes that same ABI version and the declared
+contract to produce interface signatures. Validate an independently supplied
+host graph once. A bound factory receives that validated graph on every
+acquisition. Exact IID and signature checks still apply.
 
 Keep the `RegisteredPlugin` returned by load or static registration and call
 `plugin.acquire_root::<RootAbi>()`. Call `runtime.find_plugin(id)` when starting

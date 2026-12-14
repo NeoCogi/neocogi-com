@@ -42,8 +42,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native ABI | NC_COM_ABI_VERSION == 4, checked in the plugin descriptor and host bundle |
 | Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
 | Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
-| Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v28 with producer-valid readable copied buffers |
+| Interface contract | IID plus exact 32-byte ABI signature. NCIDL hashes `NC_COM_ABI_VERSION` and the declared native contract. |
 | Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
@@ -55,6 +54,14 @@ threading evidence. NCB-v1 documents and explicit serialization plugin
 selection keep their contracts. No Rust trait object, container layout,
 application value or unwinding crosses a C boundary. The application links
 one host owner and supplies its tables through nested plugins.
+
+NCIDL derives signatures from the ABI version and the canonical contract bytes.
+For example, the signature covers the producer's obligation to supply valid
+elements in a readable copied buffer. The compiler uses fixed hash labels and
+has no separate signature version. Regenerating signatures can change saved
+class GUIDs when persisted Arc, Weak or Box fields include a changed interface
+signature. Use the existing historical reader registration when those older
+files must load.
 
 The [plugin migration guide](guides/ABI_MIGRATION.md) maps earlier headers,
 metadata, raw tokens and bootstrap names to this development contract.
