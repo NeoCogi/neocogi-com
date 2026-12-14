@@ -50,6 +50,19 @@ static CAPACITY_DEPENDENCIES: [NcPluginDependencyDescriptor; NC_COM_MAX_PLUGIN_D
 };
 /// Non-UTF8 is stored in valid readable bytes, never an invalid Rust str.
 static INVALID_TEXT: [u8; 1] = [0xFF];
+
+/// Converts a complete static fixture buffer to text at compile time.
+const fn fixture_text(bytes: &'static [u8]) -> &'static str {
+    match core::str::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(_) => panic!("fixture text must be UTF-8"),
+    }
+}
+
+/// The name at the byte limit and the next length both obey the name grammar.
+const MAX_NAME: &str = fixture_text(&[b'n'; NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN]);
+const OVERLONG_NAME: &str = fixture_text(&[b'n'; NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN + 1]);
+
 /// Common valid metadata; no bootstrap or catalog state is needed to inspect it.
 const BASE: NcPluginDescriptor = NcPluginDescriptor {
     abi_magic: NC_COM_ABI_MAGIC,
@@ -64,7 +77,7 @@ const BASE: NcPluginDescriptor = NcPluginDescriptor {
 };
 
 /// Valid and malformed descriptors retain complete immutable storage for every reachable field.
-pub static CASES: [NcPluginDescriptor; 13] = [
+pub static CASES: [NcPluginDescriptor; 16] = [
     BASE,
     NcPluginDescriptor {
         dependency_count: 2,
@@ -110,6 +123,23 @@ pub static CASES: [NcPluginDescriptor; 13] = [
     NcPluginDescriptor {
         dependency_count: CAPACITY_DEPENDENCIES.len() as u32,
         dependencies: CAPACITY_DEPENDENCIES.as_ptr(),
+        ..BASE
+    },
+    NcPluginDescriptor {
+        plugin_id: guid_from_qualified_name(MAX_NAME),
+        qualified_name: NcStaticUtf8::from_static(MAX_NAME),
+        plugin_version: NcStaticUtf8::from_static(fixture_text(&[b'v'; NC_DESCRIPTOR_VERSION_MAX_LEN])),
+        ..BASE
+    },
+    NcPluginDescriptor {
+        plugin_id: guid_from_qualified_name(OVERLONG_NAME),
+        qualified_name: NcStaticUtf8::from_static(OVERLONG_NAME),
+        ..BASE
+    },
+    NcPluginDescriptor {
+        plugin_id: guid_from_qualified_name("nc.tests.inspection.overlong_version"),
+        qualified_name: NcStaticUtf8::from_static("nc.tests.inspection.overlong_version"),
+        plugin_version: NcStaticUtf8::from_static(fixture_text(&[b'v'; NC_DESCRIPTOR_VERSION_MAX_LEN + 1])),
         ..BASE
     },
     // Distinct valid plugin for the full-catalog native loading test.

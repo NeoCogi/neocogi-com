@@ -7,8 +7,9 @@
 //! constructor frame is present in this ABI.
 
 use crate::{
-    NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi,
-    NcInterfaceId, NcGuid, NcPluginDependencyDescriptor, NcStaticUtf8, NcStatus, guid_from_qualified_name, validate_qualified_name, validate_version_text,
+    NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN, NC_DESCRIPTOR_VERSION_MAX_LEN, NC_E_ABI_VERSION, NC_E_INVALID_ARG,
+    NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi, NcInterfaceId, NcGuid, NcPluginDependencyDescriptor, NcStaticUtf8, NcStatus,
+    guid_from_qualified_name, validate_qualified_name, validate_version_text,
 };
 
 /// Maximum number of hard dependency records in one plugin descriptor.
@@ -125,6 +126,9 @@ pub type NcGetPluginDescriptor = unsafe extern "C" fn(out: *mut *const NcPluginD
 
 /// Validates one complete plugin descriptor without allocation.
 ///
+/// Checks both text lengths before borrowing either string. An overlong field
+/// returns [`NC_E_INVALID_ARG`].
+///
 /// This pass validates metadata only and never invokes plugin acquisition. The
 /// caller can therefore inspect or register a plugin without constructing it.
 ///
@@ -149,6 +153,11 @@ pub unsafe fn validate_plugin_descriptor(plugin: *const NcPluginDescriptor) -> N
     }
     // SAFETY: The supported version grants the complete record and valid backing.
     let plugin = unsafe { &*plugin };
+    if plugin.qualified_name.len() > NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN as u32
+        || plugin.plugin_version.len() > NC_DESCRIPTOR_VERSION_MAX_LEN as u32
+    {
+        return NC_E_INVALID_ARG;
+    }
     // SAFETY: The caller guarantees both static text views remain readable.
     let Ok(name) = (unsafe { plugin.qualified_name.as_str() }) else {
         return NC_E_INVALID_ARG;

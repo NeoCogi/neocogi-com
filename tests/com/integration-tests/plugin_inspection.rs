@@ -287,6 +287,9 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
         NC_E_INVALID_ARG,
         NC_OK,
         NC_E_OUT_OF_RANGE,
+        NC_OK,
+        NC_E_INVALID_ARG,
+        NC_E_INVALID_ARG,
     ]
     .into_iter()
     .enumerate()
@@ -315,15 +318,20 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
         if expected.is_ok() {
             let owned = owned.unwrap();
             let (acquire, dependencies): (NcAcquirePluginFactory, _) = callback.unwrap();
+            let description = &descriptors::CASES[case];
             assert_eq!(owned.abi_version, NC_COM_ABI_VERSION);
-            assert_eq!(owned.plugin_id, descriptors::CASES[case].plugin_id);
-            assert_eq!(owned.qualified_name, "nc.tests.inspection.fixture");
-            assert_eq!(owned.plugin_version, "2.3.4");
+            assert_eq!(owned.plugin_id, description.plugin_id);
+            // SAFETY: the fixture's text is immutable static storage for the advertised counts.
+            let (name, version) = unsafe {
+                (description.qualified_name.as_str().unwrap(), description.plugin_version.as_str().unwrap())
+            };
+            assert_eq!(owned.qualified_name, name);
+            assert_eq!(owned.plugin_version, version);
             assert_eq!(owned.factory.root_factory_signature, descriptors::SIGNATURE);
-            assert_eq!(owned.factory.root_factory_id, descriptors::CASES[case].root_factory.iid);
+            assert_eq!(owned.factory.root_factory_id, description.root_factory.iid);
             assert_eq!(owned.dependencies, dependencies);
             match case {
-                0 => assert!(dependencies.is_empty()),
+                0 | 12 => assert!(dependencies.is_empty()),
                 1 => assert_eq!(dependencies, descriptors::DEPENDENCIES.map(|dependency| dependency.plugin_id)),
                 10 => assert_eq!(dependencies.len(), NC_COM_MAX_PLUGIN_DEPENDENCIES),
                 _ => unreachable!("unexpected admitted descriptor case {case}"),
@@ -334,7 +342,7 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
             std::fs::remove_file(&path).unwrap();
             // SAFETY: every native open is process-pinned; even after unlink its code is live.
             // CLOSED on the first explicit call proves metadata operations did not bootstrap it.
-            let factory = unsafe { acquire(neocogi_com_host::initialize_process()).try_into_raw_owner(descriptors::CASES[case].root_factory) };
+            let factory = unsafe { acquire(neocogi_com_host::initialize_process()).try_into_raw_owner(description.root_factory) };
             assert_eq!(factory.unwrap_err(), NC_E_CLOSED);
         } else {
             assert_eq!(owned.unwrap_err().status(), Some(expected), "owned case {case}");
@@ -354,7 +362,7 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
         );
         assert_eq!(descriptors::acquisition_count(), 0, "registration must not invoke its host factory");
     }
-    assert_eq!(runtime.plugins().unwrap().len(), 1);
+    assert_eq!(runtime.plugins().unwrap().len(), 2);
     // Successful owned metadata already outlives its source file; malformed mappings stay pinned too.
     #[cfg(unix)]
     std::fs::remove_dir_all(directory).unwrap();

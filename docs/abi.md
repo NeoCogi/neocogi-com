@@ -1023,6 +1023,11 @@ from ABI v4 onward. An unrecognized marker is rejected before the reader uses
 the version field. An unsupported ABI version is rejected before the reader
 uses the descriptor body.
 
+After accepting the header, validation checks both text byte counts before
+reading either string. A qualified name longer than 1,024 bytes or a plugin
+release label longer than 128 bytes returns `NC_E_INVALID_ARG`. Validation then
+checks the admitted text against the existing ASCII name and release rules.
+
 The plugin owns the descriptor's storage and code. Static registration requires
 the entire graph to remain immutable for the process lifetime, including referenced
 text, dependency tables and signature bytes. A static root reference alone does
