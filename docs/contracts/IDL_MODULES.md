@@ -82,7 +82,7 @@ Use `Method::is_scoped()` to read the authored delivery annotation.
 `Method::return_passing()` and `Parameter::passing()` return the normalized
 slot rules for validated closed methods. Parsed declarations and retained open
 templates return `None` from those passing queries. For example, a resolved
-`Option<&IItem>` resolves to its closed enum declaration in `Method::output`.
+`ComOption<&IItem>` resolves to its closed enum declaration in `Method::output`.
 Its cases retain their fields and `ReturnPassing::TaggedBorrow` describes how the
 method delivers the complete value. All generated Rust calls return their
 call status through `Result`.
@@ -298,12 +298,12 @@ Object construction supplies `IUnknown` implicitly for every owned COM object.
 
 ```rust,ignore
 interface Catalog {
-    fn find(&self, id: u64) -> Option<ComArc<IItem>>;
-    fn item(&self) -> Option<&IItem>;
-    fn item_mut(&mut self) -> Option<&mut IItem>;
-    fn use_item(&self, item: Option<&mut IItem>);
+    fn find(&self, id: u64) -> ComOption<ComArc<IItem>>;
+    fn item(&self) -> ComOption<&IItem>;
+    fn item_mut(&mut self) -> ComOption<&mut IItem>;
+    fn use_item(&self, item: ComOption<&mut IItem>);
     #[scoped]
-    fn tooltip(&self) -> Option<&INcString>;
+    fn tooltip(&self) -> ComOption<&INcString>;
 }
 ```
 
@@ -410,7 +410,7 @@ interface ITreeInput {
 `Handle<IUnknown>` is valid: the interface argument becomes the referent of an
 explicit owner. Replacing `ComArc<I>` with `I` in that template makes this use
 invalid. Likewise, `Node<bool>` is finite because its children are a sequence;
-`struct Loop<T> { child: Option<Loop<T>> }` fails when instantiated. Generic values can appear in ordinary interface methods and aggregate fields.
+`struct Loop<T> { child: ComOption<Loop<T>> }` fails when instantiated. Generic values can appear in ordinary interface methods and aggregate fields.
 
 Closed definitions have consumer-local Rust names and consumer-independent
 contract identities. Inspection reports canonical value identities and the
@@ -679,7 +679,7 @@ interface Editor {
 ```
 
 Records and enums use one recursive value model. Fields can contain scalars,
-other records/enums, `String`, fixed arrays, `Option<T>`, owned sequence fields `Vec<T>`
+other records/enums, `String`, fixed arrays, `ComOption<T>`, owned sequence fields `Vec<T>`
 (owned as `Vec<T>`), and explicit object capabilities (`ComArc` or `ComWeak`).
 There is no `#[message]` annotation or implicit per-record receiver interface.
 
@@ -689,10 +689,10 @@ payload. This applies to copied slots and method buffers as well as borrowed
 values. A caller creates the borrowed call guard with `NcValueRef::new(&value)?`;
 the callee uses `to_owned()` to acquire independent data.
 
-Inline cycles, including `Option<Self>`, fail resolution. Explicit sequences
+Inline cycles, including `ComOption<Self>`, fail resolution. Explicit sequences
 permit finite recursive trees. Named references in the resolved type graph do
 not expand indefinitely. Unsupported copied method positions fail at the IDL
-source; ownership-bearing values use borrowed named-value parameters. `Option<T>` is
+source; ownership-bearing values use borrowed named-value parameters. `ComOption<T>` is
 an ordinary enum and is copied when its payload is copied. Recursively copied
 arrays support direct arguments, results, and buffer elements. Every fixed
 array reachable through a live value wire must have positive length. Zero-length
@@ -711,13 +711,13 @@ per-variant receiver setters or named-output relays. Application-private message
 callbacks, and queues stay inside the consuming binary. Message wire validation
 is shared by ordinary borrowed-message methods and typed stream delivery.
 
-In ordinary tagged value positions, the bundled `Option<T>` follows enum rules.
+In ordinary tagged value positions, the bundled `ComOption<T>` follows enum rules.
 Copied payloads allow copied arguments/results, and owned payloads require
 borrowing the complete enum. Root interface results follow their declared owner
 or scoped borrow transfer contract.
-A method can borrow an entire tagged value with `&Option<ComArc<I>>`.
+A method can borrow an entire tagged value with `&ComOption<ComArc<I>>`.
 Decoding it into an owned value retains a present capability. At a method root,
-`Option<&I>`, `Result<&I, E>`, and authored enums share one rule. A borrowed
+`ComOption<&I>`, `ComResult<&I, E>`, and authored enums share one rule. A borrowed
 case contains a single positional interface borrow. The entire enum is
 passed by value as a method argument, written as a receiver-bound result,
 or delivered to a synchronous callback by a `#[scoped]` method. See
@@ -938,10 +938,10 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 - Every call returns `NcStatus` at the ABI. Methods returning unit have no
   output slot. Scoped borrowed results use a synchronous callback.
   Other results initialize an output slot on success.
-- The bundled `neocogi.lang` `Option<T>` and `Result<T, E>` map to Rust's
-  standard enums in ordinary value positions. The bound declarations supply
-  their nominal metadata and native value descriptors. At method roots,
-  `Option<T>` can also declare optional COM slots. See
+- The bundled `neocogi.lang` `ComOption<T>` and `ComResult<T, E>` use the
+  generic Rust types defined in Core. The bound declarations supply the closed
+  nominal metadata and native value descriptors. At method roots,
+  `ComOption<T>` can also declare optional COM slots. See
   [interface borrows and method results](#interface-borrows-and-method-results).
 - `usize`, `isize`, arbitrary Rust references and layouts are not IDL wire types.
   `Vec<T>`, `[T]`, `[T; N]`, and `ComArc<T>` use checked lowering; Rust container layouts never become their foreign representation.
@@ -1254,7 +1254,7 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `&ComWeak<I>` input | `WeakBorrow` borrows a weak credit without promotion. | Required control pointer. Exact interface selection uses the shared catalog. |
 | `&ComBox<I>` input | `BoxBorrow` provides read-only access from a boxed owner. | Required exact pair backed by a live box. The call borrows that owner. |
 | `ComBox<I>` input or result | One sole owner moves after its dependent borrows end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
-| `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. The optional result tag selects absence or one owning pair. |
+| `ComArc<I>` or `ComOption<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. The optional result tag selects absence or one owning pair. |
 | Shared field in a checked borrowed aggregate | The field borrows a live shared owner and permits retention during decode. | `NcSharedBorrow` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
 | Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Writes the two-word interface pair on success. |
@@ -1469,8 +1469,9 @@ the class's nominal GUID and fields, followed by the reachable named
 definitions in canonical UUID byte order. They preserve field order,
 primitive widths, enum cases and exact callable interface identities. The
 saved GUID is UUIDv5 using the class nominal GUID as the namespace and
-the schema's SHA-256 digest as the name. The bound standard NCIDL option and
-Rust `Option<T>` encode the same payload descriptor. The private compiler
+the schema's SHA-256 digest as the name. A bound `ComOption<T>` and Rust
+`Option<T>` encode the same saved payload descriptor. The result types share
+that rule for both payloads. The private compiler
 copy of the schema allows at most 256 distinct named definitions, 64 levels of
 inline type nesting and one MiB of canonical bytes. Independently signed
 suppliers of the same definition consume one canonical entry when their bytes
@@ -1545,7 +1546,7 @@ A container can return a borrow of a child field:
 ```rust,ignore
 interface IContainer {
     fn insert(&mut self, child: ComBox<IWidget>);
-    fn child(&self, index: u32) -> Option<&IWidget>;
+    fn child(&self, index: u32) -> ComOption<&IWidget>;
 }
 
 interface Widgets {

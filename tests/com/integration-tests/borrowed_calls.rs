@@ -261,7 +261,7 @@ fn absent_shared_owner_still_publishes_both_valid_prefixes() {
     let mut good = NcOutputBuffer::new();
     let mut bad = NcOutputBuffer::new();
     let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 2), 4).unwrap();
-    assert!(result.is_none());
+    assert!(matches!(result, neocogi_com_sdk::ComOption::None));
     assert_eq!(good.as_slice(), [true]);
     assert_eq!(bad.as_slice(), [false, true]);
     assert_eq!(events.destroyed.get(), 0);

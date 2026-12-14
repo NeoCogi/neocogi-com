@@ -49,7 +49,7 @@ impl Builder {
         });
         fs::create_dir_all(source.parent().unwrap()).unwrap();
         let ty = match self {
-            Self::Shared => format!("Option<{scalar}>"),
+            Self::Shared => format!("ComOption<{scalar}>"),
             Self::File | Self::Directory => scalar.to_owned(),
         };
         fs::write(source, format!("struct Ready {{ value: {ty} }}")).unwrap();

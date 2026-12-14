@@ -109,10 +109,10 @@ impl IComplete for Receiver {
         &self,
         item: ComBox<IItemAbi>,
         flags: NcCopyFromBufferOffset<'_, bool>,
-        callback: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
+        callback: impl for<'borrow> FnOnce(Result<neocogi_com_sdk::ComOption<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
     ) -> R {
         self.calls.fetch_add(1, SeqCst);
-        callback(Ok(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref())))
+        callback(Ok(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()).into()))
     }
 }
 
@@ -156,9 +156,9 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
     let (receiver, calls) = receiver();
     let ([first, second], drops) = items();
     let visits = AtomicUsize::new(0);
-    let visit = |borrow: Option<ComRef<'_, IItemAbi>>| {
+    let visit = |borrow: neocogi_com_sdk::ComOption<ComRef<'_, IItemAbi>>| {
         visits.fetch_add(1, SeqCst);
-        borrow.unwrap().value().unwrap()
+        Option::<ComRef<'_, IItemAbi>>::from(borrow).unwrap().value().unwrap()
     };
     let flags = NcCopyFromBufferOffset::new(0, &[true]);
     let probe = Probe::start(Some(0));

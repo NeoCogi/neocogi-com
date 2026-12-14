@@ -338,10 +338,11 @@ the default policy and positional generic binders. Exact SHA-256 signatures
 detect contract changes without declaration version numbers; use distinct named
 types for semantic distinctions that the IDL cannot express.
 
-`Option<T>` comes from the bundled [ordinary IDL enum](stdlib/neocogi/lang.ncidl).
-It follows lexical lookup and normal specialization in values. Method-root
+Core supplies the NCIDL source and the Rust types `ComOption<T>` and
+`ComResult<T, E>` from the same [bundled enum definitions](../core/schemas/neocogi/lang.rs).
+They follow lexical lookup and normal specialization in values. Method-root
 optional interface slots use the [tagged optional borrow contract](../../docs/contracts/IDL_MODULES.md#interface-borrows-and-method-results). See the
-[generic value guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/IDL_GENERIC_VALUES.md) and
+[generic value guide](../../docs/contracts/IDL_GENERIC_VALUES.md) and
 [compiled example](examples/generic_values.ncidl) for collection constructors,
 borrowed optional COM capabilities, and the remaining explicit limitations.
 

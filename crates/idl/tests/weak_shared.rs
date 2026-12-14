@@ -25,7 +25,7 @@ fn weak_shared_identity_and_capabilities_are_distinct() {
         struct References {
             strong: Handle<ComArc<IValue>>,
             weak: Handle<ComWeak<IValue>>,
-            nested: Option<Vec<ComWeak<INcString>>>,
+            nested: ComOption<Vec<ComWeak<INcString>>>,
         }
     "#,
     )
@@ -50,7 +50,7 @@ fn invalid_weak_positions_and_targets_are_rejected() {
         "interface Bad { fn take(&self, value: ComWeak<IValue>); }",
         "interface Bad { fn take(&self, value: &[ComWeak<IValue>]); }",
         "interface Bad { fn get(&self) -> Vec<ComWeak<IValue>>; }",
-        "interface Bad { fn get(&self) -> Option<ComWeak<IValue>>; }",
+        "interface Bad { fn get(&self) -> ComOption<ComWeak<IValue>>; }",
         "struct ComWeak { value: u32 }",
         "#[persistence(default)] struct Bad { value: ComWeak<IValue> }",
         "struct Record { value: ComWeak<IValue> } interface Bad { fn take(&self, value: Record); }",
@@ -78,13 +78,13 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             valid: bool,
         }
         enum WeakEvent { Observed(ComWeak<Counter>), Empty }
-        enum SavedWeak { One(ComWeak<Counter>), Many(ComWeak<Counter>, u32), Fields { owner: Option<ComWeak<Counter>> }, Empty }
-        struct SavedNode { event: SavedWeak, children: Vec<SavedNode>, count: Option<u32> }
+        enum SavedWeak { One(ComWeak<Counter>), Many(ComWeak<Counter>, u32), Fields { owner: ComOption<ComWeak<Counter>> }, Empty }
+        struct SavedNode { event: SavedWeak, children: Vec<SavedNode>, count: ComOption<u32> }
         struct SharedReferences { owner: ComArc<Shared>, observer: ComWeak<Shared> }
         struct SharedTree { leaves: Vec<SharedReferences> }
         interface Owners {
             fn shared(&self) -> ComArc<Shared>;
-            fn optional(&self) -> Option<ComArc<Shared>>;
+            fn optional(&self) -> ComOption<ComArc<Shared>>;
             fn boxed(&self) -> ComBox<Shared>;
             fn weak(&self) -> ComWeak<Shared>;
         }
@@ -93,7 +93,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             fn take_with_flags(&mut self, flags: &mut [bool]) -> ComWeak<Counter>;
             fn capture(&mut self, values: &References);
             fn shared(&self) -> ComWeak<Shared>;
-            fn optional_shared(&self) -> Option<ComArc<Shared>>;
+            fn optional_shared(&self) -> ComOption<ComArc<Shared>>;
             fn text_len(&self, value: &str) -> u32;
             fn check_shared(&self, values: &SharedReferences) -> u32;
             fn event(&mut self, value: &WeakEvent);

@@ -211,10 +211,10 @@ fn generic_values_reject_invalid_closed_layout_and_ownership() {
     for body in [
         "struct Boxed<T> { value: T } struct Bad { value: Boxed<IToken> }",
         "struct Handle<I> { value: ComArc<I> } struct Bad { value: Handle<u32> }",
-        "struct Loop<T> { child: Option<Loop<T>> } struct Bad { value: Loop<u32> }",
+        "struct Loop<T> { child: ComOption<Loop<T>> } struct Bad { value: Loop<u32> }",
         "struct Boxed<T> { value: T } struct Bad { value: Boxed }",
         "enum Choice<T> { Value(T) } struct Bad { value: Choice<u32, bool> }",
-        "struct Grow<T> { children: Vec<Grow<Option<T>>> } struct Bad { value: Grow<u32> }",
+        "struct Grow<T> { children: Vec<Grow<ComOption<T>>> } struct Bad { value: Grow<u32> }",
         "struct Marker<T> { value: u32 } struct Bad { value: Marker<ComArc<u32>> }",
         "struct Boxed<T> { value: T } interface IBad { fn get(&self) -> Boxed<String>; }",
     ] {
@@ -254,7 +254,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         extern proof.templates;
         use proof.templates::{Pair, Node, Change, Handle, IExchange, IValueReceiver};
 
-        interface ExchangeFactory { fn create(&self, events: &Option<u32>) -> ComArc<Exchange>; }
+        interface ExchangeFactory { fn create(&self, events: &ComOption<u32>) -> ComArc<Exchange>; }
         interface Exchange: IExchange<Pair<bool, bool>> {}
         interface Receiver: IValueReceiver<Change<Node<String>>> {}
         interface IData { fn inspect(&self, owner: &Handle<IUnknown>); }

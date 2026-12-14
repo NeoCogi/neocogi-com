@@ -6,7 +6,7 @@ extern crate neocogi_com_host as _;
 mod allocation_probe;
 
 use neocogi_com_sdk::{
-    ComArc, ComBox, ComMut, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcRawSharedOwner, NcStatus,
+    ComArc, ComBox, ComMut, ComOption, ComRaw, ComResult, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcRawSharedOwner, NcStatus,
     __ComSharedInner, com_object, guid_from_qualified_name,
 };
 use neocogi_com_sdk::persistence::{
@@ -40,20 +40,40 @@ impl ReadObject for Outcome {
     }
 }
 
+/// An alternate implementation with the same persisted fields as `Outcome`.
+#[com_object(persist = "nc.tests.Outcome")]
+struct ComOutcome {
+    result: ComResult<ComOption<u32>, bool>,
+}
+
+impl ReadObject for ComOutcome {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        let (result,) = Self::read_fields(reader)?;
+        Ok(Self { result })
+    }
+}
+
 #[test]
 fn result_fields_round_trip_in_canonical_graph_formats() {
     let runtime = neocogi_com_host::initialize_runtime();
     let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
     registry.register_arc::<Outcome>().unwrap();
+    let mut com_registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+    com_registry.register_arc::<ComOutcome>().unwrap();
     let limits = GraphLimits::default();
     for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
         let format = neocogi_com_sdk::serialization::Format::new(factory, Limits::default());
         let mut documents = Vec::new();
         for result in [Ok(Some(19)), Ok(None), Err(true)] {
             let original = ComArc::<IUnknown>::new(Outcome { result });
+            let alternate = ComArc::<IUnknown>::new(ComOutcome { result: result.map(ComOption::from).into() });
+            assert_eq!(original.com_typeid(), alternate.com_typeid());
             let bytes = save_arc(&format, &registry, &original, limits).unwrap();
+            assert_eq!(save_arc(&format, &com_registry, &alternate, limits).unwrap(), bytes);
             let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
             assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), bytes);
+            let restored = restore_arc::<IUnknown>(&format, &com_registry, &bytes, limits).unwrap();
+            assert_eq!(save_arc(&format, &com_registry, &restored, limits).unwrap(), bytes);
             assert!(!documents.contains(&bytes));
             documents.push(bytes);
         }
@@ -199,7 +219,7 @@ mod encoded_names {
             let format = Format::new(factory, Limits::default());
             let owner = ComArc::<IUnknown>::new(Value { data: 41 });
             let weak = WeakSlot::try_new(Some(owner.try_downgrade().unwrap())).unwrap();
-            for outcome in [Ok(Some(weak)), Ok(None), Err(23)] {
+            for outcome in [ComResult::Ok(ComOption::Some(weak)), ComResult::Ok(ComOption::None), ComResult::Err(23)] {
                 let data = __nc_persist_value_WeakOutcome { outcome };
                 let original = ComArc::<IUnknown>::new(StandardEnumWeakRoot { data, owner: owner.clone() });
                 let bytes = save_arc(&format, &registry, &original, graph).unwrap();

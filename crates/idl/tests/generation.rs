@@ -68,7 +68,7 @@ fn imported_getters_use_the_declaring_module() {
         extern example.messages;
         use example.messages::IChanged;
 
-        interface ISourceFactory { fn create(&self, events: &Option<u32>) -> ComArc<ISource>; }
+        interface ISourceFactory { fn create(&self, events: &ComOption<u32>) -> ComArc<ISource>; }
         interface ISource: IChanged {}
     "#,
     );
@@ -288,7 +288,7 @@ fn generated_interface_exposes_its_idl_event_and_nested_message_shape() {
             Submitted,
         }
 
-        interface WidgetFactory { fn create(&self, events: &Option<u32>) -> ComArc<Widget>; }
+        interface WidgetFactory { fn create(&self, events: &ComOption<u32>) -> ComArc<Widget>; }
         interface Widget {}
     "#,
     );
@@ -317,7 +317,7 @@ fn direct_design_shape_resolution_preserves_variant_grouping_and_tags() {
             Pause,
         }
 
-        interface ShapeFactory { fn create(&self, events: &Option<u32>) -> ComArc<Actor>; }
+        interface ShapeFactory { fn create(&self, events: &ComOption<u32>) -> ComArc<Actor>; }
         interface Actor {}
     "#,
     );

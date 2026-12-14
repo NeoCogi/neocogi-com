@@ -35,18 +35,18 @@ fn assert_same_contract(before: &ResolvedModules, after: &ResolvedModules) {
 fn parameter_renames_preserve_nested_records_and_enum_payloads() {
     let before = r#"
         struct Node<T, I> {
-            value: T, children: Vec<Node<T, I>>, slots: [Option<T>; 2], object: ComArc<I>
+            value: T, children: Vec<Node<T, I>>, slots: [ComOption<T>; 2], object: ComArc<I>
         }
         enum Change<T, I>: u8 {
-            Empty, Tuple(T, Node<T, I>), Named { value: Option<T>, object: ComArc<I> }
+            Empty, Tuple(T, Node<T, I>), Named { value: ComOption<T>, object: ComArc<I> }
         }
     "#;
     let after = r#"
         struct Node<Item, Capability> {
-            value: Item, children: Vec<Node<Item, Capability>>, slots: [Option<Item>; 2], object: ComArc<Capability>
+            value: Item, children: Vec<Node<Item, Capability>>, slots: [ComOption<Item>; 2], object: ComArc<Capability>
         }
         enum Change<Value, Object>: u8 {
-            Empty, Tuple(Value, Node<Value, Object>), Named { value: Option<Value>, object: ComArc<Object> }
+            Empty, Tuple(Value, Node<Value, Object>), Named { value: ComOption<Value>, object: ComArc<Object> }
         }
     "#;
     let consumer = "use positions.library::Change; struct Payload { event: Change<bool, IUnknown> }";
@@ -135,8 +135,8 @@ fn parameter_positions_remain_significant_with_identical_concrete_arguments() {
             "use positions.library::Pair; struct Payload { value: Pair<u32, u32> }",
         ),
         (
-            "struct Leaf<A, B> { first: A, second: B } struct Pair<A, B> { value: Vec<Option<Leaf<A, B>>> }",
-            "struct Leaf<A, B> { first: A, second: B } struct Pair<A, B> { value: Vec<Option<Leaf<B, A>>> }",
+            "struct Leaf<A, B> { first: A, second: B } struct Pair<A, B> { value: Vec<ComOption<Leaf<A, B>>> }",
+            "struct Leaf<A, B> { first: A, second: B } struct Pair<A, B> { value: Vec<ComOption<Leaf<B, A>>> }",
             "use positions.library::Pair; struct Payload { value: Pair<u32, u32> }",
         ),
         (

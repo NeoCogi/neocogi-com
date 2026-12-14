@@ -20,7 +20,7 @@ Weak fields have distinct design metadata and do not
 acquire copied-buffer or persistence capability. See [development ABI](../abi.md#shared-weak-result-and-value-transport).
 
 A value consists of scalar leaves or recursively composed aggregates: records,
-tagged enum alternatives, fixed arrays, and sequences. `Option<T>` is a bundled
+tagged enum alternatives, fixed arrays, and sequences. `ComOption<T>` is a bundled
 ordinary generic enum, not another aggregate category. Text is
 UTF-8 byte storage. A sequence is a collection of values, including a sequence
 of bytes; it is not implicitly an opaque binary blob.
@@ -29,7 +29,7 @@ Every boundary conversion follows the same rules:
 
 * Booleans use raw bytes, and only 0 and 1 decode successfully.
 * Nested unit `()` uses one raw byte; only zero decodes successfully. It is
-  eligible in copied records, enum payloads, ordinary Option, arrays and buffers.
+  eligible in copied records, enum payloads, ordinary ComOption, arrays and buffers.
   Native unit is zero-sized, so unit and unit arrays never borrow wire storage
   directly. Conversion buffers require allocation support. Each unit still
   consumes one logical value in the shared count/depth budget.
@@ -97,7 +97,7 @@ flowchart LR
 
 ## Native copied enums
 
-The Rust SDK's checked `Option<T>` uses the ordinary tagged ABI record.
+The Core type `ComOption<T>` uses the ordinary tagged ABI record.
 `ValueOption` carries an `i64` tag and a C union. Tag zero selects the unit
 arm and tag one selects the initialized child. Typed standalone NCB uses the
 four-byte variant index. JSON uses `{"$case":"None"}` or
@@ -105,7 +105,7 @@ four-byte variant index. JSON uses `{"$case":"None"}` or
 operations still provide the one-byte NCB presence tag and the JSON
 `null` or `{"$some":...}` representation.
 
-The Rust SDK also uses the tagged enum representation for `Result<T, E>` when
+Core also uses the tagged enum representation for `ComResult<T, E>` when
 both payloads support checked value conversion. `ValueResult` carries an
 `i64` tag and a C union of the payload carriers. Tag zero selects `Ok` and tag one selects `Err`. The active payload contributes its ordinary value and depth
 costs. The typed NCB codec uses the corresponding variant indices. JSON uses the
@@ -167,7 +167,7 @@ No extra runtime lifetime registry or C ABI change is involved.
 
 ## Layout and recursive ownership
 
-Every inline dependency cycle is invalid, including cycles through `Option` or
+Every inline dependency cycle is invalid, including cycles through `ComOption` or
 fixed arrays. Mutual recursion follows the same rule as direct recursion. The
 compiler must report this in IDL, rather than emitting infinitely sized Rust.
 It must never insert hidden boxes to make such a declaration compile.
@@ -434,7 +434,7 @@ struct Flags { enabled: bool }
 struct Node {
     flags: Flags,
     children: Vec<Node>, // Explicit owned indirection in both IDL and Rust.
-    selected: Option<Flags>,
+    selected: ComOption<Flags>,
     mask: [bool; 3],
 }
 
@@ -445,11 +445,11 @@ interface ITreeSink {
 
 The receiver implements `accept(NcValueRef<'_, Node>)` and calls `to_owned()`
 before retaining the tree. The producer passes `NcValueRef::new(&node)?`.
-`struct StillInvalid { child: Option<StillInvalid> }` is rejected: optional
+`struct StillInvalid { child: ComOption<StillInvalid> }` is rejected: optional
 presence does not introduce layout indirection.
 
 Scalars, finite copied records/enums/bit sets, and recursively copied arrays
-support copied method and buffer positions. `Option<T>` follows the same rule as
+support copied method and buffer positions. `ComOption<T>` follows the same rule as
 any enum: it is copied when all payloads are copied. Values containing sequences,
 text, or COM references use the borrowed named-value form. Owning aggregate
 returns remain rejected. A live copied array requires a positive length and a
@@ -521,7 +521,7 @@ layout and store the resulting aggregate identity. IDL inspection retains the
 actual array element shape and count separately.
 
 The [generic value guide](IDL_GENERIC_VALUES.md) specifies bundled library lookup,
-`Option` ownership, conditional decoding, exact supported spellings, and the
+`ComOption` ownership, conditional decoding, exact supported spellings, and the
 migration from nullable optional inputs and implicit owned slice fields.
 
 Value persistence traverses the [COM format interfaces](SERIALIZATION_FORMATS.md).

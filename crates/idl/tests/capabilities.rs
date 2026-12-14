@@ -12,7 +12,7 @@ fn unsupported_deserialization_reports_the_missing_field_operation() {
             "object reconstruction contract",
         ),
         (
-            "#[persistence(default)] struct Snapshot { tokens: Vec<Option<ComArc<IToken>>> }",
+            "#[persistence(default)] struct Snapshot { tokens: Vec<ComOption<ComArc<IToken>>> }",
             "object reconstruction contract",
         ),
         (
@@ -62,7 +62,7 @@ fn accepted_generic_deserializers_compile_and_reconstruct_values() {
         struct Flags { enabled: bool }
         struct Pair<T> { first: T, second: T }
         struct Snapshot {
-            root: Node<String>, optional: Option<Flags>, mask: [bool; 3], pair: Pair<u32>, units: Vec<()>,
+            root: Node<String>, optional: ComOption<Flags>, mask: [bool; 3], pair: Pair<u32>, units: Vec<()>,
         }
         #[persistence(default)] struct Config { enabled: bool }
     "#;
@@ -95,7 +95,7 @@ fn accepted_generic_deserializers_compile_and_reconstruct_values() {
             declaration
                 .specialization
                 .as_ref()
-                .is_some_and(|instance| instance.template.segments.last().is_some_and(|name| name == "Option"))
+                .is_some_and(|instance| instance.template.segments.last().is_some_and(|name| name == "ComOption"))
         })
         .unwrap();
     fs::write(

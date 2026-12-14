@@ -309,19 +309,20 @@ fn mixed_records_preserve_cumulative_bytes_values_and_depth() {
 }
 
 /// Eight optional levels compose a small value whose largest shape exceeds depth 64.
-type Optional8<T> = Option<Option<Option<Option<Option<Option<Option<Option<T>>>>>>>>;
+type Optional8<T> = ComOption<ComOption<ComOption<ComOption<ComOption<ComOption<ComOption<ComOption<T>>>>>>>>;
 /// A 64-option chain adds one more level for its scalar leaf.
 type Optional64 = Optional8<Optional8<Optional8<Optional8<Optional8<Optional8<Optional8<Optional8<bool>>>>>>>>;
 
 /// Builds eight present levels without allocation or an untyped payload.
 fn present8<T>(value: T) -> Optional8<T> {
+    use ComOption::Some;
     Some(Some(Some(Some(Some(Some(Some(Some(value))))))))
 }
 
 /// An excessive upper bound must fall back to the actual shape, never reject it alone.
 #[test]
 fn inline_bound_falls_back_to_selected_depth() {
-    let absent: Optional64 = None;
+    let absent: Optional64 = ComOption::None;
     let wire = encode_inline(&absent).unwrap();
     // SAFETY: absent storage has no initialized payload requirement.
     assert_eq!(unsafe { decode_inline::<Optional64>(&wire) }, Ok(absent));

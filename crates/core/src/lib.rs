@@ -45,6 +45,7 @@ mod data;
 mod deserialize;
 mod factory_result;
 mod guid;
+mod lang;
 mod plugin_descriptor;
 mod serialize;
 mod value;
@@ -56,6 +57,9 @@ mod metadata;
 mod object;
 mod owner_borrow;
 pub use owner_borrow::{BoxBorrow, NcRawBoxedBorrow, SharedBorrow, WeakBorrow};
+pub use lang::{ComOption, ComResult};
+#[doc(hidden)]
+pub use lang::{ComOptionTag, ComResultTag, NcInlineEnumSchema, __NC_LANG_BINDINGS, __NC_LANG_IDL_SOURCE};
 /// Authoritative built-in object persistence source for the NCIDL compiler.
 #[doc(hidden)]
 pub const __NC_PERSISTENCE_IDL_SOURCE: &str = include_str!("../schemas/neocogi/com/persistence/objects.ncidl");

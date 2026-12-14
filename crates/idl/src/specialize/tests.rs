@@ -201,7 +201,7 @@ fn reparsing_directory_module_preserves_specializations_and_optional_results() {
     let directory = Path::new("proof/service");
     let path = Path::new("proof/service/objects.ncidl");
     let text = "struct Slot<T> { item: T } struct Record { item: Slot<u32> }\n\
-        interface Item {} interface Store { fn get(&self) -> Option<ComArc<Item>>; }";
+        interface Item {} interface Store { fn get(&self) -> ComOption<ComArc<Item>>; }";
     let parse = |path, text| crate::parse_module_parts(directory, &[crate::ModuleSource { path, text }]).unwrap();
     let first = crate::resolve_modules(vec![parse(path, text)]).unwrap();
     let original = first.module("proof.service").unwrap();
@@ -251,7 +251,7 @@ fn public_expansion_limits_are_bounded_on_small_caller_stack() {
         let text = match case.as_str() {
             "pair" => PAIR_GROWTH.to_owned(),
             "triple" => PAIR_GROWTH.replace("Pair<A, B>", "Pair<A, B, C>").replace("Pair<T, T>", "Pair<T, T, T>"),
-            "linear" => "struct Grow<T> { children: Vec<Grow<Option<T>>> } struct Root { value: Grow<u8> }".to_owned(),
+            "linear" => "struct Grow<T> { children: Vec<Grow<ComOption<T>>> } struct Root { value: Grow<u8> }".to_owned(),
             "finite" => FINITE.to_owned(),
             "boundary" => {
                 let mut text = String::new();

@@ -1,6 +1,6 @@
 # Generic values, collection ownership, and standard enums
 
-This is the current contract. It replaces the former special `Option` type and
+This is the current contract. It replaces the former standard Rust aliases in NCIDL and
 the context-dependent interpretation of `&[T]` fields. Backward compatibility
 with those spellings/encodings is not provided; regenerate contracts and rebuild
 all consumers.
@@ -17,8 +17,8 @@ all consumers.
 | `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
 | `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
 | `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
-| `Option<T>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Option<T>` and the tagged C representation. An optional interface borrow uses a signed tag and a borrowed pair in the present case. A shared-owner result uses the tagged enum transfer contract. |
-| `Result<T, E>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Result<T, E>` and the tagged C representation. |
+| `ComOption<T>` | An ordinary enum from `neocogi.lang` | The value uses the Core-owned Rust `ComOption<T>` and the tagged C representation. An optional interface borrow uses a signed tag and a borrowed pair in the present case. A shared-owner result uses the tagged enum transfer contract. |
+| `ComResult<T, E>` | An ordinary enum from `neocogi.lang` | The value uses the Core-owned Rust `ComResult<T, E>` and the tagged C representation. |
 
 `N` is a nonnegative integer literal fitting u32. This does not introduce user
 const parameters or arbitrary const expressions. A generic
@@ -31,7 +31,7 @@ element transferable as a copied result. For example, `[String; 2]` may
 be stored in a named value borrowed during a call, but cannot be returned through
 a copied output slot whose temporary text storage dies when the call returns.
 
-`ComWeak<I>` can be nested in `Option`, vectors, arrays and generic values.
+`ComWeak<I>` can be nested in `ComOption`, vectors, arrays and generic values.
 Borrow a named record to pass such an aggregate during a call. A required
 `&ComWeak<I>` input also borrows an existing weak credit directly. The thunk
 checks its shared control pointer and declared signed interface. By-value weak
@@ -41,34 +41,34 @@ Its promotion returns `None`.
 
 ## Standard enums are library source
 
-The compiler ships [these ordinary declarations](../../crates/idl/stdlib/neocogi/lang.ncidl):
+Core derives the Rust types and the two ordinary NCIDL enums from the [same enum definitions](../../crates/core/schemas/neocogi/lang.rs).
 
 ```ncidl
-enum Option<T> { None, Some(T) }
-enum Result<T, E> { Ok(T), Err(E) }
+enum ComOption<T> { None, Some(T) }
+enum ComResult<T, E> { Ok(T), Err(E) }
 ```
 
 The prelude supplies both names. Explicit imports and qualified paths such as
-`neocogi::lang::Result<u32, Status>` select the same declarations. Local
+`neocogi::lang::ComResult<u32, Status>` select the same declarations. Local
 declarations, explicit imports, and template parameters take precedence over
 unqualified prelude names. The compiler owns the module path `neocogi.lang`.
 
 The library's source revision participates in fingerprints. Closed instances are
 created by the ordinary specialization worklist, with the same depth/instance
 bounds as application templates. Independent consumers agree on identity and
-signature without sharing generated Rust definitions. Cargo and module tooling
+signature. Core defines the shared Rust types once, and the SDK re-exports them. Cargo and module tooling
 recognize bundled source dependencies; no `neocogi-lang-contracts` package or
 `DEP_*` graph is required.
 
 Each closed instance has a declaration GUID, an ABI signature, and the
-reflected enum variants. The generated Rust type is an alias for the matching
-standard-library enum with the same payload types. Method descriptors use the
-resolved declaration even when multiple IDL names share a Rust type. The Rust
-binding proof records the library's Rust type selections.
+reflected enum variants. Any generated alias designates the actual Core type
+with the resolved payload types. Method descriptors use the resolved declaration
+even when multiple IDL names share a Rust type. The Rust binding proof records
+the selected constructor and its payload bindings.
 
 ```mermaid
 flowchart TD
-    A[Option with concrete argument] --> B[Normal lexical lookup]
+    A[ComOption with concrete argument] --> B[Normal lexical lookup]
     B --> C[Bundled generic enum declaration]
     C --> D[Ordinary specialization]
     D --> E[One finite resolved value graph]
@@ -84,9 +84,9 @@ flowchart TD
 
 ```rust
 interface IExample {
-    fn exchange(&mut self, value: Option<u32>) -> Option<u32>;
-    fn inspect_text(&self, value: &Option<String>);
-    fn inspect_object(&self, value: &Option<ComArc<IUnknown>>);
+    fn exchange(&mut self, value: ComOption<u32>) -> ComOption<u32>;
+    fn inspect_text(&self, value: &ComOption<String>);
+    fn inspect_object(&self, value: &ComOption<ComArc<IUnknown>>);
 }
 ```
 
@@ -95,39 +95,39 @@ other methods borrow the complete enum through `NcValueRef` for the synchronous
 call. `to_owned()` validates the selected payload and acquires its independent
 storage/reference before the producer's guard expires.
 
-A stored option holds an owned value such as `Option<ComArc<I>>`. In
-`&Option<ComArc<I>>`, the outer borrow provides the complete tagged enum for the
+A stored option holds an owned value such as `ComOption<ComArc<I>>`. In
+`&ComOption<ComArc<I>>`, the outer borrow provides the complete tagged enum for the
 call. `None` is the enum's absence tag. A malformed tag is rejected before
 reading a payload, and `Some` requires a valid present capability.
 
-At a method root, `Option<&I>`, `Result<&I, E>`, and authored enums can
+At a method root, `ComOption<&I>`, `ComResult<&I, E>`, and authored enums can
 select a shared or mutable interface borrow in a variant with one positional
 field. Pass the complete enum as an input, ordinary result, or scoped result. An ordinary result borrows the receiver
 after the call. An ordinary mutable result requires `&mut self`. A `#[scoped]`
 result is delivered to a synchronous callback, so the implementation can keep a
 local owner or guard alive while the callback uses the borrow. In all three
-positions, the tag is the variant ordinal. For `Option<&I>` it selects
+positions, the tag is the variant ordinal. For `ComOption<&I>` it selects
 `None` (zero) or `Some` (one).
 
 <!-- checked-example: optional-interface-results -->
 ```ncidl
 interface IItem {}
 interface ICatalog {
-    fn item(&self) -> Option<&IItem>;
-    fn item_mut(&mut self) -> Option<&mut IItem>;
+    fn item(&self) -> ComOption<&IItem>;
+    fn item_mut(&mut self) -> ComOption<&mut IItem>;
     #[scoped]
-    fn visit_item(&self) -> Option<&IItem>;
+    fn visit_item(&self) -> ComOption<&IItem>;
 }
 ```
 
 The same slot rules apply after substituting `&I` for `T` in a parameter
-`Option<T>` or a result declared as `-> Option<T>`. Passing the whole `Option<&I>` as a
+`ComOption<T>` or a result declared as `-> ComOption<T>`. Passing the whole `ComOption<&I>` as a
 generic value argument uses the ordinary enum rules, which require an owned
 payload even in phantom arguments. See the [interface borrow contract](IDL_MODULES.md#interface-borrows-and-method-results).
 
 A returned shared owner may occupy the only tuple field of an enum case.
-For example, `Result<ComArc<IItem>, Status>` transfers one owner for
-`Ok(owner)` and writes the raw application status for `Err(status)`.
+For example, `ComResult<ComArc<IItem>, Status>` transfers one owner for
+`ComResult::Ok(owner)` and writes the raw application status for `ComResult::Err(status)`.
 Authored enums follow the same rule. The native out record has a signed
 tag and a union with one record per case. A failure in the outer call
 status leaves the tagged result unread.
@@ -138,10 +138,12 @@ specialization names. In ordinary value slots, the C record is
 checks the tag before reading the active payload. The same rule applies to
 elements in fixed arrays and call buffers.
 
-For `fn read(&self) -> Result<u32, Status>`, the generated Rust method returns
-`Result<Result<u32, NcStatus>, NcStatus>`. A successful call can return
-`Ok(Err(NC_OK))` as data. A failed call returns `Err(status)` and leaves the
-output unread.
+For `fn read(&self) -> ComResult<u32, Status>`, the generated Rust method returns
+`Result<ComResult<u32, NcStatus>, NcStatus>`. A successful call can return
+`Ok(ComResult::Err(NC_OK))` as data. A failed call returns `Err(status)` and
+leaves the output unread. Core supplies `From` conversions in both directions
+with the standard Rust enums. Use `?` for the call status and convert the
+delivered `ComResult` into Rust `Result` to use `?` on its payload outcome.
 
 The [compiled example](../../crates/idl/examples/generic_values.ncidl) covers
 copied optional results, optional text, optional live capabilities, and
@@ -223,13 +225,13 @@ COM negotiation must reject its revision with `NC_E_ABI_VERSION`.
 
 ## Recursion and deserialization
 
-`Option<Node>` stores its selected payload inline. Therefore this is invalid:
+`ComOption<Node>` stores its selected payload inline. Therefore this is invalid:
 
 ```rust
-struct Node { child: Option<Node> }
+struct Node { child: ComOption<Node> }
 ```
 
-`Vec<Node>` provides explicit indirection, including inside `Option<Vec<Node>>`.
+`Vec<Node>` provides explicit indirection, including inside `ComOption<Vec<Node>>`.
 The compiler must not invent a box or another hidden indirection to repair an
 infinite inline layout.
 
@@ -249,8 +251,8 @@ IDL attributes are rejected rather than retained as compatibility aliases.
   native struct memory. `Status` persists its raw signed 32-bit code, including
   extension codes. These representations are symmetric and available without allocation.
 
-Thus `Option<u32>` gains both persistence traits automatically, while
-`Option<ComArc<I>>` remains transportable but has neither persistence trait.
+Thus `ComOption<u32>` gains both persistence traits automatically, while
+`ComOption<ComArc<I>>` remains transportable but has neither persistence trait.
 Recreating an implementation object requires an application reconstruction
 contract. Rust rejects an attempted persistence call on such a specialization;
 no field is skipped, fabricated or encoded as a process address.
@@ -310,7 +312,7 @@ again before capability analysis, reporting both conflicting source locations.
 Valid recursive and repeated projections retain their existing names and ABI
 bytes. The origin proof stops at nominal references rather than unfolding fields.
 
-`Option<()>` and other unit-containing closed values use the ordinary checked
+`ComOption<()>` and other unit-containing closed values use the ordinary checked
 unit byte codec. They can occupy copied method positions when every other field
 is copied. This data identity is distinct from a method's status-only unit result;
 see the [recursive value rules](RECURSIVE_VALUE_CONTRACT.md).

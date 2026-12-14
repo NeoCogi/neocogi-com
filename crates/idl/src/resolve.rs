@@ -2302,11 +2302,11 @@ fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, 
     for (_, dependency) in dependencies {
         binding.bytes(&dependency.rust);
     }
-    // The bundled template module signs the selected application enum
-    // backings; every closed specialization and dependent binding inherits it.
+    // A supplied template attests its Rust binding along with the ordinary
+    // NCIDL contract. Closed specializations inherit that proof from its owner.
     for template in &entry.module.templates {
-        if let Some(backing) = crate::standard::rust_enum(&entry.module.name, &template.name) {
-            binding.bytes(backing.path().as_bytes());
+        if let Some(supplied) = crate::standard::supplied_template(&entry.module.name, &template.name) {
+            binding.bytes(supplied.witness);
             binding.bytes(b"\0");
         }
     }

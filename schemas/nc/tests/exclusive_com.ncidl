@@ -1,4 +1,4 @@
-use neocogi.lang::Option;
+use neocogi.lang::ComOption;
 
 #[id("2b26dbbb-64ad-5619-a85d-fd240dcd11f6")]
 #[threading(shared)]
@@ -18,16 +18,16 @@ interface IContainer {
     /// Moves an owner on the status-only path.
     fn store(&mut self, child: ComBox<IValue>);
     /// Stores the child before providing it under the receiver borrow.
-    fn store_and_read(&mut self, child: ComBox<IValue>) -> Option<&IValue>;
+    fn store_and_read(&mut self, child: ComBox<IValue>) -> ComOption<&IValue>;
     /// Visits a child borrowed from the implementation's local owner.
     #[scoped]
-    fn visit_input(&self, child: ComBox<IValue>) -> Option<&IValue>;
+    fn visit_input(&self, child: ComBox<IValue>) -> ComOption<&IValue>;
     /// A stable child is reachable under the receiver's ordinary borrow.
-    fn child(&self) -> Option<&IValue>;
+    fn child(&self) -> ComOption<&IValue>;
     /// Provides the child exclusively while its owning parent is borrowed.
-    fn child_mut(&mut self) -> Option<&mut IValue>;
+    fn child_mut(&mut self) -> ComOption<&mut IValue>;
     /// Provides read access while the exclusive borrow of the parent remains active.
-    fn child_read(&mut self) -> Option<&IValue>;
+    fn child_read(&mut self) -> ComOption<&IValue>;
     /// Removes the child permanently; there is no detach or close operation.
     fn remove(&mut self);
 }
@@ -35,10 +35,10 @@ interface IContainer {
 /// A first base that provides a child under an exclusive receiver.
 interface IExclusiveChild {
     /// Keeps the borrow source exclusively borrowed through the result's last use.
-    fn child_read(&mut self) -> Option<&IValue>;
+    fn child_read(&mut self) -> ComOption<&IValue>;
     /// Provides exclusive child access only inside the callback.
     #[scoped]
-    fn child_visit(&mut self) -> Option<&mut IValue>;
+    fn child_visit(&mut self) -> ComOption<&mut IValue>;
 }
 
 /// A derived receiver can call the first base through its physical prefix.
@@ -73,7 +73,7 @@ interface IGuardedCell {
     fn replace(&self, child: ComBox<ITransferCell>);
     /// Supplies exclusive child access only during synchronous callback delivery.
     #[scoped]
-    fn child_mut(&self) -> Option<&mut ITransferCell>;
+    fn child_mut(&self) -> ComOption<&mut ITransferCell>;
 }
 
 #[threading(shared)]
@@ -86,7 +86,7 @@ interface ISharedParent {
 /// A Local receiver provides an independently held view of its own allocation.
 interface ISameAllocationBorrow {
     #[scoped]
-    fn shared_view(&self) -> Option<&ISharedRead>;
+    fn shared_view(&self) -> ComOption<&ISharedRead>;
 }
 
 #[threading(shared)]
@@ -103,13 +103,13 @@ interface IChildFacets {
 /// The implementation relays the call's live mutable argument.
 interface IMutableRelay {
     #[scoped]
-    fn relay_mut(&self, target: &mut IValue) -> Option<&mut IValue>;
+    fn relay_mut(&self, target: &mut IValue) -> ComOption<&mut IValue>;
 }
 
 /// The implementation relays the call's live shared argument.
 interface ISharedRelay {
     #[scoped]
-    fn relay_read(&self, target: &IValue) -> Option<&IValue>;
+    fn relay_read(&self, target: &IValue) -> ComOption<&IValue>;
 }
 
 /// Two shared child borrows from the same parent authority.
@@ -125,7 +125,7 @@ interface IIndependentOrdinary {
 /// A scoped method can provide its argument or a separately owned container.
 interface IContainerInspector {
     #[scoped]
-    fn inspect_container(&self, input: &mut IValue) -> Option<&IContainer>;
+    fn inspect_container(&self, input: &mut IValue) -> ComOption<&IContainer>;
     #[scoped]
-    fn inspect_input(&self, input: Option<&mut IValue>) -> Option<&IValue>;
+    fn inspect_input(&self, input: ComOption<&mut IValue>) -> ComOption<&IValue>;
 }

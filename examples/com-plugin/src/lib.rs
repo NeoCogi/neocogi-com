@@ -80,16 +80,16 @@ impl IMeasured for DynamicExampleObject {
 
 impl ExampleObject for DynamicExampleObject {
     /// Keeps the caption field borrowed while the caller uses its borrow source.
-    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
+    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(Result<neocogi_com_sdk::ComOption<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
-            Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref))),
+            Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref).into())),
             Err(_) => callback(Err(NC_E_BUSY)),
         }
     }
 
     /// Copies a caption through the read-only interface into private storage.
-    fn set_caption(&self, caption: Option<ComRef<'_, INcStringAbi>>) -> Result<(), NcStatus> {
-        let caption = caption.map(|text| text.to_string()).transpose()?.map(|text| NcString::from_utf8_str(&text));
+    fn set_caption(&self, caption: neocogi_com_sdk::ComOption<ComRef<'_, INcStringAbi>>) -> Result<(), NcStatus> {
+        let caption = Option::<ComRef<'_, INcStringAbi>>::from(caption).map(|text| text.to_string()).transpose()?.map(|text| NcString::from_utf8_str(&text));
         let old = std::mem::replace(&mut *self.caption.try_borrow_mut().map_err(|_| NC_E_BUSY)?, caption);
         drop(old);
         Ok(())
@@ -99,11 +99,11 @@ impl ExampleObject for DynamicExampleObject {
         &self,
         mut has_area: neocogi_com_sdk::NcOutputWriter<'_, bool>,
         mut orientation: neocogi_com_sdk::NcOutputWriter<'_, bool>,
-    ) -> Result<Option<ComArc<INcStringAbi>>, NcStatus> {
+    ) -> Result<neocogi_com_sdk::ComOption<ComArc<INcStringAbi>>, NcStatus> {
         let extent = self.extent.get();
         has_area.push(extent.width != 0 && extent.height != 0)?;
         orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
-        Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone())
+        Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone().into())
     }
 
     /// Commits dimensions before invoking the observer.

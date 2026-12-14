@@ -173,11 +173,11 @@ definition limits also apply.
 | `0x14` Sequence, `0x19` standard option | Element or payload type |
 | `0x15` Array | Length and element type |
 | `0x16` Arc, `0x17` weak, `0x18` box | Interface IID followed by the 32-byte ABI signature |
-| `0x1a` Rust Result | Success payload type followed by error payload type |
+| `0x1a` Result | Success payload type followed by error payload type |
 
-A saved Rust `Result<T, E>` includes both declared payload types in its class
-schema. Its record data contains the selected `Ok` or `Err` variant and
-that variant's payload.
+A saved `Result<T, E>` or `ComResult<T, E>` includes both declared payload
+types in its class schema. Its record data contains the selected `Ok` or
+`Err` variant and that variant's payload.
 
 `example.Gain` with the field `gain: u16` has nominal GUID
 `08633bb3-438a-551f-88e6-1c122534b12c` and saved GUID
@@ -203,7 +203,7 @@ last child succeeds, and an empty aggregate completes when declared. Counted
 discovery applies those rules through the host's writer scope. The provider
 must complete its body before returning success.
 
-In an object body, a Rust `Option<T>` uses the graph's tagged representation.
+In an object body, `Option<T>` and `ComOption<T>` share the graph's tagged representation.
 `None` is variant 0 with no payload. `Some` is variant 1 with one payload that
 uses the graph representation of `T`, including when `T` is another option.
 A declared option field is required in the record even when its value is

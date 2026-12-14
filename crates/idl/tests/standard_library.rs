@@ -11,7 +11,7 @@ fn graph(name: &str, source: &str) -> neocogi_idl::ResolvedModules {
 fn option_metadata_follows_the_bound_template() {
     let authored = parse_module(
         Path::new("neocogi/lang/OptionInstanceTools.ncidl"),
-        "struct Wrapper<T> { value: T } struct Roots { standard: Option<u32>, authored: Wrapper<u32> }",
+        "struct Wrapper<T> { value: T } struct Roots { standard: ComOption<u32>, authored: Wrapper<u32> }",
     )
     .unwrap();
     let graph = resolve_modules(vec![authored]).unwrap();
@@ -58,9 +58,9 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         ReturnPassing::TaggedBorrow { mutable: true, scoped: true },
     ];
     for (import, name) in [
-        ("", "Option"),
-        ("extern neocogi.lang; use neocogi.lang::Option;", "Option"),
-        ("", "neocogi::lang::Option"),
+        ("", "ComOption"),
+        ("extern neocogi.lang; use neocogi.lang::ComOption;", "ComOption"),
+        ("", "neocogi::lang::ComOption"),
     ] {
         let source = format!("{import}\n{}", source.replace("OPTIONAL", name));
         let parsed = parse_module(Path::new("proof/slots.ncidl"), &source).unwrap();
@@ -113,7 +113,7 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
 
     let local = graph(
         "local_slots",
-        "enum Option<T> { Missing, Present(T) } interface ICatalog { fn value(&self) -> Option<u32>; }",
+        "enum ComOption<T> { Missing, Present(T) } interface ICatalog { fn value(&self) -> ComOption<u32>; }",
     );
     let value = &methods(local.module("proof.local_slots").unwrap().declaration_model("ICatalog").unwrap())[0];
     assert_eq!(value.return_passing(), Some(ReturnPassing::Copied));
@@ -124,13 +124,13 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
 /// paths; prelude lookup still preserves ordinary lexical shadowing.
 #[test]
 fn option_is_an_ordinary_shadowable_library_enum() {
-    let library = parse_module(Path::new("neocogi/lang.ncidl"), include_str!("../stdlib/neocogi/lang.ncidl")).unwrap();
+    let library = parse_module(Path::new("neocogi/lang.ncidl"), neocogi_com::__NC_LANG_IDL_SOURCE).unwrap();
     assert!(
-        library.declaration("Option").unwrap().explicit_id.is_none(),
+        library.declaration("ComOption").unwrap().explicit_id.is_none(),
         "the bundled template derives identity from its name"
     );
-    let implicit = graph("first", "struct Value { value: Option<u32> }");
-    let explicit = graph("second", "extern neocogi.lang; use neocogi.lang::Option; struct Value { value: Option<u32> }");
+    let implicit = graph("first", "struct Value { value: ComOption<u32> }");
+    let explicit = graph("second", "extern neocogi.lang; use neocogi.lang::ComOption; struct Value { value: ComOption<u32> }");
     let instance = |graph: &neocogi_idl::ResolvedModules, owner| {
         let module = graph.module(owner).unwrap();
         let declaration = module
@@ -149,20 +149,20 @@ fn option_is_an_ordinary_shadowable_library_enum() {
     let first = instance(&implicit, "proof.first");
     let second = instance(&explicit, "proof.second");
     assert_eq!((first.id, first.abi_signature), (second.id, second.abi_signature));
-    let local = graph("local", "enum Option<T> { Missing, Present(T) } struct Value { value: Option<u32> }");
+    let local = graph("local", "enum ComOption<T> { Missing, Present(T) } struct Value { value: ComOption<u32> }");
     assert!(local.module("neocogi.lang").is_none());
     let named = graph("named", "struct Option { value: u32 } struct Value { value: Option }");
     assert!(named.module("neocogi.lang").is_none());
 }
 
-/// A local Result shadows the prelude while a qualified path still names
+/// A local ComResult shadows the prelude while a qualified path still names
 /// the compiler's ordinary two-parameter enum.
 #[test]
 fn result_is_an_ordinary_shadowable_library_enum() {
-    let local = graph("shadow", "enum Result<T> { Custom(T) } struct Local { value: Result<u32> }");
+    let local = graph("shadow", "enum ComResult<T> { Custom(T) } struct Local { value: ComResult<u32> }");
     assert!(local.module("neocogi.lang").is_none());
-    let source = "enum Result<T> { Custom(T) }
-        struct Both { local: Result<u32>, standard: neocogi::lang::Result<u32, Status> }";
+    let source = "enum ComResult<T> { Custom(T) }
+        struct Both { local: ComResult<u32>, standard: neocogi::lang::ComResult<u32, Status> }";
     let graph = graph("both", source);
     let module = graph.module("proof.both").unwrap();
     let variant_names = |declaration: &Declaration| {
@@ -183,18 +183,18 @@ fn result_is_an_ordinary_shadowable_library_enum() {
 #[test]
 fn ordinary_optional_payload_rules_apply_at_every_use_site() {
     for source in [
-        "struct Invalid { value: Option<&IUnknown> }",
-        "struct Invalid { value: Option<&mut IUnknown> }",
-        "interface Invalid { fn text(&self) -> Option<String>; }",
-        "struct Invalid { child: Option<Invalid> }",
-        "struct Invalid { value: Option<[u8]> }",
+        "struct Invalid { value: ComOption<&IUnknown> }",
+        "struct Invalid { value: ComOption<&mut IUnknown> }",
+        "interface Invalid { fn text(&self) -> ComOption<String>; }",
+        "struct Invalid { child: ComOption<Invalid> }",
+        "struct Invalid { value: ComOption<[u8]> }",
     ] {
         assert!(
             resolve_modules(vec![parse_module(Path::new("proof/invalid.ncidl"), source).unwrap()]).is_err(),
             "{source}"
         );
     }
-    graph("tree", "struct Tree { children: Option<Vec<Tree>> }");
+    graph("tree", "struct Tree { children: ComOption<Vec<Tree>> }");
     let source = "enum Substitute<T> { Value(T) }";
     assert!(resolve_modules(vec![parse_module(Path::new("neocogi/lang.ncidl"), source).unwrap()]).is_err());
 }

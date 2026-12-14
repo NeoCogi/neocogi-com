@@ -6,7 +6,7 @@
 
 #[cfg(feature = "alloc")]
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
-use crate::{NcStatus, serialization::Deserializer};
+use crate::{ComOption, ComResult, NcStatus, lang::{ComOptionTag, ComResultTag}, serialization::Deserializer};
 
 /// Constructs a concrete value from its selected format representation.
 ///
@@ -62,21 +62,37 @@ impl ComDeserialize for String {
 impl<T: ComDeserialize> ComDeserialize for Option<T> {
     /// Reads one tagged variant and opens a child value scope for Some.
     fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
-        match reader.variant(&[("None", false), ("Some", true)])? {
-            0 => Ok(None),
-            1 => reader.read::<T>().map(Some),
+        const NONE: u32 = ComOptionTag::None as u32;
+        const SOME: u32 = ComOptionTag::Some as u32;
+        match reader.variant(ComOption::<T>::__NC_CASES)? {
+            NONE => Ok(None),
+            SOME => reader.read::<T>().map(Some),
             _ => Err(crate::NC_E_INVALID_TAG),
         }
+    }
+}
+impl<T: ComDeserialize> ComDeserialize for ComOption<T> {
+    /// Reads the declared optional cases and moves any payload into the COM enum.
+    fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+        Option::<T>::com_deserialize(reader).map(Into::into)
     }
 }
 impl<T: ComDeserialize, E: ComDeserialize> ComDeserialize for Result<T, E> {
     /// Reads one declared arm. An Err payload is a successful decoded value.
     fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
-        match reader.variant(&[("Ok", true), ("Err", true)])? {
-            0 => reader.read::<T>().map(Ok),
-            1 => reader.read::<E>().map(Err),
+        const OK: u32 = ComResultTag::Ok as u32;
+        const ERROR: u32 = ComResultTag::Err as u32;
+        match reader.variant(ComResult::<T, E>::__NC_CASES)? {
+            OK => reader.read::<T>().map(Ok),
+            ERROR => reader.read::<E>().map(Err),
             _ => Err(crate::NC_E_INVALID_TAG),
         }
+    }
+}
+impl<T: ComDeserialize, E: ComDeserialize> ComDeserialize for ComResult<T, E> {
+    /// Reads the declared result cases and moves the selected payload into the COM enum.
+    fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+        Result::<T, E>::com_deserialize(reader).map(Into::into)
     }
 }
 impl<T: ComDeserialize, const N: usize> ComDeserialize for [T; N] {

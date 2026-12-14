@@ -24,7 +24,7 @@ fn unit_values_use_checked_storage_in_copied_calls() {
         interface IUnits {
             fn status(&self);
             fn completion(&self, value: Completion) -> Completion;
-            fn optional(&self, value: Option<()>) -> Option<()>;
+            fn optional(&self, value: ComOption<()>) -> ComOption<()>;
             fn mixed(&self, value: Mixed) -> Mixed;
             fn arrays(&self, value: Arrays) -> Arrays;
             fn direct(&self, value: [(); 2]) -> [(); 2];

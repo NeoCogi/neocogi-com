@@ -201,7 +201,7 @@ fn scoped_caller_documents_the_callback_panic_boundary() {
     }
 
     let source = "interface Loan {} interface Service {
-        #[scoped] fn loan(&self) -> Option<&Loan>;
+        #[scoped] fn loan(&self) -> ComOption<&Loan>;
     }";
     let module = crate::parse_module(Path::new("proof/scoped.ncidl"), source).unwrap();
     let graph = crate::resolve_modules(vec![module]).unwrap();
@@ -237,19 +237,19 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn actions(&self, input: &[Action], output: &mut [Action]);
             fn modes(&self, input: &[Mode]) -> Mode;
             fn borrow(&self, value: &Payload, object: &Owned);
-            fn borrow_optional(&self, object: Option<&Owned>) -> bool;
+            fn borrow_optional(&self, object: ComOption<&Owned>) -> bool;
             fn consume(&self, owner: ComBox<Owned>);
             fn number(&self, value: u32) -> u32;
             fn shared(&self) -> ComArc<Owned>;
-            fn optional_shared(&self, present: bool) -> Option<ComArc<Owned>>;
+            fn optional_shared(&self, present: bool) -> ComOption<ComArc<Owned>>;
             fn exclusive(&self) -> ComBox<Owned>;
             fn weak_shared(&self) -> ComWeak<Owned>;
             fn borrowed(&self) -> &Owned;
         }
         interface ExclusiveLoans {
-            fn borrowed_mut(&mut self) -> Option<&mut Owned>;
+            fn borrowed_mut(&mut self) -> ComOption<&mut Owned>;
             #[scoped]
-            fn scoped_mut(&self) -> Option<&mut Owned>;
+            fn scoped_mut(&self) -> ComOption<&mut Owned>;
         }
     "#;
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/physical.ncidl"), source).unwrap()]).unwrap();
@@ -407,14 +407,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) -> Result<(), NcStatus> {
                 assert_eq!(value.to_owned()?.value, 73); Ok(())
             }
-            fn borrow_optional(&self, object: Option<ComRef<'_, OwnedAbi>>) -> Result<bool, NcStatus> {
-                Ok(object.is_some())
+            fn borrow_optional(&self, object: ComOption<ComRef<'_, OwnedAbi>>) -> Result<bool, NcStatus> {
+                Ok(matches!(object, ComOption::Some(_)))
             }
             fn consume(&self, owner: ComBox<OwnedAbi>) -> Result<(), NcStatus> { drop(owner); Ok(()) }
             fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
             fn shared(&self) -> Result<ComArc<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
-            fn optional_shared(&self, present: bool) -> Result<Option<ComArc<OwnedAbi>>, NcStatus> {
-                Ok(present.then(|| self.shared.clone()))
+            fn optional_shared(&self, present: bool) -> Result<ComOption<ComArc<OwnedAbi>>, NcStatus> {
+                Ok(present.then(|| self.shared.clone()).into())
             }
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
                 Ok(ComBox::new(UniqueValue))
@@ -432,10 +432,10 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             assert_eq!(calls.modes(NcCopyFromBufferOffset::new(0, &[Mode::On])), Ok(Mode::On));
             let shared = calls.shared().unwrap();
             calls.borrow(NcValueRef::new(&Payload { value: 73 }).unwrap(), shared.as_com_ref()).unwrap();
-            assert_eq!(calls.borrow_optional(None), Ok(false));
-            assert_eq!(calls.borrow_optional(Some(shared.as_com_ref())), Ok(true));
-            assert!(calls.optional_shared(false).unwrap().is_none());
-            assert_eq!(calls.optional_shared(true).unwrap().unwrap().as_raw(), shared.as_raw());
+            assert_eq!(calls.borrow_optional(ComOption::None), Ok(false));
+            assert_eq!(calls.borrow_optional(ComOption::Some(shared.as_com_ref())), Ok(true));
+            assert!(matches!(calls.optional_shared(false), Ok(ComOption::None)));
+            assert_eq!(Option::<ComArc<OwnedAbi>>::from(calls.optional_shared(true).unwrap()).unwrap().as_raw(), shared.as_raw());
             assert_eq!(calls.borrowed().unwrap().as_raw(), shared.as_raw());
             let unique = calls.exclusive().unwrap();
             calls.consume(unique).unwrap();

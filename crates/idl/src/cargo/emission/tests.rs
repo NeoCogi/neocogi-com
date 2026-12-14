@@ -24,7 +24,7 @@ fn sources(root: &Path, changed: bool) {
     } else {
         ("", "u64")
     };
-    fs::write(root.join("proof/a.ncidl"), format!("{prefix}struct Ready {{ value: Option<{scalar}> }}")).unwrap();
+    fs::write(root.join("proof/a.ncidl"), format!("{prefix}struct Ready {{ value: ComOption<{scalar}> }}")).unwrap();
     fs::write(root.join("proof/z.ncidl"), "struct Later { value: u32 }").unwrap();
 }
 

@@ -12,12 +12,12 @@ interface ExampleObject: IMeasured {
     fn resize(&self, extent: Extent);
     /// Provides the optional transient caption while its field is borrowed.
     #[scoped]
-    fn caption(&self) -> Option<&INcString>;
+    fn caption(&self) -> ComOption<&INcString>;
     /// Copies a new transient caption, or clears it when no value was supplied.
-    fn set_caption(&self, caption: Option<&INcString>);
+    fn set_caption(&self, caption: ComOption<&INcString>);
     /// Writes whether the extent has area, then portrait and landscape flags.
     /// Returns an independent owner when a caption is present.
-    fn layout_info(&self, has_area: &mut [bool], orientation: &mut [bool]) -> Option<ComArc<INcString>>;
+    fn layout_info(&self, has_area: &mut [bool], orientation: &mut [bool]) -> ComOption<ComArc<INcString>>;
 }
 
 /// Typed construction surface for the example object.

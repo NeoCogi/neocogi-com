@@ -441,8 +441,8 @@ mod tests {
         let entry = root.join("proof/root.ncidl");
         for (source, valid) in [
             ("struct Root { value: u32 }", true),
-            ("struct Root { value: Option<u32> }", true),
-            ("extern neocogi.lang; use neocogi.lang::Option; struct Root { value: Option<u32> }", true),
+            ("struct Root { value: ComOption<u32> }", true),
+            ("extern neocogi.lang; use neocogi.lang::ComOption; struct Root { value: ComOption<u32> }", true),
             ("struct", false),
         ] {
             fs::write(&entry, source).unwrap();
@@ -491,7 +491,7 @@ mod tests {
                 fs::read(&modules[0].bindings).unwrap(),
             )
         };
-        for ty in ["u32", "Option<u32>"] {
+        for ty in ["u32", "ComOption<u32>"] {
             fs::write(root.join("proof/root.ncidl"), format!("struct Root {{ value: {ty} }}")).unwrap();
             let without_root = SharedSources::new(&root).module("proof.root", "consumer::root");
             let baseline = build(without_root.clone());

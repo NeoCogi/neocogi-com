@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComArc, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
+use neocogi_com_sdk::{ComArc, ComOption, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
 use std::{cell::Cell, rc::Rc};
 
 /// First revision as understood by the consumer binary.
@@ -138,15 +138,15 @@ pub struct Pair {
 }
 
 impl ILeft for Pair {
-    fn right(&self) -> Result<Option<ComArc<IRightAbi>>, NcStatus> {
-        Ok(self.right.clone())
+    fn right(&self) -> Result<ComOption<ComArc<IRightAbi>>, NcStatus> {
+        Ok(self.right.clone().into())
     }
 }
 
 impl IRight for Pair {
     /// Leaves ownership acyclic while exercising the second thunk.
-    fn left(&self) -> Result<Option<ComArc<ILeftAbi>>, NcStatus> {
-        Ok(None)
+    fn left(&self) -> Result<ComOption<ComArc<ILeftAbi>>, NcStatus> {
+        Ok(ComOption::None)
     }
 }
 
@@ -158,11 +158,11 @@ fn self_and_mutual_references_compile_and_preserve_identity() {
     assert_eq!(node.query::<IUnknown>().unwrap().as_raw(), echoed.query::<IUnknown>().unwrap().as_raw());
     let right = ComArc::<IRightAbi>::new(Pair { right: None });
     let left = ComArc::<ILeftAbi>::new(Pair { right: Some(right.clone()) });
-    assert!(right.query::<ILeftAbi>().unwrap().right().unwrap().is_none());
-    let returned = left.right().unwrap().unwrap();
+    assert!(matches!(right.query::<ILeftAbi>().unwrap().right(), Ok(ComOption::None)));
+    let returned = Option::<ComArc<IRightAbi>>::from(left.right().unwrap()).unwrap();
     drop(left);
     assert_eq!(returned.as_raw(), right.as_raw());
-    assert!(returned.left().unwrap().is_none());
+    assert!(matches!(returned.left(), Ok(ComOption::None)));
 }
 
 /// Deliberately inconsistent dependency metadata exercises the raw boundary

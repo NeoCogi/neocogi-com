@@ -4,6 +4,7 @@
 //! object memory, pointer fields, or ABI padding. Counted operations let the
 //! writer complete nested values without an erased intermediate tree.
 
+use crate::{ComOption, ComResult, lang::{ComOptionTag, ComResultTag}};
 #[cfg(feature = "alloc")]
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 
@@ -74,19 +75,49 @@ impl ComSerialize for str {
 impl<T: ComSerialize> ComSerialize for Option<T> {
     /// Records absence independently from a present default value.
     fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
+        let cases = ComOption::<T>::__NC_CASES;
         match self {
-            None => s.variant(0, "None", false, |_| Ok(())),
-            Some(value) => s.variant(1, "Some", true, |serializer| serializer.write(value)),
+            None => {
+                let ordinal = ComOptionTag::None as u32;
+                let (name, has_payload) = cases[ordinal as usize];
+                s.variant(ordinal, name, has_payload, |_| Ok(()))
+            }
+            Some(value) => {
+                let ordinal = ComOptionTag::Some as u32;
+                let (name, has_payload) = cases[ordinal as usize];
+                s.variant(ordinal, name, has_payload, |serializer| serializer.write(value))
+            }
         }
+    }
+}
+impl<T: ComSerialize> ComSerialize for ComOption<T> {
+    /// Writes the same cases as a Rust option using a shared view of the payload.
+    fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
+        Option::<&T>::from(self.as_ref()).com_serialize(s)
     }
 }
 impl<T: ComSerialize, E: ComSerialize> ComSerialize for Result<T, E> {
     /// Writes an ordinary enum variant and its active payload.
     fn com_serialize(&self, serializer: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
+        let cases = ComResult::<T, E>::__NC_CASES;
         match self {
-            Ok(value) => serializer.variant(0, "Ok", true, |serializer| serializer.write(value)),
-            Err(error) => serializer.variant(1, "Err", true, |serializer| serializer.write(error)),
+            Ok(value) => {
+                let ordinal = ComResultTag::Ok as u32;
+                let (name, has_payload) = cases[ordinal as usize];
+                serializer.variant(ordinal, name, has_payload, |serializer| serializer.write(value))
+            }
+            Err(error) => {
+                let ordinal = ComResultTag::Err as u32;
+                let (name, has_payload) = cases[ordinal as usize];
+                serializer.variant(ordinal, name, has_payload, |serializer| serializer.write(error))
+            }
         }
+    }
+}
+impl<T: ComSerialize, E: ComSerialize> ComSerialize for ComResult<T, E> {
+    /// Writes the same cases as a Rust result using a shared view of the payload.
+    fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
+        Result::<&T, &E>::from(self.as_ref()).com_serialize(s)
     }
 }
 impl<T: ComSerialize> ComSerialize for [T] {

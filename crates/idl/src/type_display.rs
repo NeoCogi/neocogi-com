@@ -158,7 +158,7 @@ mod tests {
             ("&[u8]", "&[u8]"),
             ("&mut [u8]", "&mut [u8]"),
             ("[u8;4]", "[u8; 4]"),
-            ("neocogi::lang::Option<[[u8; 2]; 3]>", "neocogi::lang::Option<[[u8; 2]; 3]>"),
+            ("neocogi::lang::ComOption<[[u8; 2]; 3]>", "neocogi::lang::ComOption<[[u8; 2]; 3]>"),
         ] {
             let source = format!("struct Marker<T> {{ value: u8 }} struct Root {{ value: Marker<{argument}> }}");
             let module = crate::parse_module(std::path::Path::new("proof/spelling.ncidl"), &source).unwrap();
@@ -185,19 +185,25 @@ mod tests {
             extern proof.base;
             use proof.base::Atom;
             struct Wrapper<T> { value: T }
-            struct Root { value: Wrapper<Option<[[Atom; 2]; 3]>> }
+            struct Root { value: Wrapper<ComOption<[[Atom; 2]; 3]>> }
         "#;
         let user = crate::parse_module(Path::new("proof/spelling.ncidl"), source).unwrap();
-        let graph = crate::resolve_modules(vec![base, user]).unwrap();
+        let graph = crate::resolve_modules(vec![base.clone(), user]).unwrap();
         let module = graph.module("proof.spelling").unwrap();
-        let name = "WrapperInstance99c3e9a676a759be9cb322193fca168b";
+        let name = "WrapperInstance1eb8e06eef2e51c08c40fc045f6199b6";
         let instance = module.declaration_model(name).unwrap().specialization.as_ref().unwrap();
-        assert_eq!(application(instance, None, true), "Wrapper<Option<[[Atom; 2]; 3]>>");
+        assert_eq!(application(instance, None, true), "Wrapper<ComOption<[[Atom; 2]; 3]>>");
         assert_eq!(
             application(instance, Some(&graph), false),
-            "proof::spelling::Wrapper<neocogi::lang::Option<[[proof::base::Atom; 2]; 3]>>"
+            "proof::spelling::Wrapper<neocogi::lang::ComOption<[[proof::base::Atom; 2]; 3]>>"
         );
-        assert_eq!(module.declaration(name).unwrap().id.to_string(), "99c3e9a6-76a7-59be-9cb3-22193fca168b");
-        assert_eq!(module.fingerprint_hex(), "542a0f75934739e8e8abfe1620718204afd15bf6f85b38086b04e9b0cb3fdf50");
+        assert_eq!(module.declaration(name).unwrap().id.to_string(), "1eb8e06e-ef2e-51c0-8c40-fc045f6199b6");
+
+        let qualified = source.replace("ComOption<", "neocogi::lang::ComOption<");
+        let user = crate::parse_module(Path::new("proof/spelling.ncidl"), &qualified).unwrap();
+        let qualified_graph = crate::resolve_modules(vec![base, user]).unwrap();
+        let qualified_module = qualified_graph.module("proof.spelling").unwrap();
+        assert_eq!(qualified_module.fingerprint_hex(), module.fingerprint_hex());
+        assert_eq!(qualified_module.declaration(name), module.declaration(name));
     }
 }

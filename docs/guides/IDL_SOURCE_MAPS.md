@@ -80,7 +80,7 @@ unset, so callers supply context using the logical owner and path.
 Dependency build metadata carries physical source roots separately from semantic
 source records. Different checkouts of identical contracts do not conflict merely
 because their paths differ. Locations never enter ABI fingerprints. Bundled IDL,
-including `neocogi.lang::Option`, is copied from the resolved source into
+including `neocogi.lang::ComOption`, is copied from the resolved source into
 `OUT_DIR/idl-sources/`; maps point to that exact copy instead of guessing a file
 under the consumer's IDL root. These files and metadata are private build artifacts.
 

@@ -6,7 +6,7 @@
 //! the boundary, and no erased allocation registry participates in conversion.
 
 use core::marker::PhantomData;
-use crate::{ValueCost, NcStatus, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, NC_E_POINTER};
+use crate::{ComOption, ComResult, ValueCost, NcStatus, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, NC_E_POINTER, lang::{ComOptionTag, ComResultTag}};
 #[cfg(feature = "alloc")]
 use alloc::{string::String, vec::Vec};
 #[cfg(feature = "alloc")]
@@ -358,7 +358,12 @@ unsafe impl ComValue for bool {
 // SAFETY: boolean wire bytes do not borrow any source storage.
 unsafe impl ComInlineValue for bool {}
 
-/// Raw payload of a Rust Option represented as an ordinary ABI enum.
+const OPTION_NONE_TAG: i64 = ComOptionTag::None as i64;
+const OPTION_SOME_TAG: i64 = ComOptionTag::Some as i64;
+const RESULT_OK_TAG: i64 = ComResultTag::Ok as i64;
+const RESULT_ERR_TAG: i64 = ComResultTag::Err as i64;
+
+/// Raw payload of a [`ComOption`] represented as an ordinary ABI enum.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union ValueOptionPayload<W: Copy> {
@@ -368,7 +373,7 @@ pub union ValueOptionPayload<W: Copy> {
     pub some: W,
 }
 
-/// Tagged ABI value for a Rust Option. The tag identifies the active arm.
+/// Raw ABI record for a [`ComOption`]. The tag identifies the active arm.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ValueOption<W: Copy> {
@@ -382,8 +387,8 @@ impl<W: Copy> ValueOption<W> {
     /// Encodes absence or moves the initialized child into the present arm.
     pub fn from_option(value: Option<W>) -> Self {
         match value {
-            None => Self { tag: 0, payload: ValueOptionPayload { none: 0 } },
-            Some(some) => Self { tag: 1, payload: ValueOptionPayload { some } },
+            None => Self { tag: OPTION_NONE_TAG, payload: ValueOptionPayload { none: 0 } },
+            Some(some) => Self { tag: OPTION_SOME_TAG, payload: ValueOptionPayload { some } },
         }
     }
 
@@ -401,22 +406,22 @@ impl<W: Copy> ValueOption<W> {
     /// Borrows the selected child. The caller supplies the typed payload contract.
     unsafe fn as_option(&self) -> Result<Option<&W>, NcStatus> {
         match self.tag {
-            0 => Ok(None),
+            OPTION_NONE_TAG => Ok(None),
             // SAFETY: the caller supplies an initialized present payload.
-            1 => Ok(Some(unsafe { &self.payload.some })),
+            OPTION_SOME_TAG => Ok(Some(unsafe { &self.payload.some })),
             _ => Err(NC_E_INVALID_TAG),
         }
     }
 }
 // SAFETY: the optional tag is inspected before the recursively checked payload.
-unsafe impl<T: ComValue> ComValue for Option<T> {
+unsafe impl<T: ComValue> ComValue for ComOption<T> {
     const MAX_COST: Option<ValueCost> = ValueCost::aggregate(&[T::MAX_COST]);
     type AbiRepr = ValueOption<T::AbiRepr>;
     type KeepAlive = Option<T::KeepAlive>;
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         budget.value(|budget| match self {
-            None => Ok((ValueOption::from_option(None), None)),
-            Some(value) => {
+            Self::None => Ok((ValueOption::from_option(None), None)),
+            Self::Some(value) => {
                 let (wire, storage) = value.encode_value(budget)?;
                 Ok((ValueOption::from_option(Some(wire)), Some(storage)))
             }
@@ -427,13 +432,14 @@ unsafe impl<T: ComValue> ComValue for Option<T> {
             unsafe { wire.as_option() }?
                 .map(|payload| unsafe { T::decode_value(payload, budget) })
                 .transpose()
+                .map(Into::into)
         })
     }
     /// Converts the selected optional payload after the complete bound was checked.
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         match self {
-            None => Ok((ValueOption::from_option(None), None)),
-            Some(value) => {
+            Self::None => Ok((ValueOption::from_option(None), None)),
+            Self::Some(value) => {
                 // SAFETY: the enclosing bound includes the present child's maximum cost.
                 let (wire, storage) = unsafe { value.encode_prechecked() }?;
                 Ok((ValueOption::from_option(Some(wire)), Some(storage)))
@@ -442,11 +448,17 @@ unsafe impl<T: ComValue> ComValue for Option<T> {
     }
     /// Validates presence before inspecting the prechecked optional payload.
     unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
-        unsafe { wire.as_option() }?.map(|payload| unsafe { T::decode_prechecked(payload) }).transpose()
+        unsafe { wire.as_option() }?
+            .map(|payload| unsafe { T::decode_prechecked(payload) })
+            .transpose()
+            .map(Into::into)
     }
 }
 
-/// Raw payload of a Rust Result represented as an ordinary ABI enum.
+// SAFETY: the optional wire is self-contained when the present field is.
+unsafe impl<T: ComInlineValue> ComInlineValue for ComOption<T> {}
+
+/// Raw payload of a [`ComResult`] represented as an ordinary ABI enum.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union ValueResultPayload<T: Copy, E: Copy> {
@@ -456,7 +468,7 @@ pub union ValueResultPayload<T: Copy, E: Copy> {
     pub err: E,
 }
 
-/// Tagged ABI value for `Result<T, E>`. The tag and active payload are data.
+/// Raw ABI record for a [`ComResult`]. The tag and active payload are data.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ValueResult<T: Copy, E: Copy> {
@@ -468,7 +480,7 @@ pub struct ValueResult<T: Copy, E: Copy> {
 
 // SAFETY: the tag is checked before interpreting either payload, and each
 // selected arm uses its own checked converter and retains any needed storage.
-unsafe impl<T: ComValue, E: ComValue> ComValue for Result<T, E> {
+unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
     const FIXED_COST: Option<ValueCost> = ValueCost::alternatives(&[
         ValueCost::aggregate(&[T::FIXED_COST]),
         ValueCost::aggregate(&[E::FIXED_COST]),
@@ -482,13 +494,13 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for Result<T, E> {
 
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         budget.value(|budget| match self {
-            Ok(value) => {
+            Self::Ok(value) => {
                 let (ok, storage) = value.encode_value(budget)?;
-                Ok((ValueResult { tag: 0, payload: ValueResultPayload { ok } }, Ok(storage)))
+                Ok((ValueResult { tag: RESULT_OK_TAG, payload: ValueResultPayload { ok } }, Ok(storage)))
             }
-            Err(error) => {
+            Self::Err(error) => {
                 let (err, storage) = error.encode_value(budget)?;
-                Ok((ValueResult { tag: 1, payload: ValueResultPayload { err } }, Err(storage)))
+                Ok((ValueResult { tag: RESULT_ERR_TAG, payload: ValueResultPayload { err } }, Err(storage)))
             }
         })
     }
@@ -497,23 +509,23 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for Result<T, E> {
         budget.value(|budget| match wire.tag {
             // SAFETY: the selected payload is initialized and valid to inspect
             // under its declared ComValue contract.
-            0 => unsafe { T::decode_value(&wire.payload.ok, budget) }.map(Ok),
-            1 => unsafe { E::decode_value(&wire.payload.err, budget) }.map(Err),
+            RESULT_OK_TAG => unsafe { T::decode_value(&wire.payload.ok, budget) }.map(Self::Ok),
+            RESULT_ERR_TAG => unsafe { E::decode_value(&wire.payload.err, budget) }.map(Self::Err),
             _ => Err(NC_E_INVALID_TAG),
         })
     }
 
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         match self {
-            Ok(value) => {
+            Self::Ok(value) => {
                 // SAFETY: the enclosing bound includes this payload's maximum cost.
                 let (ok, storage) = unsafe { value.encode_prechecked() }?;
-                Ok((ValueResult { tag: 0, payload: ValueResultPayload { ok } }, Ok(storage)))
+                Ok((ValueResult { tag: RESULT_OK_TAG, payload: ValueResultPayload { ok } }, Ok(storage)))
             }
-            Err(error) => {
+            Self::Err(error) => {
                 // SAFETY: the enclosing bound includes this payload's maximum cost.
                 let (err, storage) = unsafe { error.encode_prechecked() }?;
-                Ok((ValueResult { tag: 1, payload: ValueResultPayload { err } }, Err(storage)))
+                Ok((ValueResult { tag: RESULT_ERR_TAG, payload: ValueResultPayload { err } }, Err(storage)))
             }
         }
     }
@@ -521,15 +533,15 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for Result<T, E> {
     unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
         match wire.tag {
             // SAFETY: the selected field is initialized and its cost has been admitted.
-            0 => unsafe { T::decode_prechecked(&wire.payload.ok) }.map(Ok),
-            1 => unsafe { E::decode_prechecked(&wire.payload.err) }.map(Err),
+            RESULT_OK_TAG => unsafe { T::decode_prechecked(&wire.payload.ok) }.map(Self::Ok),
+            RESULT_ERR_TAG => unsafe { E::decode_prechecked(&wire.payload.err) }.map(Self::Err),
             _ => Err(NC_E_INVALID_TAG),
         }
     }
 }
 
 // SAFETY: neither inline alternative can reference any source storage.
-unsafe impl<T: ComInlineValue, E: ComInlineValue> ComInlineValue for Result<T, E> {}
+unsafe impl<T: ComInlineValue, E: ComInlineValue> ComInlineValue for ComResult<T, E> {}
 
 /// C-layout wrapper keeps arrays out of native Rust by-value array ABI positions.
 #[repr(C)]
@@ -805,8 +817,7 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComWeak<T> {
     }
 }
 
-// SAFETY: optional and array wires remain self-contained when their elements do.
-unsafe impl<T: ComInlineValue> ComInlineValue for Option<T> {}
+// SAFETY: array wires remain self-contained when their elements do.
 unsafe impl<T: ComInlineValue, const N: usize> ComInlineValue for [T; N] {}
 
 /// Converts a copied input or output using the same recursive checked codec.

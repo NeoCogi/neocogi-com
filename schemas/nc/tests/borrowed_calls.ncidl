@@ -4,7 +4,7 @@ interface ICounter {
     /// Reports an implementation-specific sentinel.
     fn value(&self) -> u32;
     /// Writes prefixes and may transfer an independent optional result.
-    fn malformed_output(&self, good: &mut [bool], bad: &mut [bool], scenario: u8) -> Option<ComArc<IDerivedCounter>>;
+    fn malformed_output(&self, good: &mut [bool], bad: &mut [bool], scenario: u8) -> ComOption<ComArc<IDerivedCounter>>;
 }
 
 #[id("f3727294-c877-5182-8b97-57135e01736c")]

@@ -1,6 +1,6 @@
 // The library is bundled with the compiler; no Cargo contract dependency is needed.
 extern neocogi.lang;
-use neocogi.lang::Option;
+use neocogi.lang::ComOption;
 
 /// A live capability whose implementation is not a persistence value.
 interface IToken {
@@ -11,15 +11,15 @@ interface IToken {
 /// The same generic enum can contain copied scalars, owned text, or owned COM refs.
 struct OptionalValues {
     /// Copied tagged scalar, eligible for copied arguments and results.
-    count: Option<u32>,
+    count: ComOption<u32>,
     /// Owned text; transport borrows the whole tagged enum during a call.
-    text: Option<String>,
+    text: ComOption<String>,
     /// Explicitly owned live object, independently retained when decoded.
-    capability: Option<ComArc<IToken>>,
+    capability: ComOption<ComArc<IToken>>,
     /// Boolean payload remains checked even inside the generic enum.
-    flag: Option<bool>,
+    flag: ComOption<bool>,
     /// Separate application result and native call status.
-    reply: Result<Option<u32>, Status>,
+    reply: ComResult<ComOption<u32>, Status>,
     selected: Selection<ComArc<IToken>>,
 }
 
@@ -33,18 +33,18 @@ enum Selection<T> {
 /// Demonstrates copied and borrowed use sites of the same ordinary enum template.
 interface IValues {
     /// Copies a finite optional scalar in both directions.
-    fn number(&self, value: Option<u32>) -> Option<u32>;
+    fn number(&self, value: ComOption<u32>) -> ComOption<u32>;
     /// Borrows the active text; the receiver acquires data before retaining it.
-    fn text(&self, value: &Option<String>);
+    fn text(&self, value: &ComOption<String>);
     /// Borrows a tagged capability; absence has its own enum tag.
-    fn capability(&self, value: &Option<ComArc<IToken>>) -> u32;
+    fn capability(&self, value: &ComOption<ComArc<IToken>>) -> u32;
     /// Borrows an array of independently checked optional boolean elements.
-    fn flags(&self, values: &[Option<bool>]) -> u32;
+    fn flags(&self, values: &[ComOption<bool>]) -> u32;
     /// An application error is one possible successful output of this call.
-    fn outcome(&self, reply: Result<Option<u32>, Status>) -> Result<Option<u32>, Status>;
+    fn outcome(&self, reply: ComResult<ComOption<u32>, Status>) -> ComResult<ComOption<u32>, Status>;
     /// Counted buffers retain the declaration descriptor through fixed arrays.
-    fn outcomes(&self, values: &[[Result<Option<u32>, Status>; 2]]) -> u32;
+    fn outcomes(&self, values: &[[ComResult<ComOption<u32>, Status>; 2]]) -> u32;
     fn select(&self, mode: u32) -> Selection<ComArc<IToken>>;
     fn select_again(&self, mode: u32) -> Selection<ComArc<IToken>>;
-    fn outcome_owner(&self, selected: bool) -> Result<ComArc<IToken>, bool>;
+    fn outcome_owner(&self, selected: bool) -> ComResult<ComArc<IToken>, bool>;
 }

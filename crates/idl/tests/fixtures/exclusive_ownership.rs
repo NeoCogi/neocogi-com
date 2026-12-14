@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod exclusive_tests {
     use super::*;
-    use neocogi_com_sdk::{com_object, ComBox, ComMut, ComRef, NcStatus};
+    use neocogi_com_sdk::{com_object, ComBox, ComMut, ComOption, ComRef, NcStatus};
 
     #[com_object(IValue, ownership = exclusive)]
     /// Concrete payload whose owner travels through generated method signatures.
@@ -52,14 +52,14 @@ mod exclusive_tests {
             self.child = Some(child);
             Ok(())
         }
-        fn child(&self) -> Result<Option<ComRef<'_, IValueAbi>>, NcStatus> {
-            Ok(self.child.as_ref().map(ComBox::as_com_ref))
+        fn child(&self) -> Result<ComOption<ComRef<'_, IValueAbi>>, NcStatus> {
+            Ok(self.child.as_ref().map(ComBox::as_com_ref).into())
         }
-        fn child_mut(&mut self) -> Result<Option<ComMut<'_, IValueAbi>>, NcStatus> {
-            Ok(self.child.as_mut().map(ComBox::as_com_mut))
+        fn child_mut(&mut self) -> Result<ComOption<ComMut<'_, IValueAbi>>, NcStatus> {
+            Ok(self.child.as_mut().map(ComBox::as_com_mut).into())
         }
-        fn edit(&self, child: Option<ComMut<'_, IValueAbi>>) -> Result<(), NcStatus> {
-            if let Some(mut child) = child {
+        fn edit(&self, child: ComOption<ComMut<'_, IValueAbi>>) -> Result<(), NcStatus> {
+            if let ComOption::Some(mut child) = child {
                 child.set(57)?;
             }
             Ok(())
@@ -86,19 +86,19 @@ mod exclusive_tests {
         assert_eq!(projection.value(), Ok(42));
         assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls + 1);
         parent.insert(child).unwrap();
-        let borrow = parent.child().unwrap().unwrap();
+        let borrow = Option::<ComRef<'_, IValueAbi>>::from(parent.child().unwrap()).unwrap();
         assert_eq!(borrow.as_raw(), selected);
         assert_eq!(borrow.value(), Ok(42));
-        let mut borrow = parent.child_mut().unwrap().unwrap();
+        let mut borrow = Option::<ComMut<'_, IValueAbi>>::from(parent.child_mut().unwrap()).unwrap();
         assert_eq!(borrow.as_raw(), selected);
         borrow.set(62).unwrap();
-        assert_eq!(parent.child().unwrap().unwrap().value(), Ok(62));
+        assert_eq!(Option::<ComRef<'_, IValueAbi>>::from(parent.child().unwrap()).unwrap().value(), Ok(62));
         let mut other = factory.create().unwrap();
-        parent.edit(None).unwrap();
-        parent.edit(Some(other.as_com_mut())).unwrap();
+        parent.edit(ComOption::None).unwrap();
+        parent.edit(ComOption::Some(other.as_com_mut())).unwrap();
         assert_eq!(other.value(), Ok(57));
         parent.remove().unwrap();
-        assert!(parent.child().unwrap().is_none());
+        assert!(matches!(parent.child(), Ok(ComOption::None)));
         for (descriptor, expected) in [
             (&FactoryAbi::METHOD_DESCRIPTORS[0], "com_box_out"),
             (&IContainerAbi::METHOD_DESCRIPTORS[0], "com_box_in"),

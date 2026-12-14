@@ -305,6 +305,7 @@ impl<'call> ObjectReader<'call> {
         let result = self
             .interface
             .construction_context()
+            .map(Option::<ComArc<IUnknown>>::from)
             .and_then(|value| value.map(ComArc::into_interface).transpose());
         self.finish_operation(result)
     }
@@ -444,8 +445,8 @@ mod tests {
     }
 
     impl IObjectReader for FieldSource {
-        fn construction_context(&mut self) -> Result<Option<ComArc<IUnknown>>, NcStatus> {
-            Ok(None)
+        fn construction_context(&mut self) -> Result<crate::ComOption<ComArc<IUnknown>>, NcStatus> {
+            Ok(crate::ComOption::None)
         }
         unsupported! {
             fn read_arc() -> ComArc<IUnknown>;

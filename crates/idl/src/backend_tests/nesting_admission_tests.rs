@@ -65,7 +65,7 @@ fn recursive_model_installation_is_private_to_the_compiler() {
 fn reparsed_optional_owner_contract_negotiates_and_calls() {
     let path = Path::new("proof/store.ncidl");
     let text = "struct Slot<T> { item: T } struct Record { item: Slot<u32> }\n\
-        interface Item {} interface Store { fn get(&self) -> Option<ComArc<Item>>; }";
+        interface Item {} interface Store { fn get(&self) -> ComOption<ComArc<Item>>; }";
     let first = crate::resolve_modules(vec![crate::parse_module(path, text).unwrap()]).unwrap();
     let part = &first.module("proof.store").unwrap().sources()[0];
     let second = crate::resolve_modules(vec![
@@ -80,14 +80,14 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
     fs::write(root.join("src/lib.rs"), r#"
         mod provider;
         mod caller;
-        use neocogi_com_sdk::{ComArc, ComInterface, IUnknown, NcStatus};
+        use neocogi_com_sdk::{ComArc, ComInterface, ComOption, IUnknown, NcStatus};
 
         #[neocogi_com_sdk::com_object(provider::Store)]
         struct Object;
 
         impl provider::Store for Object {
-            fn get(&self) -> Result<Option<ComArc<provider::ItemAbi>>, NcStatus> {
-                Ok(None)
+            fn get(&self) -> Result<ComOption<ComArc<provider::ItemAbi>>, NcStatus> {
+                Ok(ComOption::None)
             }
         }
 
@@ -96,7 +96,7 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
             assert_eq!(provider::StoreAbi::INTERFACE_ID, caller::StoreAbi::INTERFACE_ID);
             let owner = ComArc::<IUnknown>::new(Object);
             let caller = owner.query::<caller::StoreAbi>().unwrap();
-            assert!(caller.get().unwrap().is_none());
+            assert!(matches!(caller.get(), Ok(ComOption::None)));
         }
     "#).unwrap();
     let output = Command::new("cargo").args(["test", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml")).output().unwrap();

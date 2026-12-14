@@ -156,8 +156,9 @@ NCB uses its independent format version 1, the `NCB\x01` prefix,
 little-endian scalars, u32 counts and ordinals, declaration-order record fields and
 8-byte pointer-sized integers. Names are available to format implementations but do
 not enter NCB output. No COM pointer, native padding or ABI signature is saved.
-Typed Rust `Option<T>` uses the ordinary u32 variant index for `None` and
-`Some`. The explicit option operation uses a one-byte presence flag.
+Typed `Option<T>` and `ComOption<T>` use the ordinary u32 variant index for
+`None` and `Some`. `Result<T, E>` and `ComResult<T, E>` use that index for
+`Ok` and `Err`. The explicit option operation uses a one-byte presence flag.
 The NCB protocol stack supplies the open depth for both configured limits and
 its fixed ceiling of 128 values. Closing a value reduces the open depth without
 refunding cumulative value charges. The fixed stack keeps fixed-buffer
@@ -212,7 +213,8 @@ on failure. Rust's standard numeric conversion/formatting preserves finite float
 | Enum case | `{"$case": "Name"}` plus optional `"$value"` payload |
 | Map with arbitrary typed keys | `{"$map": [[key, value], ...]}` |
 
-Typed Rust `Option<T>` uses the ordinary enum row with cases `None` and `Some`.
+Typed `Option<T>` and `ComOption<T>` use the ordinary enum row with cases
+`None` and `Some`. Both result types use the `Ok` and `Err` cases.
 Nested options preserve `None`, `Some(None)` and `Some(Some(value))` distinctly.
 Non-finite floats are rejected by the text formats. Signed/unsigned integer
 endpoints and finite float bits, including negative zero/subnormals, round-trip.

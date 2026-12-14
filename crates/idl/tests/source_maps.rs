@@ -305,7 +305,7 @@ fn cargo_maps_resolve_transitive_templates_and_bundled_sources() {
         "[workspace]\nresolver='2'\nmembers=['maps-implementation','maps-bridge','maps-host']\n",
     )
     .unwrap();
-    let first = "extern origin.bridge; use origin.bridge::{Derived, First};\ninterface Counter: Derived<u32> {}\nstruct Item { value: Option<u32> }\nextern neocogi.com.serialization; use neocogi.com.serialization::DiagnosticInfo;\nstruct Diagnostic { value: DiagnosticInfo }\ninterface Plain { fn read(&self) -> u32; }\n";
+    let first = "extern origin.bridge; use origin.bridge::{Derived, First};\ninterface Counter: Derived<u32> {}\nstruct Item { value: ComOption<u32> }\nextern neocogi.com.serialization; use neocogi.com.serialization::DiagnosticInfo;\nstruct Diagnostic { value: DiagnosticInfo }\ninterface Plain { fn read(&self) -> u32; }\n";
     let second = "use origin.bridge::Second;\nstruct Both { first: First, second: Second }\n";
     let implementation_root = if cfg!(unix) { r"idl\implementation" } else { "idl" };
     let source_part = if cfg!(unix) { r"body\template.ncidl" } else { "template.ncidl" };
@@ -394,7 +394,7 @@ mod metadata_calls {
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "value");
         let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = fields[0].ty else { panic!("Option metadata must retain its named enum") };
-        assert!(IDL_NAMES.value_name(reference.id).unwrap().starts_with("neocogi.lang.OptionInstance"));
+        assert!(IDL_NAMES.value_name(reference.id).unwrap().starts_with("neocogi.lang.ComOptionInstance"));
         assert!(matches!(reference.definition().unwrap().inline_schema, Some(neocogi_com_sdk::idl_metadata::ValueType::Option(_))));
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = Diagnostic::IDL_TYPE.shape else { panic!("diagnostic record shape") };
         let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = fields[0].ty else { panic!("named diagnostics") };
@@ -486,7 +486,7 @@ mod metadata_calls {
     let alias = map
         .mappings
         .iter()
-        .find(|entry| entry.kind == SourceMapKind::Type && entry.name.starts_with("OptionInstance"))
+        .find(|entry| entry.kind == SourceMapKind::Type && entry.name.starts_with("ComOptionInstance"))
         .unwrap();
     let file = &map.sources[alias.original.source];
     assert_eq!(file.module, "neocogi.lang");
@@ -494,13 +494,13 @@ mod metadata_calls {
     assert!(
         fs::read_to_string(out_dir.join(file.location.as_ref().unwrap()))
             .unwrap()
-            .contains("enum Option<T>")
+            .contains("enum ComOption")
     );
     // Navigation must point to the exact compiler-owned source, not merely a
     // similarly named enum found under a consumer or dependency source root.
     assert_eq!(
         fs::read(out_dir.join(file.location.as_ref().unwrap())).unwrap(),
-        include_bytes!("../stdlib/neocogi/lang.ncidl")
+        neocogi_com::__NC_LANG_IDL_SOURCE.as_bytes()
     );
     for (name, text, part) in [("First", first, "a.ncidl"), ("Second", second, "z.ncidl")] {
         let entry = map

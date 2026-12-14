@@ -130,19 +130,14 @@ fn field_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType,
         IdlType::Named(name) => {
             let bound = resolve(graph, module, name)?;
             let projected = graph.weak_stream_values.contains(bound.identity.qualified_name.as_str());
-            if projected {
-                use crate::standard::RustEnum;
-                if let Some(backing) = rust_enum(graph, bound.declaration) {
-                    let instance = bound.declaration.specialization.as_ref().expect("bound standard enum");
-                    let value = field_type(graph, module, &instance.arguments[0], true)?;
-                    return match backing {
-                        RustEnum::Option => Ok(quote! { ::core::option::Option<#value> }),
-                        RustEnum::Result => {
-                            let error = field_type(graph, module, &instance.arguments[1], true)?;
-                            Ok(quote! { ::core::result::Result<#value, #error> })
-                        }
-                    };
-                }
+            if let (true, Some(supplied)) = (projected, supplied_template(graph, bound.declaration)) {
+                let instance = bound.declaration.specialization.as_ref().expect("supplied enum is specialized");
+                let arguments = instance
+                    .arguments
+                    .iter()
+                    .map(|argument| field_type(graph, module, argument, true))
+                    .collect::<Result<Vec<_>, _>>()?;
+                return value::supplied_enum_application(&nc, supplied, &arguments);
             }
             let ordinary = named_rust_type(graph, module, bound, false)?;
             if projected {

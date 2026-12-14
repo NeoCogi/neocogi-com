@@ -51,7 +51,7 @@ fn pointer_constructor_requires_a_closed_object_contract() {
     for body in [
         "struct Snapshot { token: IToken }",
         "struct Snapshot { tokens: Vec<IToken> }",
-        "struct Snapshot { token: Option<IToken> }",
+        "struct Snapshot { token: ComOption<IToken> }",
         "struct Snapshot { token: ComArc<Value> }",
         "struct Snapshot { token: ComArc<u32> }",
         "struct Snapshot { token: ComArc<ComArc<IToken>> }",
@@ -62,7 +62,7 @@ fn pointer_constructor_requires_a_closed_object_contract() {
         assert!(!resolves(&format!("{prefix}{body}")), "must reject {body}");
     }
     assert!(resolves(&format!(
-        "{prefix} struct Snapshot {{ tokens: Vec<ComArc<IToken>>, current: Option<ComArc<IToken>> }}"
+        "{prefix} struct Snapshot {{ tokens: Vec<ComArc<IToken>>, current: ComOption<ComArc<IToken>> }}"
     )));
     assert!(resolves("interface IFactory { fn label(&self) -> ComArc<INcString>; }"));
     for name in ["ComArc", "INcString"] {

@@ -35,7 +35,7 @@ interface IComplete {
     fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> ComBox<IItem>;
     /// Encodes copied inputs before dispatching a call-scoped borrow.
     #[scoped]
-    fn visit_input(&self, item: ComBox<IItem>, flags: &[bool]) -> Option<&IItem>;
+    fn visit_input(&self, item: ComBox<IItem>, flags: &[bool]) -> ComOption<&IItem>;
 }
 
 #[id("ce20f285-8e98-58aa-818f-77520ca88fd0")]

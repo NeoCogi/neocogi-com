@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use neocogi_com::{
-    ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG,
+    ComOption, ComResult, ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG,
     NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
 };
 
@@ -102,21 +102,21 @@ fn optional_tag_selects_whether_payload_may_be_read() {
         core::mem::size_of::<CUnitOption>()
     );
     // SAFETY: the active field of the present arm is an initialized wire bool.
-    assert_eq!(unsafe { Option::<bool>::decode_value(&present, &mut ValueBudget::default()) }, Ok(Some(true)));
+    assert_eq!(unsafe { ComOption::<bool>::decode_value(&present, &mut ValueBudget::default()) }, Ok(ComOption::Some(true)));
     // SAFETY: only the unit byte is initialized. Neither tag selects the wider payload.
-    assert_eq!(unsafe { Option::<u64>::decode_value(&absent, &mut ValueBudget::default()) }, Ok(None));
+    assert_eq!(unsafe { ComOption::<u64>::decode_value(&absent, &mut ValueBudget::default()) }, Ok(ComOption::None));
     assert_eq!(
-        unsafe { Option::<u64>::decode_value(&invalid, &mut ValueBudget::default()) },
+        unsafe { ComOption::<u64>::decode_value(&invalid, &mut ValueBudget::default()) },
         Err(NC_E_INVALID_TAG)
     );
 }
 
 #[test]
 fn result_uses_the_declared_arm_for_inline_and_checked_values() {
-    type Outcome = Result<u64, bool>;
+    type Outcome = ComResult<u64, bool>;
     for value in [Outcome::Ok(u64::MAX), Outcome::Err(true)] {
         let wire = encode_inline(&value).unwrap();
-        assert_eq!(wire.tag, i64::from(value.is_err()));
+        assert_eq!(wire.tag, i64::from(matches!(value, Outcome::Err(_))));
         // SAFETY: encode_inline initialized the active arm.
         assert_eq!(unsafe { decode_inline::<Outcome>(&wire) }, Ok(value));
         let mut budget = ValueBudget::new(0, 2, 2);
@@ -130,7 +130,7 @@ fn result_uses_the_declared_arm_for_inline_and_checked_values() {
     let invalid = ValueResult { tag: 9, payload: ValueResultPayload { ok: 0 } };
     assert_eq!(unsafe { decode_inline::<Outcome>(&invalid) }, Err(NC_E_INVALID_TAG));
 
-    let text = Result::<u64, String>::Err(String::from("owned payload"));
+    let text = ComResult::<u64, String>::Err(String::from("owned payload"));
     let wire = NcValueRef::new(&text).unwrap();
     assert_eq!(wire.to_owned().unwrap(), text);
 }

@@ -6,5 +6,5 @@ interface IByteConsumer {
 #[id("513e1e77-d1f9-5649-9c0a-2c62f90120a4")]
 interface IByteStream {
     /// Transfers a nonempty chunk, or returns absence at end of stream.
-    fn next_chunk(&self, max_len: u64) -> Option<ComArc<INcBytes>>;
+    fn next_chunk(&self, max_len: u64) -> ComOption<ComArc<INcBytes>>;
 }

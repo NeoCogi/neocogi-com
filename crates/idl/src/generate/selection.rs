@@ -23,6 +23,18 @@ struct ExternalBinding<'a> {
     declaration: ResolvedDeclaration<'a>,
     /// Interface marker or value type, using the accessible dependency route.
     rust_type: syn::Path,
+    /// The exact Rust type when the named value is an alias for a core generic.
+    supplied: Option<SuppliedBinding>,
+}
+
+/// A closed provider type selected from the actual resolved Rust payloads.
+struct SuppliedBinding {
+    /// Provider constructor with the exact Rust argument types.
+    expected: TokenStream,
+    /// Open declaration bytes the selected Rust type must attest.
+    witness: &'static [u8],
+    /// Whether the imported alias binds a call lifetime.
+    borrowed: bool,
 }
 
 impl ExternalBindings<'_> {
@@ -35,6 +47,20 @@ impl ExternalBindings<'_> {
             let rust_binding = binding.declaration.identity.rust_binding;
             let mismatch = format!("IDL binding mismatch: {qualified} at {path}");
             let message = Literal::string(&mismatch);
+            if let Some(supplied) = &binding.supplied {
+                let parameters = supplied.borrowed.then(|| quote! { <'static> });
+                let expected = &supplied.expected;
+                let witness = syn::LitByteStr::new(supplied.witness, proc_macro2::Span::call_site());
+                // A shared Rust type cannot carry all closed nominal digests.
+                // Check the provider and both directions of Rust type equality.
+                return quote! {
+                    const _: () = {
+                        ::core::assert!(::core::matches!(<#ty #parameters>::__NC_IDL_TEMPLATE, #witness), #message);
+                    };
+                    const _: fn(#ty #parameters) -> #expected = |value| value;
+                    const _: fn(#expected) -> #ty #parameters = |value| value;
+                };
+            }
             let (actual, interface_checks) = match &binding.declaration.declaration.kind {
                 DeclarationKind::Interface(interface) => {
                     // A literal array pattern is const-compatible on Rust 1.85;
@@ -116,10 +142,29 @@ pub(super) fn named_rust_path<'a>(
     // This is diagnostic/dedup text only. The bound declaration and syntax above
     // remain authoritative; the text is never parsed to recover semantic facts.
     let path = quote! { #rust_type }.to_string().replace(' ', "");
-    graph
-        .bindings
-        .selected
-        .entry((resolved.identity.qualified_name.as_str(), path))
-        .or_insert(ExternalBinding { declaration: resolved, rust_type });
+    let key = (resolved.identity.qualified_name.as_str(), path);
+    if graph.bindings.selected.contains_key(&key) {
+        return Ok(selected);
+    }
+    let supplied = match supplied_template(graph, resolved.declaration) {
+        Some(supplied) => {
+            let borrowed = borrowed_enum(resolved.declaration);
+            let expected = value::supplied_enum_type(graph, module, resolved.declaration, supplied, &syn::parse_quote!('static))?;
+            Some(SuppliedBinding {
+                expected,
+                witness: supplied.witness,
+                borrowed,
+            })
+        }
+        None => None,
+    };
+    graph.bindings.selected.insert(
+        key,
+        ExternalBinding {
+            declaration: resolved,
+            rust_type,
+            supplied,
+        },
+    );
     Ok(selected)
 }

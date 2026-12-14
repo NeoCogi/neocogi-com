@@ -64,19 +64,19 @@ enum NativeLoan<T> {
 
 /// Independent C code exercises optional ownership and scoped borrowing of one value.
 interface INativeCapability {
-    fn find(&self, mode: u32) -> Option<ComArc<INativeValue>>;
-    fn load(&self, mode: u32) -> Option<ComArc<INativeValue>>;
+    fn find(&self, mode: u32) -> ComOption<ComArc<INativeValue>>;
+    fn load(&self, mode: u32) -> ComOption<ComArc<INativeValue>>;
     #[scoped]
-    fn observed(&self, mode: u32) -> Option<&INativeValue>;
-    fn read(&self, loan: Option<&INativeValue>) -> i32;
+    fn observed(&self, mode: u32) -> ComOption<&INativeValue>;
+    fn read(&self, loan: ComOption<&INativeValue>) -> i32;
     fn invalidate(&self);
     fn invalidate_borrowed(&self, target: &mut INativeBoxedActions);
-    fn stable(&self, mode: u32) -> Option<&INativeValue>;
-    fn direct_loan(&self, mode: u32) -> Option<&INativeValue>;
+    fn stable(&self, mode: u32) -> ComOption<&INativeValue>;
+    fn direct_loan(&self, mode: u32) -> ComOption<&INativeValue>;
     fn read_loan(&self, loan: NativeLoan<&INativeValue>) -> i32;
     fn find_loan(&self, mode: u32) -> NativeLoan<&INativeValue>;
     #[scoped]
-    fn visit_loan(&self, mode: u32) -> Result<&INativeValue, i32>;
+    fn visit_loan(&self, mode: u32) -> ComResult<&INativeValue, i32>;
 }
 
 /// Each case selects its own interface and access or transfers a shared owner.
@@ -88,12 +88,12 @@ enum NativeAccess {
 
 /// Required borrows from a unique receiver, with optional scoped mutation.
 interface INativeBoxedActions {
-    fn find(&self) -> Option<ComArc<INativeValue>>;
+    fn find(&self) -> ComOption<ComArc<INativeValue>>;
     fn invalidate(&mut self);
     fn child(&self) -> &INativeBoxedActions;
     fn child_mut(&mut self) -> &mut INativeBoxedActions;
     #[scoped]
-    fn visit_child(&mut self) -> Option<&mut INativeBoxedActions>;
+    fn visit_child(&mut self) -> ComOption<&mut INativeBoxedActions>;
     /// Moves the argument by value and stores it at the selected position.
     fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32);
     fn access(&mut self, mode: u32) -> NativeAccess;

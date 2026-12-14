@@ -2,13 +2,13 @@
 //!
 //! Prelude names are ordinary declarations after lexical lookup. The bundled
 //! source participates in specialization and ABI fingerprints like a dependency.
-//! Saved-field schemas use Rust codecs for the selected standard-library enums.
+//! The bundled provider also supplies the Rust types and saved-field shapes.
 use crate::{IdlType, ExternalModule, Import, Module, ModuleGraphError, NamedType, ResolutionError, SourceSpan, specialize::TypeRoot};
 
 #[cfg(test)]
 mod tests;
 
-/// Compiler-owned module containing portable generic value declarations.
+/// Core-owned module containing portable generic value declarations.
 const LANGUAGE_MODULE: &str = "neocogi.lang";
 /// Built-in callable contracts and the SDK paths that publish them.
 const RUNTIME_MODULES: [(&str, &str, &str, &str); 2] = [
@@ -25,8 +25,6 @@ const RUNTIME_MODULES: [(&str, &str, &str, &str); 2] = [
         neocogi_com::__NC_SERIALIZATION_IDL_SOURCE,
     ),
 ];
-/// The shipped source is the authoritative definition, including decoder policy.
-const LANGUAGE_SOURCE: &str = include_str!("../stdlib/neocogi/lang.ncidl");
 
 /// Whether a module is supplied by this compiler rather than a Cargo contract package.
 /// Build integrations must not request a DEP_* graph for these source dependencies.
@@ -42,70 +40,25 @@ pub(crate) fn runtime_module(name: &str) -> Option<&'static str> {
         .map(|(_, sdk_module, _, _)| *sdk_module)
 }
 
-/// Native Rust backing for the compiler's ordinary generic enum templates.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RustEnum {
-    /// `core::option::Option`.
-    Option,
-    /// `core::result::Result`.
-    Result,
+/// Rust binding information supplied with the exact open NCIDL declaration.
+#[derive(Clone, Copy)]
+pub(crate) struct SuppliedTemplate {
+    /// Provider's Rust constructor name, also the open declaration name.
+    pub name: &'static str,
+    /// Exact source fragment attested by the Rust constructor.
+    pub witness: &'static [u8],
+    /// Structural saved-field projection of the closed arguments.
+    pub schema: neocogi_com::NcInlineEnumSchema,
 }
 
-impl RustEnum {
-    /// Exact application type included in the Rust binding proof.
-    pub(crate) fn path(self) -> &'static str {
-        match self {
-            Self::Option => "core::option::Option",
-            Self::Result => "core::result::Result",
-        }
-    }
-    /// Checks the declarations against the order and field types used by the
-    /// SDK's native Rust enum codecs. This also guards their serialized tags.
-    pub(crate) fn matches_template(self, template: &crate::Declaration) -> bool {
-        use crate::{DeclarationKind, VariantFields, binding::Binding};
-        let DeclarationKind::Enum(enumeration) = &template.kind else {
-            return false;
-        };
-        let [first, second] = enumeration.variants.as_slice() else {
-            return false;
-        };
-        let field_uses = |fields: &VariantFields, parameter| {
-            matches!(fields, VariantFields::Tuple(types)
-                if matches!(types.as_slice(), [IdlType::Named(name)]
-                    if matches!(name.binding, Binding::Parameter { position } if position == parameter)))
-        };
-        if first.discriminant.is_some() || second.discriminant.is_some() {
-            return false;
-        }
-        match self {
-            Self::Option => {
-                template.parameters.len() == 1
-                    && first.name == "None"
-                    && matches!(first.fields, VariantFields::Unit)
-                    && second.name == "Some"
-                    && field_uses(&second.fields, 0)
-            }
-            Self::Result => {
-                template.parameters.len() == 2
-                    && first.name == "Ok"
-                    && second.name == "Err"
-                    && field_uses(&first.fields, 0)
-                    && field_uses(&second.fields, 1)
-            }
-        }
-    }
-}
-
-/// Selects a Rust backing by the bound library declaration's provenance.
-pub(crate) fn rust_enum(module: &crate::ModuleName, name: &str) -> Option<RustEnum> {
+/// Selects the core provider only for a declaration bound to its source module.
+pub(crate) fn supplied_template(module: &crate::ModuleName, name: &str) -> Option<SuppliedTemplate> {
     if !module.segments().iter().map(String::as_str).eq(LANGUAGE_MODULE.split('.')) {
         return None;
     }
-    match name {
-        "Option" => Some(RustEnum::Option),
-        "Result" => Some(RustEnum::Result),
-        _ => None,
-    }
+    neocogi_com::__NC_LANG_BINDINGS
+        .iter()
+        .find_map(|&(supplied, witness, schema)| (supplied == name).then_some(SuppliedTemplate { name: supplied, witness, schema }))
 }
 
 /// Creates the one diagnostic for an authored claim on the bundled module.
@@ -119,7 +72,7 @@ pub(crate) fn reserved_owner_diagnostic(module: &str) -> crate::Diagnostic {
 /// replace the meaning or fingerprint of the shipped standard library.
 pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGraphError> {
     // Tested syntax is not proof that the OS can start another syntax worker.
-    let standard = crate::parse_module(std::path::Path::new("neocogi/lang.ncidl"), LANGUAGE_SOURCE)
+    let standard = crate::parse_module(std::path::Path::new("neocogi/lang.ncidl"), neocogi_com::__NC_LANG_IDL_SOURCE)
         .map_err(|source| ModuleGraphError::BundledSource { module: LANGUAGE_MODULE, source })?;
     if let Some(module) = modules.iter().find(|module| is_bundled_module(&module.name.to_string())) {
         return Err(ResolutionError {

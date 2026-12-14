@@ -68,73 +68,101 @@ pub(super) fn generate_scalar(graph: &Generation<'_>, declaration: &Declaration,
     format_rust(crate::codegen::emit_scalar(&plan, nc))
 }
 
-/// Emits the application alias and the resolved declaration's reflection.
-/// Standard specializations belong to their using module, which generates the
-/// alias and signs the standard backing through its library dependency proof.
-pub(super) fn generate_rust_enum(
+/// Emits the provider's Rust alias and the resolved declaration's reflection.
+/// Each closed IDL contract has its own metadata even when Rust types coincide.
+pub(super) fn generate_supplied_value(
     graph: &mut Generation<'_>,
     module: &ResolvedModule,
     declaration: &Declaration,
-    backing: crate::standard::RustEnum,
+    supplied: crate::standard::SuppliedTemplate,
 ) -> Result<String, GenerateError> {
-    let alias = rust_enum_alias(graph, module, declaration, backing)?;
+    let alias = supplied_enum_alias(graph, module, declaration, supplied)?;
     let definition = metadata_definition_ident(&declaration.name)?;
     let rust_type = public_rust_path(graph, module, &declaration.name)?;
     let descriptor = value_metadata(graph, module, declaration, &rust_type, true)?;
     let nc = &graph.support;
     format_rust(quote! {
         #alias
-        /// Resolved declaration for this standard Rust enum alias.
+        /// Resolved declaration of this closed IDL enum.
+        #[doc(hidden)]
         #[allow(non_upper_case_globals)]
-        static #definition: #nc::idl_metadata::TypeMetadata = #descriptor;
+        pub static #definition: #nc::idl_metadata::TypeMetadata = #descriptor;
     })
 }
 
-/// Emits the application alias in either the core bootstrap or ordinary bindings.
-pub(super) fn rust_enum_alias(
+/// Names a closed core value in metadata and callable enum syntax.
+/// Core owns the enum and its codecs. The alias adds no Rust type or impl.
+pub(super) fn supplied_enum_alias(
     graph: &mut Generation<'_>,
     module: &ResolvedModule,
     declaration: &Declaration,
-    backing: crate::standard::RustEnum,
+    supplied: crate::standard::SuppliedTemplate,
 ) -> Result<TokenStream, GenerateError> {
-    use crate::standard::RustEnum;
-    let instance = declaration.specialization.as_ref().expect("standard enum is specialized");
-    let key = instance.template.binding.declaration().expect("standard enum template is bound");
-    let owner = &graph.graph.modules()[key.module];
-    let template = owner.template(&key.name).expect("standard enum template is retained");
-    if !backing.matches_template(template) {
-        return Err(GenerateError::new(format!("bundled {} disagrees with its Rust value codec", template.name)));
-    }
     let name = rust_ident(&declaration.name)?;
     let docs = declaration_docs(graph, declaration);
-    let path: syn::Path = syn::parse_str(&format!("::{}", backing.path())).expect("standard Rust enum path");
-    let borrowed = borrowed_enum(declaration);
     let lifetime = syn::Lifetime::new("'__nc_borrow", proc_macro2::Span::call_site());
+    let borrowed = borrowed_enum(declaration);
     let parameters = borrowed.then(|| quote! { <#lifetime> });
-    let alias = match (backing, instance.arguments.as_slice()) {
-        (RustEnum::Option, [value]) => {
-            let value = enum_field_type(graph, module, value, &lifetime)?;
-            quote! { #path<#value> }
-        }
-        (RustEnum::Result, [value, error]) => {
-            let value = enum_field_type(graph, module, value, &lifetime)?;
-            let error = enum_field_type(graph, module, error, &lifetime)?;
-            quote! { #path<#value, #error> }
-        }
-        _ => unreachable!("binding validated the standard enum arguments"),
+    let proof_parameters = borrowed.then(|| quote! { <'static> });
+    let alias = supplied_enum_type(graph, module, declaration, supplied, &lifetime)?;
+    let witness = syn::LitByteStr::new(supplied.witness, proc_macro2::Span::call_site());
+    let mismatch = format!("IDL binding mismatch for supplied template {}", supplied.name);
+    let DeclarationKind::Enum(enumeration) = &declaration.kind else {
+        return Err(GenerateError::new("a supplied value must be an enum"));
     };
-    Ok(quote! { #docs pub type #name #parameters = #alias; })
+    let mut constructors = Vec::with_capacity(enumeration.variants.len());
+    for variant in &enumeration.variants {
+        let case = rust_ident(&variant.name)?;
+        match &variant.fields {
+            VariantFields::Unit => constructors.push(quote! { let _: #name #parameters = #name::#case; }),
+            VariantFields::Tuple(fields) => {
+                let types = fields
+                    .iter()
+                    .map(|field| enum_field_type(graph, module, field, &lifetime))
+                    .collect::<Result<Vec<_>, _>>()?;
+                constructors.push(quote! { let _: fn(#(#types),*) -> #name #parameters = #name::#case; });
+            }
+            VariantFields::Named(_) => return Err(GenerateError::new("a supplied enum case must use unit or tuple payloads")),
+        }
+    }
+    Ok(quote! {
+        #docs
+        pub type #name #parameters = #alias;
+        const _: () = {
+            ::core::assert!(::core::matches!(<#name #proof_parameters>::__NC_IDL_TEMPLATE, #witness), #mismatch);
+            #[allow(dead_code)]
+            fn assert_variants #parameters () {
+                #(#constructors)*
+            }
+        };
+    })
 }
 
-/// The library definitions have one tuple field in each payload-bearing arm.
-pub(super) fn rust_enum_payload(declaration: &Declaration, index: usize) -> &IdlType {
-    let DeclarationKind::Enum(enumeration) = &declaration.kind else {
-        unreachable!("standard enum specialization has an enum body");
-    };
-    match &enumeration.variants[index].fields {
-        VariantFields::Tuple(fields) => &fields[0],
-        _ => unreachable!("standard enum variant has one tuple payload"),
-    }
+/// Applies the checked payload types to the constructor exported by the provider.
+pub(super) fn supplied_enum_type(
+    graph: &mut Generation<'_>,
+    module: &ResolvedModule,
+    declaration: &Declaration,
+    supplied: crate::standard::SuppliedTemplate,
+    lifetime: &syn::Lifetime,
+) -> Result<TokenStream, GenerateError> {
+    let instance = declaration.specialization.as_ref().expect("supplied enum is specialized");
+    let arguments = instance
+        .arguments
+        .iter()
+        .map(|argument| enum_field_type(graph, module, argument, lifetime))
+        .collect::<Result<Vec<_>, _>>()?;
+    supplied_enum_application(&graph.support, supplied, &arguments)
+}
+
+/// Uses the provider route for ordinary and weak-field payloads alike.
+pub(super) fn supplied_enum_application(
+    support: &syn::Path,
+    supplied: crate::standard::SuppliedTemplate,
+    arguments: &[TokenStream],
+) -> Result<TokenStream, GenerateError> {
+    let constructor = rust_ident(supplied.name)?;
+    Ok(quote! { #support::#constructor<#(#arguments),*> })
 }
 
 /// A callable enum uses lifetime-bound interface handles for borrowed fields.

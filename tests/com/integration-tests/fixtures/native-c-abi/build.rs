@@ -3,7 +3,20 @@ fn main() {
     let source = std::fs::read_to_string("schemas/nc/tests/native_c_abi.ncidl").unwrap();
     let module = neocogi_idl::parse_module(std::path::Path::new("nc/tests/native_c_abi.ncidl"), &source).unwrap();
     let graph = neocogi_idl::resolve_modules(vec![module]).unwrap();
-    let bindings = neocogi_idl::generate_rust(&graph, "nc.tests.native_c_abi").unwrap();
+    let module = graph.module("nc.tests.native_c_abi").unwrap();
+    let capability = module.declarations().iter().find(|declaration| declaration.name == "INativeCapability").unwrap();
+    let neocogi_idl::DeclarationKind::Interface(capability) = &capability.kind else {
+        panic!("native capability must be an interface")
+    };
+    // The independent C fixture exercises this exact generated callback wire.
+    let observed = capability.methods.iter().find(|method| method.name == "observed").unwrap();
+    let neocogi_idl::IdlType::Named(returned) = &observed.output else {
+        panic!("observed must return a closed enum")
+    };
+    let id = module.declaration(returned.segments.last().unwrap()).unwrap().id;
+    let mut bindings = neocogi_idl::generate_rust(&graph, "nc.tests.native_c_abi").unwrap();
+    let uuid = id.to_string().replace('-', "");
+    bindings.push_str(&format!("pub type OptionalValueBorrow = __nc_idl_type_definition_0_{uuid}_wire;\n"));
     std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("contracts.rs"), bindings).unwrap();
 
     println!("cargo:rerun-if-changed=native/caller.c");

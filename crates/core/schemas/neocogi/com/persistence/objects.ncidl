@@ -27,7 +27,7 @@ interface IObjectReader: IDeserializer {
     /// Binds a weak field once all of the shared definitions are available.
     fn read_weak_into(&mut self, assignment: &ComArc<IWeakAssignment>);
     /// Provides an optional caller-supplied construction capability.
-    fn construction_context(&mut self) -> Option<ComArc<IUnknown>>;
+    fn construction_context(&mut self) -> ComOption<ComArc<IUnknown>>;
 }
 
 /// Deferred assignment to an independently retained weak field.

@@ -61,13 +61,13 @@ metadata, raw tokens and bootstrap names to this development contract.
 
 ## Interface identity and calls
 
-The bundled `Option<T>` and `Result<T, E>` use Rust's standard types in
-generated value bindings. On the C side, the bundled enums use an `i64` tag
-and a union with the active payload. Each closed declaration has its own IDL
-GUID and signature. Copied values, borrowed values, and buffer elements take
-their descriptors from that declaration. Adding `Result<T, E>` to the bundled
-IDL changes the exact fingerprints of its dependent modules, including the
-persistence interface.
+The bundled `ComOption<T>` and `ComResult<T, E>` use the handwritten generic
+Rust types supplied by Core and re-exported by the SDK. Their C records use an
+`i64` tag and a union with the active payload. Each closed declaration has
+its own IDL GUID and signature. Copied values, borrowed values, and buffer
+elements take their descriptors from that declaration. Conversions to and from
+the corresponding standard Rust enums move only the active payload. A generated
+method's outer Rust `Result<T, NcStatus>` still represents call status.
 
 A concrete Rust type implements an interface by supplying its methods. A factory is an object that constructs other objects. A plugin is the module that exports a descriptor and a factory entry point. Host code can implement interfaces too.
 
@@ -250,9 +250,9 @@ transfer no ownership. An ordinary result can also transfer one strong
 
 Each passing tag carries the exact aggregate signature. The aggregate
 descriptor's threading field is zero. Each selected borrowed interface has
-its own signed threading permission. In `Option<&I>`, ordinal zero selects
+its own signed threading permission. In `ComOption<&I>`, ordinal zero selects
 `None` and ordinal one selects the borrowed pair in `Some`. In
-`Result<&I, Status>`, either variant is a successful delivery. The native
+`ComResult<&I, Status>`, either variant is a successful delivery. The native
 return status independently reports whether the call succeeded.
 
 A scoped implementation keeps the owner or field guard live through one

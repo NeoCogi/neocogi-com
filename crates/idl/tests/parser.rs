@@ -301,7 +301,7 @@ fn rejects_unrepresented_type_and_integer_syntax() {
         ("struct Data { value: ::String }", "::", "IDL paths are module-qualified without a leading ::"),
         ("struct Data { value: ::Vec<u8> }", "::", "IDL paths are module-qualified without a leading ::"),
         (
-            "interface Probe { fn read(&self) -> ::Result<u32, u32>; }",
+            "interface Probe { fn read(&self) -> ::ComResult<u32, u32>; }",
             "::",
             "IDL paths are module-qualified without a leading ::",
         ),
@@ -575,7 +575,7 @@ fn parses_a_complete_contract_module() {
             #[id("9be73186-f123-47bc-8140-4a57825eeb21")]
             interface Button: IWidget {
                 fn set_image(&mut self, image: &ITexture);
-                fn texture(&self) -> Option<ITexture>;
+                fn texture(&self) -> ComOption<ITexture>;
             }
 
             #[threading(shared)]
@@ -832,14 +832,14 @@ fn rejects_constructor_attributes() {
 #[test]
 fn admits_only_bare_scoped_method_annotations() {
     let path = Path::new("proof/scoped.ncidl");
-    assert!(parse_module(path, "interface Probe { #[scoped] fn visit(&self) -> Option<&IUnknown>; }").is_ok());
+    assert!(parse_module(path, "interface Probe { #[scoped] fn visit(&self) -> ComOption<&IUnknown>; }").is_ok());
     for (attributes, diagnostic) in [
         ("#[scoped()]", "use the bare #[scoped]"),
         ("#[scoped = true]", "use the bare #[scoped]"),
         (r#"#[scoped = ""]"#, "use the bare #[scoped]"),
         ("#[scoped] #[scoped]", "duplicate #[scoped]"),
     ] {
-        let source = format!("interface Probe {{ {attributes} fn visit(&self) -> Option<&IUnknown>; }}");
+        let source = format!("interface Probe {{ {attributes} fn visit(&self) -> ComOption<&IUnknown>; }}");
         let error = parse_module(path, &source).unwrap_err();
         assert!(error.to_string().contains(diagnostic), "{source}: {error}");
     }

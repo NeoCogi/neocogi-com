@@ -36,7 +36,7 @@ fn invalid_exclusive_positions_fail_in_the_resolver() {
         "struct Holder<T> { inner: T } struct Value { holder: Holder<ComBox<IValue>> } interface Bad { fn take(&mut self, values: &mut [Value]); }",
         "interface Bad { fn take(&self, owner: ComBox<u32>); }",
         "interface Bad { fn get(&self) -> ComBox<ComBox<IValue>>; }",
-        "interface Bad { fn get(&self) -> Option<ComBox<IValue>>; }",
+        "interface Bad { fn get(&self) -> ComOption<ComBox<IValue>>; }",
         "interface Bad { fn get(&self) -> WeakComBox<IValue>; }",
         "struct Bad { observer: WeakComBox<IValue> }",
     ] {
@@ -60,9 +60,9 @@ fn generated_factories_transfer_one_owner_through_real_abi_calls() {
         }
         interface IContainer {
             fn insert(&mut self, child: ComBox<IValue>);
-            fn child(&self) -> Option<&IValue>;
-            fn child_mut(&mut self) -> Option<&mut IValue>;
-            fn edit(&self, child: Option<&mut IValue>);
+            fn child(&self) -> ComOption<&IValue>;
+            fn child_mut(&mut self) -> ComOption<&mut IValue>;
+            fn edit(&self, child: ComOption<&mut IValue>);
             fn remove(&mut self);
         }
         interface Factory { fn create(&self) -> ComBox<IValue>; }

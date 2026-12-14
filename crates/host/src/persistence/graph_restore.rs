@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComBox, ComRef, ComMut, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset, NcGuid,
+    BoxBorrow, ComArc, ComBox, ComOption, ComRef, ComMut, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset, NcGuid,
     NcOutputWriter, NcRawSharedOwner, NcStatus, SharedBorrow, TypeId,
 };
 use neocogi_com_sdk::persistence::{IObjectReader, IObjectReaderAbi, IWeakAssignmentAbi, ScopedObjectReader};
@@ -542,8 +542,8 @@ impl IObjectReader for Reader<'_, '_, '_> {
             Ok(())
         })
     }
-    fn construction_context(&mut self) -> Result<Option<ComArc<IUnknown>>, NcStatus> {
-        self.attempt(|this| this.restore.context.as_ref().map(SharedBorrow::try_retain).transpose())
+    fn construction_context(&mut self) -> Result<ComOption<ComArc<IUnknown>>, NcStatus> {
+        self.attempt(|this| this.restore.context.as_ref().map(SharedBorrow::try_retain).transpose().map(Into::into))
     }
 }
 

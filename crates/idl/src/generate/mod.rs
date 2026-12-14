@@ -240,8 +240,8 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
     let mut abi = module_header(&mut generation, module, false)?;
     let mut implementation = String::new();
     for declaration in module.declarations() {
-        if let Some(backing) = rust_enum(&generation, declaration) {
-            abi.push_str(&format_rust(value::rust_enum_alias(&mut generation, module, declaration, backing)?)?);
+        if let Some(binding) = supplied_template(&generation, declaration) {
+            abi.push_str(&format_rust(value::supplied_enum_alias(&mut generation, module, declaration, binding)?)?);
             continue;
         }
         match &declaration.kind {
@@ -490,7 +490,7 @@ fn value_metadata(
     let identity = module.declaration(&declaration.name).expect("resolved declaration");
     let id = guid_literal(nc, identity.id);
     let abi_signature = signature_literal(identity.abi_signature);
-    let inline_schema = rust_enum_schema(graph, module, declaration, linked)?;
+    let inline_schema = supplied_enum_schema(graph, module, declaration, linked)?;
     let qualified_name = Literal::string(&identity.qualified_name);
     let rust_type = Literal::string(rust_type);
     let shape = match &declaration.kind {
@@ -556,30 +556,26 @@ fn value_metadata(
     )
 }
 
-/// Emits the saved-field schema for a standard Rust-backed alias from its fields.
-fn rust_enum_schema(
-    graph: &Generation<'_>,
-    module: &ResolvedModule,
-    declaration: &Declaration,
-    linked: bool,
-) -> Result<TokenStream, GenerateError> {
-    use crate::standard::RustEnum;
+/// Applies the provider's structural saved-field rule to the resolved arguments.
+fn supplied_enum_schema(graph: &Generation<'_>, module: &ResolvedModule, declaration: &Declaration, linked: bool) -> Result<TokenStream, GenerateError> {
+    use neocogi_com::NcInlineEnumSchema;
     let nc = &graph.support;
-    let Some(backing) = rust_enum(graph, declaration) else {
+    let Some(supplied) = supplied_template(graph, declaration) else {
         return Ok(quote! { ::core::option::Option::None });
     };
     if borrowed_enum(declaration) {
         return Ok(quote! { ::core::option::Option::None });
     }
-    let payload = |index| value_type_metadata_with_links(graph, module, value::rust_enum_payload(declaration, index), linked);
-    let schema = match backing {
-        RustEnum::Option => {
-            let value = payload(1)?;
+    let instance = declaration.specialization.as_ref().expect("supplied enum is specialized");
+    let argument = |index: usize| value_type_metadata_with_links(graph, module, &instance.arguments[index], linked);
+    let schema = match supplied.schema {
+        NcInlineEnumSchema::Option => {
+            let value = argument(0)?;
             quote! { #nc::idl_metadata::ValueType::Option(&#value) }
         }
-        RustEnum::Result => {
-            let value = payload(0)?;
-            let error = payload(1)?;
+        NcInlineEnumSchema::Result => {
+            let value = argument(0)?;
+            let error = argument(1)?;
             quote! { #nc::idl_metadata::ValueType::Result(&#value, &#error) }
         }
     };
@@ -591,10 +587,10 @@ fn metadata_definition_ident(name: &str) -> Result<Ident, GenerateError> {
     rust_ident(&format!("{}{name}", crate::metadata_names::DEFINITION_PREFIX))
 }
 
-/// Returns the Rust backing only when the closed enum came from the bundled template.
-fn rust_enum(graph: &Generation<'_>, declaration: &Declaration) -> Option<crate::standard::RustEnum> {
+/// Selects a Rust provider for the actual bound template of a closed declaration.
+fn supplied_template(graph: &Generation<'_>, declaration: &Declaration) -> Option<crate::standard::SuppliedTemplate> {
     let key = declaration.specialization.as_ref()?.template.binding.declaration()?;
-    crate::standard::rust_enum(graph.graph.modules()[key.module].name(), &key.name)
+    crate::standard::supplied_template(graph.graph.modules()[key.module].name(), &key.name)
 }
 
 fn metadata_enum_scalar(nc: &syn::Path, repr: EnumRepr) -> TokenStream {
@@ -676,6 +672,19 @@ fn value_type_metadata_with_links(graph: &Generation<'_>, module: &ResolvedModul
             let definition = if resolved.module.name() == module.name() {
                 let target = metadata_definition_ident(&resolved.declaration.name)?;
                 quote! { &self::#target }
+            } else if supplied_template(graph, resolved.declaration).is_some() {
+                // A core Rust type can denote more than one closed IDL value.
+                // Verify the metadata at its supplying declaration, not on that Rust type.
+                let owner = graph.dependency_path(&resolved.module.name().to_string())?;
+                let target = metadata_definition_ident(&resolved.declaration.name)?;
+                let uuid = resolved.identity.id.to_uuid_bytes();
+                let signature = resolved.identity.abi_signature;
+                let mismatch = format!("IDL binding mismatch for supplied value metadata {}", resolved.identity.qualified_name);
+                quote! { const {
+                    ::core::assert!(::core::matches!(#owner::#target.id.to_uuid_bytes(), [#(#uuid),*]), #mismatch);
+                    ::core::assert!(::core::matches!(*#owner::#target.abi_signature, [#(#signature),*]), #mismatch);
+                    &#owner::#target
+                } }
             } else {
                 let owner = graph.dependency_path(&resolved.module.name().to_string())?;
                 let target = rust_ident(&resolved.declaration.name)?;
@@ -780,8 +789,8 @@ fn generate_declaration<'a>(
         .declaration_identities()
         .get(source_index)
         .ok_or_else(|| GenerateError::new("resolved declaration order does not match its source module"))?;
-    if let Some(backing) = rust_enum(graph, declaration) {
-        return value::generate_rust_enum(graph, module, declaration, backing);
+    if let Some(supplied) = supplied_template(graph, declaration) {
+        return value::generate_supplied_value(graph, module, declaration, supplied);
     }
     if borrowed_enum(declaration) {
         return value::generate_borrowed_enum(graph, module, declaration, identity);
