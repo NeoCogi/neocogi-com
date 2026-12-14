@@ -1382,8 +1382,10 @@ methods, threading and source metadata remain on ordinary interfaces.
 Implement storage with `#[com_object]` and plugin acquisition with `#[plugin]`.
 Exclusive objects use `ownership = exclusive`; shared services use the default
 shared policy. Keep event receivers in explicit private fields initialized by
-ordinary interface methods. Use interface `IID`, `INTERFACE_ID` and
-`INTERFACE_DESCRIPTOR`. Low-level
+ordinary interface methods. Read the IID and ABI signature from
+`<Marker as ComInterface>::INTERFACE_ID.iid` and
+`<Marker as ComInterface>::INTERFACE_ID.abi_signature`. The native
+`INTERFACE_DESCRIPTOR` reads both fields from the same identity. Low-level
 handwritten `ComInterface` implementations must match the signed `THREADING`
 value with the marker's Rust auto traits and its supported source bounds.
 Remove contract registration and `MODULE` imports, and rebuild against runtime

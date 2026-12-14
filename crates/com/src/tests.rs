@@ -63,7 +63,7 @@ fn nc_guid_nil_is_all_zeroes() {
 
 #[test]
 fn iunknown_iid_constant_matches_com_interface_iid() {
-    assert_eq!(IID_IUNKNOWN, <IUnknown as ComInterface>::IID);
+    assert_eq!(IID_IUNKNOWN, <IUnknown as ComInterface>::INTERFACE_ID.iid);
     assert_eq!(IID_IUNKNOWN.to_string(), "00000000-0000-0000-c000-000000000046");
     assert_eq!("00000000-0000-0000-c000-000000000046".parse::<NcGuid>().unwrap(), IID_IUNKNOWN);
 }
@@ -178,7 +178,7 @@ fn nc_string_wraps_utf8_and_queries_as_bytes() {
 fn metadata_identity_query_checks_and_releases_a_concrete_projection() {
     let text = NcString::from_utf8_str("metadata");
     assert_eq!(text.supports_interface_id(&INcBytesAbi::INTERFACE_ID), Ok(()));
-    let wrong_signature = NcInterfaceId::new(INcBytesAbi::IID, IUnknown::ABI_SIGNATURE);
+    let wrong_signature = NcInterfaceId::new(INcBytesAbi::INTERFACE_ID.iid, IUnknown::INTERFACE_ID.abi_signature);
     assert_eq!(text.supports_interface_id(&wrong_signature), Err(NC_E_ABI_VERSION));
     assert_eq!(text.to_string().unwrap(), "metadata");
 }

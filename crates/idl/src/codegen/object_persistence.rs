@@ -90,7 +90,7 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
     Ok(PersistedClass {
         table: quote! {
             &#nc::NcObjectUnknownVTable {
-                unknown: #nc::IUnknownVTable { interface_id: &#nc::IUnknown::INTERFACE_ID },
+                unknown: #nc::IUnknownVTable { interface_id: &<#nc::IUnknown as #nc::ComInterface>::INTERFACE_ID },
                 type_id: #id.guid,
                 schema: #schema.as_ptr(),
                 schema_len: #size,

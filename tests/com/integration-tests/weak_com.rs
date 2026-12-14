@@ -435,7 +435,7 @@ unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for WrongRevision {}
 // only rejection tests use it, and no implementation publishes that revision.
 unsafe impl neocogi_com_sdk::ComInterface for WrongRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
-        neocogi_com_sdk::NcInterfaceId::new(IValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&[0; 32]));
+        neocogi_com_sdk::NcInterfaceId::new(IValueAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&[0; 32]));
     type VTable = IValueVTable;
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = neocogi_com_sdk::NcAbiThreadingMode::LocalOnly;
 }

@@ -268,15 +268,15 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             fn check(
                 &self, local: ComRef<'_, LocalAbi>, shared: ComRef<'_, SharedAbi>,
                 _transfer: ComRef<'_, TransferAbi>, share: ComRef<'_, ShareAbi>,
-            ) -> u32 {
+            ) -> Result<u32, NcStatus> {
                 let invoking_thread = std::thread::current().id();
                 let value = std::thread::scope(|scope| {
                     scope.spawn(move || {
                         assert_ne!(std::thread::current().id(), invoking_thread);
-                        share.value().unwrap()
+                        share.value()
                     }).join().unwrap()
-                });
-                local.value().unwrap() + shared.value().unwrap() + value
+                })?;
+                Ok(local.value()? + shared.value()? + value)
             }
         }
 
@@ -313,7 +313,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             static VALUE: std::sync::Mutex<u32> = std::sync::Mutex::new(67);
             let share: ComArc<ShareAbi> = ComArc::new(ShareImplementation(VALUE.lock().unwrap()));
             let slots = ComArc::<LoanSlotsAbi>::new(Slots);
-            assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 109);
+            assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), Ok(109));
             assert!(VALUE.try_lock().is_err());
             drop(share);
             assert_eq!(*VALUE.try_lock().unwrap(), 67);
@@ -375,7 +375,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         fn main() {
             let runtime = neocogi_com_host::initialize_runtime();
             let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-            assert_eq!(SharedAbi::IID, local_root::SharedAbi::IID);
+            assert_eq!(SharedAbi::INTERFACE_ID.iid, local_root::SharedAbi::INTERFACE_ID.iid);
             assert_ne!(SharedAbi::INTERFACE_ID, local_root::SharedAbi::INTERFACE_ID);
             assert_eq!(plugin.acquire_root::<local_root::SharedAbi>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
             assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);

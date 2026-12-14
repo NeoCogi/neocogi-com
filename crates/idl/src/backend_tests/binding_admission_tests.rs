@@ -327,7 +327,7 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
             let neocogi_com_sdk::idl_metadata::TypeShape::Enum(variants) = ty.shape else {{ panic!("enum") }};
             let [field] = variants[1].fields else {{ panic!("borrow case") }};
             let neocogi_com_sdk::idl_metadata::ValueType::BorrowedObject {{ interface, mutable: false }} = field.ty else {{ panic!("shared borrow") }};
-            assert_eq!(interface.iid, value::ItemAbi::IID);
+            assert_eq!(interface.iid, value::ItemAbi::INTERFACE_ID.iid);
         }}
     "#
         ),

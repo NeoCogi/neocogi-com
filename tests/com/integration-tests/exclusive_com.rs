@@ -78,13 +78,13 @@ static COPIED_VALUE_TABLE: IValueVTable = IValueVTable {
 /// The supplied revision is stale only in its final byte; all method storage is valid.
 static STALE_VALUE_DIGEST: [u8; 32] = {
     // SAFETY: generated interface identity has permanent initialized digest bytes.
-    let mut bytes = unsafe { *IValueAbi::ABI_SIGNATURE.as_digest().unwrap() };
+    let mut bytes = unsafe { *IValueAbi::INTERFACE_ID.abi_signature.as_digest().unwrap() };
     bytes[31] ^= 1;
     bytes
 };
 /// Exact IID with an intentionally different expected contract revision.
 static STALE_VALUE_ID: neocogi_com_sdk::NcInterfaceId =
-    neocogi_com_sdk::NcInterfaceId::new(IValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
+    neocogi_com_sdk::NcInterfaceId::new(IValueAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
 /// Matching Value entry points with stale incoming identity for raw rejection tests.
 static STALE_VALUE_TABLE: IValueVTable = IValueVTable {
     unknown: neocogi_com_sdk::IUnknownVTable { interface_id: &STALE_VALUE_ID },
@@ -591,7 +591,7 @@ fn identity_projections_preserve_cached_table_and_destroy_once() {
 fn owner_projection_checks_the_complete_revision_before_reusing_a_table() {
     let owner = copied_value_owner(value());
     let original = owner.as_raw();
-    assert_eq!(IValueAbi::IID, IValueOtherRevisionAbi::IID);
+    assert_eq!(IValueAbi::INTERFACE_ID.iid, IValueOtherRevisionAbi::INTERFACE_ID.iid);
     let (status, owner) = owner.query::<IValueOtherRevisionAbi>().unwrap_err();
     assert_eq!(status, neocogi_com_sdk::NC_E_ABI_VERSION);
     assert_eq!(owner.as_raw(), original);
@@ -714,9 +714,9 @@ fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
     assert_eq!(input.ty.interface, IValueAbi::INTERFACE_ID);
     assert_eq!(method.returns.ty.interface, IValueAbi::INTERFACE_ID);
     let metadata = ISharedParentAbi::IDL_INTERFACE;
-    assert_eq!(metadata.methods[0].parameters[0].ty, MethodType::ExclusiveObject(IValueAbi::IID));
-    assert_eq!(metadata.methods[0].returns, MethodType::ExclusiveObject(IValueAbi::IID));
-    assert_eq!(metadata.names.interface(IValueAbi::IID).unwrap().0, IValueAbi::IDL_INTERFACE.identity);
+    assert_eq!(metadata.methods[0].parameters[0].ty, MethodType::ExclusiveObject(IValueAbi::INTERFACE_ID.iid));
+    assert_eq!(metadata.methods[0].returns, MethodType::ExclusiveObject(IValueAbi::INTERFACE_ID.iid));
+    assert_eq!(metadata.names.interface(IValueAbi::INTERFACE_ID.iid).unwrap().0, IValueAbi::IDL_INTERFACE.identity);
 
     let old_state = value();
     let old_drops = old_state.drops.clone();

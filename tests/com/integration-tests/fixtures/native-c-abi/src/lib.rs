@@ -793,12 +793,12 @@ mod callable_slots {
 
     const STALE_VALUE_DIGEST: [u8; 32] = {
         // SAFETY: The generated digest addresses permanent initialized bytes.
-        let mut digest = unsafe { *INativeValueAbi::ABI_SIGNATURE.as_digest().unwrap() };
+        let mut digest = unsafe { *INativeValueAbi::INTERFACE_ID.abi_signature.as_digest().unwrap() };
         digest[31] ^= 1;
         digest
     };
     static STALE_VALUE_ID: neocogi_com_sdk::NcInterfaceId =
-        neocogi_com_sdk::NcInterfaceId::new(INativeValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
+        neocogi_com_sdk::NcInterfaceId::new(INativeValueAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
     static STALE_VALUE_TABLE: INativeValueVTable = INativeValueVTable {
         unknown: neocogi_com_sdk::IUnknownVTable { interface_id: &STALE_VALUE_ID },
         ..INativeValueVtblFor::<StaleValue>::VTABLE

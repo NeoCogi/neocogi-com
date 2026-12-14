@@ -58,7 +58,7 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
     }
     source.push_str(
         r#"
-        use neocogi_com_sdk::{ComInterface, NcStatus, NC_E_ABI_VERSION, NC_E_NOINTERFACE};
+        use neocogi_com_sdk::{ComInterface, NcAbiDigest, NcInterfaceId, NcStatus, NC_E_ABI_VERSION, NC_E_NOINTERFACE};
         #[neocogi_com_sdk::com_object(plain::clock::Clock)]
         struct Clock;
         impl plain::clock::Clock for Clock {
@@ -83,11 +83,23 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
         #[test]
         fn exact_identity_calls() {
             let root = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Clock);
+            let peer = root.query::<legacy::clock::ClockAbi>().unwrap();
+            assert_eq!(peer.read().unwrap().ticks, 41);
             assert_eq!(root.query::<plain::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
-            assert_eq!(root.query::<legacy::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
             assert_eq!(root.query::<explicit::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
-            assert_eq!(plain::clock::ClockAbi::IID, changed::clock::ClockAbi::IID);
-            assert_ne!(plain::clock::ClockAbi::ABI_SIGNATURE, changed::clock::ClockAbi::ABI_SIGNATURE);
+
+            let identity = legacy::clock::ClockAbi::INTERFACE_ID;
+            assert_eq!(identity, plain::clock::ClockAbi::INTERFACE_ID);
+            let descriptor = legacy::clock::ClockAbi::INTERFACE_DESCRIPTOR;
+            assert_eq!(identity, NcInterfaceId::new(descriptor.interface_id, descriptor.abi_signature));
+            let reflected = legacy::clock::ClockAbi::IDL_INTERFACE.identity;
+            assert_eq!(identity, NcInterfaceId::new(reflected.iid, NcAbiDigest::from_static(reflected.abi_signature)));
+            // SAFETY: the queried owner keeps its exact vtable and identity live.
+            let actual = unsafe { *(*peer.as_raw().vtable).unknown.interface_id };
+            assert_eq!(identity, actual);
+
+            assert_eq!(plain::clock::ClockAbi::INTERFACE_ID.iid, changed::clock::ClockAbi::INTERFACE_ID.iid);
+            assert_ne!(plain::clock::ClockAbi::INTERFACE_ID.abi_signature, changed::clock::ClockAbi::INTERFACE_ID.abi_signature);
             assert!(matches!(root.query::<changed::clock::ClockAbi>(), Err(NC_E_ABI_VERSION)));
             assert!(matches!(root.query::<renamed::clock::ClockMillisecondsAbi>(), Err(NC_E_NOINTERFACE)));
             let changed = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(ChangedClock);

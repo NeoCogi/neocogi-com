@@ -5,7 +5,7 @@
 //! allocation its thunks understand. Only the ABI's common vtable pointer is
 //! erased; application values and implementation types remain statically typed.
 use core::marker::PhantomData;
-use crate::{IUnknown, IUnknownVTable, NcInterfaceDescriptor, NcInterfaceId};
+use crate::{ComInterface, IUnknown, IUnknownVTable, NcInterfaceDescriptor, NcInterfaceId};
 
 /// One interface identity and its vtable for the concrete implementation `T`.
 ///

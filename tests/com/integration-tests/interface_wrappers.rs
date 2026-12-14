@@ -7,7 +7,7 @@ mod test_contracts {
 extern crate self as fixture_weak_com;
 test_contracts::weak_com!();
 
-use neocogi_com_sdk::{com_object, ComBox, ComArc, NcStatus, NC_E_CLOSED};
+use neocogi_com_sdk::{com_object, ComBox, ComInterface, ComArc, NcStatus, NC_E_CLOSED};
 use std::cell::Cell;
 use std::sync::{
     Arc,
@@ -62,7 +62,7 @@ value_methods!(ExclusiveValue);
 /// The generated interface's exact digest bytes for a second interface marker.
 static EQUIVALENT_DERIVED_DIGEST: [u8; 32] = {
     // SAFETY: generated interface metadata owns a permanent complete digest.
-    match unsafe { IDerivedAbi::ABI_SIGNATURE.as_digest() } {
+    match unsafe { IDerivedAbi::INTERFACE_ID.abi_signature.as_digest() } {
         Some(bytes) => *bytes,
         None => panic!("generated interfaces have a complete digest"),
     }
@@ -80,7 +80,7 @@ unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for EquivalentDerived
 // SAFETY: identity contents, physical table and threading exactly match IDerived.
 unsafe impl neocogi_com_sdk::ComInterface for EquivalentDerived {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
-        neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&EQUIVALENT_DERIVED_DIGEST));
+        neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&EQUIVALENT_DERIVED_DIGEST));
     type VTable = IDerivedVTable;
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }
@@ -92,7 +92,7 @@ unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for OtherDerivedRevis
 // rejection tests never publish an implementation or call through this unsupported view.
 unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
-        neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&OTHER_DERIVED_DIGEST));
+        neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&OTHER_DERIVED_DIGEST));
     type VTable = IDerivedVTable;
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }

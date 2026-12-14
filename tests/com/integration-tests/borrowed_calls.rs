@@ -184,7 +184,7 @@ static RESULT_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
     },
 };
 static STALE_IDENTITY: neocogi_com_sdk::NcInterfaceId =
-    neocogi_com_sdk::NcInterfaceId::new(IDerivedCounterAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&[7; 32]));
+    neocogi_com_sdk::NcInterfaceId::new(IDerivedCounterAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&[7; 32]));
 static STALE_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
     base: ICounterVTable {
         unknown: IUnknownVTable { interface_id: &STALE_IDENTITY },

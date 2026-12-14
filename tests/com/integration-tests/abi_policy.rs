@@ -190,15 +190,15 @@ fn signature_text(signature: NcAbiDigest) -> String {
 
 #[test]
 fn generated_interface_iids_and_signatures_are_stable() {
-    assert_eq!(IPolicyValueAbi::IID, guid_from_qualified_name("nc.tests.abi_policy.Value:v1"));
+    assert_eq!(IPolicyValueAbi::INTERFACE_ID.iid, guid_from_qualified_name("nc.tests.abi_policy.Value:v1"));
     assert_eq!(
         unsafe { IPolicyValueAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() }.unwrap(),
         "nc.tests.abi_policy.IPolicyValue"
     );
-    assert_eq!(IPolicyValueAbi::IID.to_string(), "be3b63c2-5ea1-5ddd-aa6e-803343b38af3");
-    assert_eq!(IPolicyServiceAbi::IID.to_string(), "e68a0ddb-0d68-5e76-9d03-4186119e1c45");
-    assert_eq!(IPolicyServiceAbi::IID, guid_from_qualified_name("nc.tests.abi_policy.Service:v1"));
-    assert!(signature_text(IPolicyServiceAbi::ABI_SIGNATURE).starts_with("sha-256:"));
+    assert_eq!(IPolicyValueAbi::INTERFACE_ID.iid.to_string(), "be3b63c2-5ea1-5ddd-aa6e-803343b38af3");
+    assert_eq!(IPolicyServiceAbi::INTERFACE_ID.iid.to_string(), "e68a0ddb-0d68-5e76-9d03-4186119e1c45");
+    assert_eq!(IPolicyServiceAbi::INTERFACE_ID.iid, guid_from_qualified_name("nc.tests.abi_policy.Service:v1"));
+    assert!(signature_text(IPolicyServiceAbi::INTERFACE_ID.abi_signature).starts_with("sha-256:"));
 }
 
 #[test]
@@ -233,10 +233,10 @@ fn generated_method_order_and_signatures_are_stable() {
         unsafe { format_method_signature(&service_methods[2]) }.unwrap(),
         format!(
             "retain(value: com_ref<thread_local, interface<{}, {}>>) -> com_arc_out<thread_local, interface<{}, {}>> status",
-            IPolicyValueAbi::IID,
-            signature_text(IPolicyValueAbi::ABI_SIGNATURE),
-            IPolicyValueAbi::IID,
-            signature_text(IPolicyValueAbi::ABI_SIGNATURE)
+            IPolicyValueAbi::INTERFACE_ID.iid,
+            signature_text(IPolicyValueAbi::INTERFACE_ID.abi_signature),
+            IPolicyValueAbi::INTERFACE_ID.iid,
+            signature_text(IPolicyValueAbi::INTERFACE_ID.abi_signature)
         )
     );
 }

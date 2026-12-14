@@ -62,7 +62,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Barrier};
 
-    use neocogi_com::{IUnknown, NC_E_CLOSED, NC_E_NOT_FOUND, NcFactoryResult, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8};
+    use neocogi_com::{IUNKNOWN_INTERFACE_ID, NC_E_CLOSED, NC_E_NOT_FOUND, NcFactoryResult, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8};
 
     use crate::plugin_registry::PluginOrigin;
     use crate::factory_registration::prepare_factory_plugin;
@@ -81,7 +81,7 @@ mod tests {
             plugin_version: NcStaticUtf8::from_static("1.0.0"),
             dependencies: core::ptr::null(),
             dependency_count: 0,
-            root_factory: IUnknown::INTERFACE_ID,
+            root_factory: IUNKNOWN_INTERFACE_ID,
             acquire: Some(acquire),
         }
     }

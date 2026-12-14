@@ -395,7 +395,7 @@ mod support_shadow {
     #[test]
     fn local_metadata_keeps_its_identity_type_out_of_application_scope() {
         let identity: ::neocogi_com_sdk::idl_metadata::InterfaceIdentity = IShadowAbi::IDL_INTERFACE.identity;
-        assert_eq!(identity.iid, <IShadowAbi as ::neocogi_com_sdk::ComInterface>::IID);
+        assert_eq!(identity.iid, <IShadowAbi as ::neocogi_com_sdk::ComInterface>::INTERFACE_ID.iid);
         assert_eq!(IShadowAbi::IDL_INTERFACE.chain, &[identity]);
     }
 }

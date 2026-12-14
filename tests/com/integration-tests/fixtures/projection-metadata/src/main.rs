@@ -72,8 +72,8 @@ fn check_borrow_metadata() {
         NC_ABI_THREADING_THREAD_SEND,
         NcAbiTypeDescriptor::from_interface(ITransferLoanAbi::INTERFACE_ID),
     );
-    let borrow = ILoanAbi::IID;
-    let transfer = ITransferLoanAbi::IID;
+    let borrow = ILoanAbi::INTERFACE_ID.iid;
+    let transfer = ITransferLoanAbi::INTERFACE_ID.iid;
     assert_eq!(ILoanMethodsAbi::THREADING.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
     // Native descriptors keep own slots. Rust inspection lists the inherited
     // specialization first, then the methods declared on the derived interface.

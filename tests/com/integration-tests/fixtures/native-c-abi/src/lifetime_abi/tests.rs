@@ -104,7 +104,7 @@ fn borrowed_live_upgrade_at_weak_limit() {
     assert_eq!(token.control, owner.view.object.cast());
     assert_eq!(counts.weak.load(Relaxed), 2);
 
-    let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::EMPTY);
+    let stale = NcInterfaceId::new(IUnknown::INTERFACE_ID.iid, NcAbiDigest::EMPTY);
     let missing = crate::INativeValueAbi::INTERFACE_ID;
     for (requested, expected) in [(stale, NC_E_ABI_VERSION), (missing, NC_E_NOINTERFACE)] {
         // Preload the output's bytes with a nonempty view to observe clearing.
@@ -157,7 +157,7 @@ fn borrowed_expired_upgrade_at_weak_limit() {
     assert_eq!(unsafe { nc_test_shared_release(owner) }, 0);
     assert_eq!(counts.weak.load(Relaxed), 1);
 
-    let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::EMPTY);
+    let stale = NcInterfaceId::new(IUnknown::INTERFACE_ID.iid, NcAbiDigest::EMPTY);
     counts.weak.store(COUNT_LIMIT, Relaxed);
     // SAFETY: The expired token still provides genuine backing and the request and output are valid.
     let status = unsafe { nc_test_weak_upgrade(token, &stale, &mut output) };

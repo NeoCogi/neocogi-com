@@ -3,7 +3,7 @@
 use core::{mem, ptr};
 
 use neocogi_com::{
-    IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi,
+    IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi,
     NcPluginDescriptor, NcPluginInfo, NcStaticUtf8, guid_from_qualified_name, validate_host_api,
 };
 
@@ -23,7 +23,7 @@ static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
     plugin_version: NcStaticUtf8::from_static("1.0.0"),
     dependency_count: 0,
     dependencies: ptr::null(),
-    root_factory: IUnknown::INTERFACE_ID,
+    root_factory: IUNKNOWN_INTERFACE_ID,
     acquire: Some(unused_acquisition),
 };
 
@@ -56,7 +56,7 @@ fn initialized_host_tables_share_registration() {
     // SAFETY: Successful lookup initialized the complete result.
     let info = unsafe { info.assume_init() };
     assert_eq!(info.plugin_id, DESCRIPTION.plugin_id);
-    assert_eq!(info.factory.interface, IUnknown::INTERFACE_ID);
+    assert_eq!(info.factory.interface, IUNKNOWN_INTERFACE_ID);
     // SAFETY: Successful registration initialized the complete matching view.
     assert_eq!(info, unsafe { registered.assume_init() });
 }

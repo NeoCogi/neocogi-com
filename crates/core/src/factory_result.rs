@@ -177,7 +177,7 @@ mod tests {
         bytes[31] = 7;
         bytes
     };
-    static STALE_ID: NcInterfaceId = NcInterfaceId::new(IProbe::IID, NcAbiDigest::from_static(&STALE_SIGNATURE));
+    static STALE_ID: NcInterfaceId = NcInterfaceId::new(IProbe::INTERFACE_ID.iid, NcAbiDigest::from_static(&STALE_SIGNATURE));
     static STALE_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_ID };
     static WRONG_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
     static MISSING_ID: IUnknownVTable = IUnknownVTable { interface_id: core::ptr::null() };

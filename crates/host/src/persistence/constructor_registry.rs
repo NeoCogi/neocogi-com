@@ -268,7 +268,7 @@ mod tests {
         let first = tables[0];
         let persist = unsafe { __nc_find_interface(tables, &IPersistableAbi::INTERFACE_ID) }.unwrap();
         let assignment = unsafe { __nc_find_interface(tables, &IWeakAssignmentAbi::INTERFACE_ID) }.unwrap();
-        static STALE: NcInterfaceId = NcInterfaceId::new(IWeakAssignmentAbi::IID, NcAbiDigest::from_static(&[0; 32]));
+        static STALE: NcInterfaceId = NcInterfaceId::new(IWeakAssignmentAbi::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0; 32]));
         static EXTRA: NcInterfaceId = NcInterfaceId::new(guid_from_qualified_name("proof.ExtraCatalogFacet"), NcAbiDigest::from_static(&[1; 32]));
         let stale = IWeakAssignmentVtblFor::<ArcChild>::with_identity(&STALE);
         let extra = IUnknownVTable { interface_id: &EXTRA };
@@ -361,7 +361,7 @@ mod tests {
             digest: *const [u8; NcAbiDigest::SHA256_LEN],
         }
         let invalid = NativeIdentity {
-            iid: IUnknown::IID,
+            iid: IUnknown::INTERFACE_ID.iid,
             digest: core::ptr::without_provenance(usize::MAX),
         };
         let invalid_prefix = neocogi_com_sdk::IUnknownVTable {

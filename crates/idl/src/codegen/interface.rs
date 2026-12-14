@@ -679,9 +679,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // exact identity, and thunks accepting the matching object allocation.
         // The marker carries the IDL-assigned contract and threading mode.
         unsafe impl #nc::ComInterface for #abi_ident {
-            const IID: #nc::NcGuid = #guid;
             const INTERFACE_ID: #nc::NcInterfaceId =
-                #nc::NcInterfaceId::new(#guid, #abi_ident::ABI_SIGNATURE);
+                #nc::NcInterfaceId::new(#guid, #nc::NcAbiDigest::from_static(#assigned_signature));
             type VTable = #vtable_ident;
             const THREADING: #nc::NcAbiThreadingMode = #threading;
         }
@@ -723,10 +722,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         };
 
         impl #abi_ident {
-            #[doc = "Canonical validation form of this interface's typed ABI contract."]
-            pub const ABI_SIGNATURE: #nc::NcAbiDigest =
-                #nc::NcAbiDigest::from_static(#assigned_signature);
-
             #[doc = "Static descriptors for this interface's ABI methods."]
             pub const METHOD_DESCRIPTORS: [#nc::NcMethodDescriptor; #method_count_usize] = [
                 #(#method_descriptors,)*
@@ -734,9 +729,9 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
 
             #[doc = "Static ABI descriptor for this interface."]
             pub const INTERFACE_DESCRIPTOR: #nc::NcInterfaceDescriptor = #nc::NcInterfaceDescriptor {
-                interface_id: <Self as #nc::ComInterface>::IID,
+                interface_id: <Self as #nc::ComInterface>::INTERFACE_ID.iid,
                 qualified_name: #nc::NcStaticUtf8::from_static(#qualified_name),
-                abi_signature: Self::ABI_SIGNATURE,
+                abi_signature: <Self as #nc::ComInterface>::INTERFACE_ID.abi_signature,
                 base: #base_identity,
                 method_count: #method_count,
                 methods: Self::METHOD_DESCRIPTORS.as_ptr(),

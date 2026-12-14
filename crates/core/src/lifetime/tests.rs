@@ -43,7 +43,7 @@ fn shared_value_decodes_a_typed_shared_borrow() {
         unsafe { crate::testing::shared_borrow_from_raw::<AlternateInterface>(raw_borrow.cast()) },
         Err(NC_E_NOINTERFACE)
     ));
-    let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[0; NcAbiDigest::SHA256_LEN]));
+    let stale = NcInterfaceId::new(IUnknown::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0; NcAbiDigest::SHA256_LEN]));
     for (identity, expected) in [(core::ptr::null(), NC_E_POINTER), (core::ptr::from_ref(&stale), NC_E_ABI_VERSION)] {
         let table = IUnknownVTable { interface_id: identity };
         let wire = NcRawSharedBorrow {
@@ -498,7 +498,7 @@ fn expired_query_retains_a_second_weak_owner() {
     // SAFETY: This distinct revision declares local access from every source.
     unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for StaleAlternate {}
     unsafe impl ComInterface for StaleAlternate {
-        const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::IID, crate::NcAbiDigest::from_static(&[5; 32]));
+        const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::INTERFACE_ID.iid, crate::NcAbiDigest::from_static(&[5; 32]));
         const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
         type VTable = IUnknownVTable;
     }

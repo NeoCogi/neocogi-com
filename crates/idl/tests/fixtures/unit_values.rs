@@ -154,11 +154,11 @@ mod unit_tests {
         ];
         assert!(fields.iter().map(|field| field.ty).eq(scalars.map(ValueType::Scalar)));
         let TypeShape::Struct(observer) = NamedObserver::IDL_TYPE.shape else { panic!("struct metadata") };
-        assert!(matches!(observer[0].ty, ValueType::WeakObject(identity) if identity.iid == IUnknown::IID));
-        assert_eq!(IDL_NAMES.value_name(IUnknown::IID), Some("proof.units.NamedObserver"));
-        let (identity, name) = IDL_NAMES.interface(IUnknown::IID).unwrap();
+        assert!(matches!(observer[0].ty, ValueType::WeakObject(identity) if identity.iid == IUnknown::INTERFACE_ID.iid));
+        assert_eq!(IDL_NAMES.value_name(IUnknown::INTERFACE_ID.iid), Some("proof.units.NamedObserver"));
+        let (identity, name) = IDL_NAMES.interface(IUnknown::INTERFACE_ID.iid).unwrap();
         assert_eq!(name, "IUnknown");
-        assert_eq!(NcAbiDigest::from_static(identity.abi_signature), <IUnknown as ComInterface>::ABI_SIGNATURE);
+        assert_eq!(NcAbiDigest::from_static(identity.abi_signature), <IUnknown as ComInterface>::INTERFACE_ID.abi_signature);
         let TypeShape::Struct(owners) = IntrinsicOwners::IDL_TYPE.shape else { panic!("struct metadata") };
         for (field, id, name) in [
             (&owners[0], INcBytesAbi::INTERFACE_ID, QUALIFIED_NAME_INC_BYTES),
@@ -173,7 +173,7 @@ mod unit_tests {
         let method = |name| metadata.methods.iter().find(|method| method.name == name).unwrap();
         use neocogi_com_sdk::idl_metadata::MethodType;
         assert_eq!(method("buffers").parameters[0].ty, MethodType::InputBuffer(ValueType::Unit));
-        assert!(matches!(method("finish").returns, MethodType::Value(ValueType::Object(identity)) if identity.iid == IUnknown::IID));
+        assert!(matches!(method("finish").returns, MethodType::Value(ValueType::Object(identity)) if identity.iid == IUnknown::INTERFACE_ID.iid));
         let value = Scalars {
             boolean: true,
             i8_value: -2, i16_value: -4, i32_value: -8, i64_value: -16,

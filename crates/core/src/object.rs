@@ -12,7 +12,7 @@ use crate::abi_digest::NcAbiDigest;
 use crate::{NcAbiThreadingMode, NcStatus};
 
 /// Interface identifier for [`IUnknown`].
-pub const IID_IUNKNOWN: NcGuid = NcGuid::from_fields(0x0000_0000, 0x0000, 0x0000, [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]);
+pub const IID_IUNKNOWN: NcGuid = IUnknown::INTERFACE_ID.iid;
 
 /// Reserved normative qualified name for [`IUnknown`].
 pub const IUNKNOWN_QUALIFIED_NAME: &str = "IUnknown";
@@ -26,11 +26,8 @@ static IUNKNOWN_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
     98, 67, 155, 131, 231, 50, 52, 178, 52, 114, 27, 230, 60, 166, 103, 49, 159, 29, 132, 102, 162, 153, 9, 160, 103, 25, 120, 114, 120, 48, 115, 74,
 ];
 
-/// Canonical ABI validation contract for [`IUnknown`].
-pub const IUNKNOWN_ABI_SIGNATURE: NcAbiDigest = NcAbiDigest::from_static(&IUNKNOWN_SIGNATURE_BYTES);
-
 /// Interface identity for [`IUnknown`].
-pub const IUNKNOWN_INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_IUNKNOWN, IUNKNOWN_ABI_SIGNATURE);
+pub const IUNKNOWN_INTERFACE_ID: NcInterfaceId = IUnknown::INTERFACE_ID;
 
 /// The root contract marker implemented by every COM object.
 /// No instance of this marker is stored in the allocation; ComRaw carries its table.
@@ -53,7 +50,7 @@ pub struct IUnknownVTable {
 }
 
 /// The implementation's built-in `IUnknown` vtable. It contains only the interface identity.
-pub static IUNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUNKNOWN_INTERFACE_ID };
+pub static IUNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
 
 // SAFETY: Vtables contain only function pointers and
 // immutable static identity metadata. Sharing the table does not grant cross-thread access to an object.
@@ -185,14 +182,8 @@ pub unsafe trait ComObject: Sized + 'static {
 /// Violating these invariants can make safe operations such as
 /// [`crate::ComArc::query`], `Clone`, or `Drop` cause undefined behavior.
 pub unsafe trait ComInterface: __NcSupportedBy<Self> {
-    /// Stable interface identity used by `QueryInterface`.
+    /// Interface GUID and exact ABI signature used by queries and native metadata.
     const INTERFACE_ID: NcInterfaceId;
-
-    /// Stable interface identifier used by `QueryInterface`.
-    const IID: NcGuid = Self::INTERFACE_ID.iid;
-
-    /// Canonical validation form of this interface's typed ABI contract.
-    const ABI_SIGNATURE: NcAbiDigest = Self::INTERFACE_ID.abi_signature;
 
     /// Signed thread permissions used in native passing descriptors.
     const THREADING: NcAbiThreadingMode;
@@ -220,26 +211,25 @@ unsafe impl<Source: ?Sized> __NcSupportedBy<Source> for IUnknown {}
 // SAFETY: IUnknown names the common vtable prefix. Its marker stores
 // no object data; the constants describe the exact built-in root interface.
 unsafe impl ComInterface for IUnknown {
-    const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
+    const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
+        NcGuid::from_fields(0x0000_0000, 0x0000, 0x0000, [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]),
+        NcAbiDigest::from_static(&IUNKNOWN_SIGNATURE_BYTES),
+    );
 
     const THREADING: NcAbiThreadingMode = NcAbiThreadingMode::LocalOnly;
     type VTable = IUnknownVTable;
 }
 
 impl IUnknown {
-    /// Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: NcAbiDigest = IUNKNOWN_ABI_SIGNATURE;
-    /// Stable identity for this interface ABI contract.
-    pub const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
     /// Descriptor for the root COM interface, which has no methods.
     ///
     /// Every generated object contains exactly one mapping to this interface
     /// contract. `#[com_object]` inserts that mapping automatically; users list
     /// only the additional interfaces their object implements.
     pub const INTERFACE_DESCRIPTOR: NcInterfaceDescriptor = NcInterfaceDescriptor {
-        interface_id: IID_IUNKNOWN,
+        interface_id: Self::INTERFACE_ID.iid,
         qualified_name: NcStaticUtf8::from_static(IUNKNOWN_QUALIFIED_NAME),
-        abi_signature: IUNKNOWN_ABI_SIGNATURE,
+        abi_signature: Self::INTERFACE_ID.abi_signature,
         base: crate::NcInterfaceId::NONE,
         method_count: 0,
         methods: core::ptr::null(),
@@ -289,7 +279,7 @@ mod tests {
         const STALE: Result<*const IUnknownVTable, NcStatus> =
             unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(IID_IUNKNOWN, NcAbiDigest::from_static(&[0; 32]))) };
         const MISSING: Result<*const IUnknownVTable, NcStatus> =
-            unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(NcGuid::nil(), IUnknown::ABI_SIGNATURE)) };
+            unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(NcGuid::nil(), IUnknown::INTERFACE_ID.abi_signature)) };
 
         assert_eq!(EXACT, Ok(&IUNKNOWN_VTABLE as *const _));
         assert_eq!(STALE, Err(NC_E_ABI_VERSION));
@@ -298,17 +288,16 @@ mod tests {
 
     #[test]
     fn iunknown_interface_identity_is_stable() {
-        assert_eq!(IID_IUNKNOWN, <IUnknown as ComInterface>::IID);
+        assert_eq!(IID_IUNKNOWN, <IUnknown as ComInterface>::INTERFACE_ID.iid);
         assert_eq!(
             IID_IUNKNOWN.to_uuid_bytes(),
             [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,]
         );
-        assert!(!IUnknown::ABI_SIGNATURE.is_empty());
-        assert_eq!(IUNKNOWN_INTERFACE_ID, <IUnknown as ComInterface>::INTERFACE_ID);
+        assert!(!IUnknown::INTERFACE_ID.abi_signature.is_empty());
         assert_eq!(IUNKNOWN_INTERFACE_ID, IUnknown::INTERFACE_ID);
         assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.interface_id, IID_IUNKNOWN);
         assert_eq!(unsafe { IUnknown::INTERFACE_DESCRIPTOR.qualified_name.as_str() }, Ok(IUNKNOWN_QUALIFIED_NAME));
-        assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.abi_signature, IUnknown::ABI_SIGNATURE);
+        assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.abi_signature, IUnknown::INTERFACE_ID.abi_signature);
         assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.method_count, 0);
         assert!(IUnknown::INTERFACE_DESCRIPTOR.methods.is_null());
     }

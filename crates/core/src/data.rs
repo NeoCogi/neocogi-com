@@ -18,13 +18,13 @@ use crate::status::NcStatus;
 pub const QUALIFIED_NAME_INC_BYTES: &str = "nc.com.INcBytes:v1";
 
 /// Interface identifier derived from [`QUALIFIED_NAME_INC_BYTES`].
-pub const IID_INC_BYTES: NcGuid = guid_from_qualified_name(QUALIFIED_NAME_INC_BYTES);
+pub const IID_INC_BYTES: NcGuid = INcBytesAbi::INTERFACE_ID.iid;
 
 /// Normative qualified name for [`INcStringAbi`].
 pub const QUALIFIED_NAME_INC_STRING: &str = "nc.com.INcString:v1";
 
 /// Interface identifier derived from [`QUALIFIED_NAME_INC_STRING`].
-pub const IID_INC_STRING: NcGuid = guid_from_qualified_name(QUALIFIED_NAME_INC_STRING);
+pub const IID_INC_STRING: NcGuid = INcStringAbi::INTERFACE_ID.iid;
 
 /// Read-only byte sequence ABI interface.
 ///
@@ -71,7 +71,8 @@ pub struct INcBytesVTable {
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcBytesAbi {
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
-    const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_INC_BYTES, Self::ABI_SIGNATURE);
+    const INTERFACE_ID: NcInterfaceId =
+        NcInterfaceId::new(guid_from_qualified_name(QUALIFIED_NAME_INC_BYTES), NcAbiDigest::from_static(&INC_BYTES_SIGNATURE_BYTES));
 
     type VTable = INcBytesVTable;
 }
@@ -86,9 +87,6 @@ static INC_BYTES_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
 ];
 
 impl INcBytesAbi {
-    /// Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: NcAbiDigest = NcAbiDigest::from_static(&INC_BYTES_SIGNATURE_BYTES);
-
     #[doc(hidden)]
     pub const LEN_PARAMS: [NcMethodParamDescriptor; 0] = [];
 
@@ -151,9 +149,9 @@ impl INcBytesAbi {
 
     /// Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: NcInterfaceDescriptor = NcInterfaceDescriptor {
-        interface_id: <Self as ComInterface>::IID,
+        interface_id: Self::INTERFACE_ID.iid,
         qualified_name: NcStaticUtf8::from_static(QUALIFIED_NAME_INC_BYTES),
-        abi_signature: Self::ABI_SIGNATURE,
+        abi_signature: Self::INTERFACE_ID.abi_signature,
         base: crate::NcInterfaceId::NONE,
         method_count: Self::METHOD_DESCRIPTORS.len() as u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
@@ -205,7 +203,8 @@ pub struct INcStringVTable {
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcStringAbi {
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
-    const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_INC_STRING, Self::ABI_SIGNATURE);
+    const INTERFACE_ID: NcInterfaceId =
+        NcInterfaceId::new(guid_from_qualified_name(QUALIFIED_NAME_INC_STRING), NcAbiDigest::from_static(&INC_STRING_SIGNATURE_BYTES));
 
     type VTable = INcStringVTable;
 }
@@ -220,9 +219,6 @@ static INC_STRING_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
 ];
 
 impl INcStringAbi {
-    /// Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: NcAbiDigest = NcAbiDigest::from_static(&INC_STRING_SIGNATURE_BYTES);
-
     #[doc(hidden)]
     pub const BYTE_LEN_PARAMS: [NcMethodParamDescriptor; 0] = [];
 
@@ -285,9 +281,9 @@ impl INcStringAbi {
 
     /// Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: NcInterfaceDescriptor = NcInterfaceDescriptor {
-        interface_id: <Self as ComInterface>::IID,
+        interface_id: Self::INTERFACE_ID.iid,
         qualified_name: NcStaticUtf8::from_static(QUALIFIED_NAME_INC_STRING),
-        abi_signature: Self::ABI_SIGNATURE,
+        abi_signature: Self::INTERFACE_ID.abi_signature,
         base: crate::NcInterfaceId::NONE,
         method_count: Self::METHOD_DESCRIPTORS.len() as u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
@@ -304,28 +300,28 @@ mod tests {
             IID_INC_BYTES.to_uuid_bytes(),
             [0xb0, 0xb0, 0xd6, 0xd2, 0xf1, 0x70, 0x54, 0xe9, 0xb6, 0xd5, 0x14, 0x3f, 0x94, 0x52, 0xb9, 0x51,]
         );
-        assert_eq!(IID_INC_BYTES, <INcBytesAbi as ComInterface>::IID);
+        assert_eq!(IID_INC_BYTES, <INcBytesAbi as ComInterface>::INTERFACE_ID.iid);
         assert_eq!(
             unsafe { INcBytesAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() },
             Ok(QUALIFIED_NAME_INC_BYTES)
         );
-        assert!(!INcBytesAbi::ABI_SIGNATURE.is_empty());
-        assert_eq!(INcBytesAbi::INTERFACE_DESCRIPTOR.interface_id, <INcBytesAbi as ComInterface>::IID);
-        assert_eq!(INcBytesAbi::INTERFACE_DESCRIPTOR.abi_signature, INcBytesAbi::ABI_SIGNATURE);
+        assert!(!INcBytesAbi::INTERFACE_ID.abi_signature.is_empty());
+        assert_eq!(INcBytesAbi::INTERFACE_DESCRIPTOR.interface_id, <INcBytesAbi as ComInterface>::INTERFACE_ID.iid);
+        assert_eq!(INcBytesAbi::INTERFACE_DESCRIPTOR.abi_signature, INcBytesAbi::INTERFACE_ID.abi_signature);
 
         assert_eq!(
             IID_INC_STRING.to_uuid_bytes(),
             [0x01, 0xa5, 0xb1, 0x8c, 0xbe, 0x18, 0x5d, 0x39, 0xb7, 0x1f, 0x20, 0x2d, 0xf7, 0xc8, 0x46, 0x64,]
         );
-        assert_eq!(IID_INC_STRING, <INcStringAbi as ComInterface>::IID);
+        assert_eq!(IID_INC_STRING, <INcStringAbi as ComInterface>::INTERFACE_ID.iid);
         assert_eq!(
             unsafe { INcStringAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() },
             Ok(QUALIFIED_NAME_INC_STRING)
         );
-        assert!(!INcStringAbi::ABI_SIGNATURE.is_empty());
-        assert_ne!(INcBytesAbi::ABI_SIGNATURE, INcStringAbi::ABI_SIGNATURE);
-        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.interface_id, <INcStringAbi as ComInterface>::IID);
-        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.abi_signature, INcStringAbi::ABI_SIGNATURE);
+        assert!(!INcStringAbi::INTERFACE_ID.abi_signature.is_empty());
+        assert_ne!(INcBytesAbi::INTERFACE_ID.abi_signature, INcStringAbi::INTERFACE_ID.abi_signature);
+        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.interface_id, <INcStringAbi as ComInterface>::INTERFACE_ID.iid);
+        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.abi_signature, INcStringAbi::INTERFACE_ID.abi_signature);
         assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.method_count, 3);
         // SAFETY: The built-in interface descriptor references its static
         // three-element method table.

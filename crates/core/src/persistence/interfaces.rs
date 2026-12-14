@@ -281,12 +281,6 @@ pub struct IObjectReaderVTable {
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IObjectReaderAbi {
-    const IID: crate::NcGuid = crate::NcGuid {
-        data1: 3947801162u32,
-        data2: 61580u16,
-        data3: 22474u16,
-        data4: [159u8, 125u8, 96u8, 180u8, 134u8, 130u8, 252u8, 88u8],
-    };
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
         crate::NcGuid {
             data1: 3947801162u32,
@@ -294,7 +288,9 @@ unsafe impl crate::ComInterface for IObjectReaderAbi {
             data3: 22474u16,
             data4: [159u8, 125u8, 96u8, 180u8, 134u8, 130u8, 252u8, 88u8],
         },
-        IObjectReaderAbi::ABI_SIGNATURE,
+        crate::NcAbiDigest::from_static(
+            b"-m\xB8\x18\xC63t\x90\xBC\xAA\x85x\x08\x0B\xD2\x81\xC0\x03\x19J\xF2\xC9\xBC\x1F\t`\xB1V\x13%c\xA5",
+        ),
     );
     type VTable = IObjectReaderVTable;
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
@@ -452,10 +448,6 @@ const _: () = {
     }
 };
 impl IObjectReaderAbi {
-    ///Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"-m\xB8\x18\xC63t\x90\xBC\xAA\x85x\x08\x0B\xD2\x81\xC0\x03\x19J\xF2\xC9\xBC\x1F\t`\xB1V\x13%c\xA5",
-    );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
         crate::NcMethodDescriptor {
@@ -530,11 +522,11 @@ impl IObjectReaderAbi {
     ];
     ///Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::IID,
+        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
         qualified_name: crate::NcStaticUtf8::from_static(
             "neocogi.com.persistence.IObjectReader",
         ),
-        abi_signature: Self::ABI_SIGNATURE,
+        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
         base: <crate::serialization::IDeserializerAbi as crate::ComInterface>::INTERFACE_ID,
         method_count: 4u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
@@ -656,12 +648,6 @@ pub struct IObjectWriterVTable {
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IObjectWriterAbi {
-    const IID: crate::NcGuid = crate::NcGuid {
-        data1: 77297659u32,
-        data2: 51965u16,
-        data3: 24261u16,
-        data4: [176u8, 100u8, 239u8, 41u8, 246u8, 213u8, 239u8, 76u8],
-    };
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
         crate::NcGuid {
             data1: 77297659u32,
@@ -669,7 +655,9 @@ unsafe impl crate::ComInterface for IObjectWriterAbi {
             data3: 24261u16,
             data4: [176u8, 100u8, 239u8, 41u8, 246u8, 213u8, 239u8, 76u8],
         },
-        IObjectWriterAbi::ABI_SIGNATURE,
+        crate::NcAbiDigest::from_static(
+            b"\xCD\x96\xD5\\\xD1\0\xA9h\x08|\xB1$\xEE\xE3[\x01\xEC\t\xB3J\x81OSy\x17\x8E\xD4~\x0E\xB5\x19-",
+        ),
     );
     type VTable = IObjectWriterVTable;
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
@@ -794,10 +782,6 @@ const _: () = {
     }
 };
 impl IObjectWriterAbi {
-    ///Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xCD\x96\xD5\\\xD1\0\xA9h\x08|\xB1$\xEE\xE3[\x01\xEC\t\xB3J\x81OSy\x17\x8E\xD4~\x0E\xB5\x19-",
-    );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
         crate::NcMethodDescriptor {
@@ -872,11 +856,11 @@ impl IObjectWriterAbi {
     ];
     ///Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::IID,
+        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
         qualified_name: crate::NcStaticUtf8::from_static(
             "neocogi.com.persistence.IObjectWriter",
         ),
-        abi_signature: Self::ABI_SIGNATURE,
+        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
         base: <crate::serialization::ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
         method_count: 3u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
@@ -951,12 +935,6 @@ pub struct IPersistableVTable {
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IPersistableAbi {
-    const IID: crate::NcGuid = crate::NcGuid {
-        data1: 1888826366u32,
-        data2: 2270u16,
-        data3: 21695u16,
-        data4: [141u8, 234u8, 184u8, 83u8, 224u8, 13u8, 180u8, 88u8],
-    };
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
         crate::NcGuid {
             data1: 1888826366u32,
@@ -964,7 +942,9 @@ unsafe impl crate::ComInterface for IPersistableAbi {
             data3: 21695u16,
             data4: [141u8, 234u8, 184u8, 83u8, 224u8, 13u8, 180u8, 88u8],
         },
-        IPersistableAbi::ABI_SIGNATURE,
+        crate::NcAbiDigest::from_static(
+            b"\x8E\rQ&\x02\x1D8\xEC\xD2\xA5\xF9!\xDF~\x1Ay\x85\xF2\xB6C\xA2\xBB\x9D%\xD6J\xA8L\x19\x08=\x15",
+        ),
     );
     type VTable = IPersistableVTable;
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
@@ -1021,10 +1001,6 @@ const _: () = {
     }
 };
 impl IPersistableAbi {
-    ///Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x8E\rQ&\x02\x1D8\xEC\xD2\xA5\xF9!\xDF~\x1Ay\x85\xF2\xB6C\xA2\xBB\x9D%\xD6J\xA8L\x19\x08=\x15",
-    );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
         crate::NcMethodDescriptor {
@@ -1053,11 +1029,11 @@ impl IPersistableAbi {
     ];
     ///Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::IID,
+        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
         qualified_name: crate::NcStaticUtf8::from_static(
             "neocogi.com.persistence.IPersistable",
         ),
-        abi_signature: Self::ABI_SIGNATURE,
+        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
         base: crate::NcInterfaceId::NONE,
         method_count: 1u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
@@ -1122,12 +1098,6 @@ pub struct IWeakAssignmentVTable {
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IWeakAssignmentAbi {
-    const IID: crate::NcGuid = crate::NcGuid {
-        data1: 3597319761u32,
-        data2: 56214u16,
-        data3: 23455u16,
-        data4: [185u8, 98u8, 61u8, 156u8, 30u8, 241u8, 221u8, 133u8],
-    };
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
         crate::NcGuid {
             data1: 3597319761u32,
@@ -1135,7 +1105,9 @@ unsafe impl crate::ComInterface for IWeakAssignmentAbi {
             data3: 23455u16,
             data4: [185u8, 98u8, 61u8, 156u8, 30u8, 241u8, 221u8, 133u8],
         },
-        IWeakAssignmentAbi::ABI_SIGNATURE,
+        crate::NcAbiDigest::from_static(
+            b"]*\xE5\xB9\x04!\xBB\xF4\x10\xB6\xA9\xA9u\xF5}\x89&\xECN\x11\xD0\xA1\xE7q.Pge\x8BD\xA9\xF1",
+        ),
     );
     type VTable = IWeakAssignmentVTable;
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
@@ -1192,10 +1164,6 @@ const _: () = {
     }
 };
 impl IWeakAssignmentAbi {
-    ///Canonical validation form of this interface's typed ABI contract.
-    pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"]*\xE5\xB9\x04!\xBB\xF4\x10\xB6\xA9\xA9u\xF5}\x89&\xECN\x11\xD0\xA1\xE7q.Pge\x8BD\xA9\xF1",
-    );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
         crate::NcMethodDescriptor {
@@ -1224,11 +1192,11 @@ impl IWeakAssignmentAbi {
     ];
     ///Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::IID,
+        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
         qualified_name: crate::NcStaticUtf8::from_static(
             "neocogi.com.persistence.IWeakAssignment",
         ),
-        abi_signature: Self::ABI_SIGNATURE,
+        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
         base: crate::NcInterfaceId::NONE,
         method_count: 1u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),

@@ -10,7 +10,7 @@ static UNLISTED_BOX_TABLE: IUnknownVTable = IUnknownVTable {
 /// A readable matching-implementation revision differing only in its final digest byte.
 static STALE_UNKNOWN_BYTES: [u8; 32] = {
     // SAFETY: the intrinsic IUnknown digest is permanent initialized metadata.
-    let mut bytes = unsafe { *IUnknown::ABI_SIGNATURE.as_digest().unwrap() };
+    let mut bytes = unsafe { *IUnknown::INTERFACE_ID.abi_signature.as_digest().unwrap() };
     bytes[31] ^= 1;
     bytes
 };
@@ -21,12 +21,12 @@ static STALE_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_U
 /// Stale revision of the ordinary alternate interface, with only the final digest byte changed.
 static STALE_ALTERNATE_BYTES: [u8; 32] = {
     // SAFETY: the fixture's alternate digest is permanent initialized metadata.
-    let mut bytes = unsafe { *AlternateInterface::ABI_SIGNATURE.as_digest().unwrap() };
+    let mut bytes = unsafe { *AlternateInterface::INTERFACE_ID.abi_signature.as_digest().unwrap() };
     bytes[31] ^= 1;
     bytes
 };
 /// Shares the requested nominal IID but advertises a different full digest.
-static STALE_ALTERNATE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::IID, crate::NcAbiDigest::from_static(&STALE_ALTERNATE_BYTES));
+static STALE_ALTERNATE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::INTERFACE_ID.iid, crate::NcAbiDigest::from_static(&STALE_ALTERNATE_BYTES));
 /// The alternate canonical entry still uses the fixture's boxed lifecycle.
 static STALE_ALTERNATE_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_ALTERNATE_ID };
 /// Both nominal IIDs have one canonical entry, including the exact IUnknown.

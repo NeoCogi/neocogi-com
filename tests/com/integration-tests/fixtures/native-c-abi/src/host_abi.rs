@@ -149,7 +149,7 @@ fn check_request(registration: NcPluginRegistration, expected: NcInterfaceId) ->
     if registration.index() != 0 {
         return Err(NC_E_OUT_OF_RANGE);
     }
-    if expected.iid != IUnknown::IID {
+    if expected.iid != IUnknown::INTERFACE_ID.iid {
         return Err(NC_E_NOINTERFACE);
     }
     if expected != IUnknown::INTERFACE_ID {

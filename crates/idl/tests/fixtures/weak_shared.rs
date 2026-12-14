@@ -168,7 +168,7 @@ mod tests {
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = References::IDL_TYPE.shape else { panic!("record metadata") };
         use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType, ValueType};
         assert_eq!(fields[0].ty, ValueType::WeakObject(CounterAbi::IDL_INTERFACE.identity));
-        assert_eq!(IDL_NAMES.interface(CounterAbi::IID), Some((CounterAbi::IDL_INTERFACE.identity, "proof.weak.Counter")));
+        assert_eq!(IDL_NAMES.interface(CounterAbi::INTERFACE_ID.iid), Some((CounterAbi::IDL_INTERFACE.identity, "proof.weak.Counter")));
         let metadata = StoreAbi::IDL_INTERFACE;
         assert_eq!(metadata.value(References::IDL_TYPE.id), Some(&References::IDL_TYPE));
         let method = |name| metadata.methods.iter().find(|method| method.name == name).unwrap();

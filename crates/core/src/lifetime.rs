@@ -17,7 +17,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering, fence},
 };
 pub use crate::object::IUNKNOWN_VTABLE;
-use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcObjectUnknownVTable, NcStatus, arc::NonNullComRaw};
+use crate::{ComInterface, IUnknown, IUnknownVTable, NcInterfaceId, NcObjectUnknownVTable, NcStatus, arc::NonNullComRaw};
 
 /// Immutable cleanup callbacks and interface tables for one implementation.
 ///
@@ -333,7 +333,7 @@ impl NcSharedLifetimeState {
 /// A nonnull pointer identifies genuine, initialized boxed storage with matching
 /// metadata and tables retained by an owner or live borrow through the call.
 /// Construction or the declared ABI slot supplies boxed backing.
-pub(crate) unsafe fn try_box_cast<T: crate::ComInterface + ?Sized>(control: NonNull<NcBoxedLifetimeState>) -> Result<NonNull<IUnknownVTable>, NcStatus> {
+pub(crate) unsafe fn try_box_cast<T: ComInterface + ?Sized>(control: NonNull<NcBoxedLifetimeState>) -> Result<NonNull<IUnknownVTable>, NcStatus> {
     // SAFETY: the caller supplies the live boxed prefix.
     let header = unsafe { control.as_ref() };
     // SAFETY: retained boxed storage keeps its metadata and interface tables live.

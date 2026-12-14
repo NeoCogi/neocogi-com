@@ -285,7 +285,7 @@ mod tests {
     use crate::factory_registration::prepare_factory_plugin;
     use crate::plugin_registry::PluginOrigin;
     use neocogi_com::{
-        IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NcFactoryResult, NcHostApi, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8,
+        IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NcFactoryResult, NcHostApi, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8,
         guid_from_qualified_name,
     };
 
@@ -302,7 +302,7 @@ mod tests {
             plugin_version: NcStaticUtf8::from_static("1.0.0"),
             dependencies: if dependencies.is_empty() { core::ptr::null() } else { dependencies.as_ptr() },
             dependency_count: dependencies.len() as u32,
-            root_factory: IUnknown::INTERFACE_ID,
+            root_factory: IUNKNOWN_INTERFACE_ID,
             acquire: Some(unused),
         }
     }

@@ -94,6 +94,10 @@ Other table entries can appear in any order. Each interface IID has one full
 ABI digest. An exact lookup returns the implementation's table, `NC_E_ABI_VERSION` for
 a known IID with a different digest, or `NC_E_NOINTERFACE` for a missing IID.
 
+In Rust, `ComInterface::INTERFACE_ID` supplies both fields. The native vtable
+and inspection descriptor use that pair. Read `.iid` or `.abi_signature` on
+the pair when a caller needs one field.
+
 Every generated interface has a Rust marker, a `#[repr(C)]` method table,
 an exact GUID/signature identity, and separate inspection descriptions. The
 marker has no instances in object storage. Method views, shared owner transfers,

@@ -118,6 +118,28 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     "#,
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
+    let overridden = check(
+        r#"
+        use neocogi_com_sdk::{ComInterface, IUNKNOWN_INTERFACE_ID, IUnknownVTable, NcAbiDigest,
+            NcAbiThreadingMode, NcGuid, NcInterfaceId, __NcSupportedBy};
+
+        struct ManualInterface(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+        unsafe impl<S: ?Sized> __NcSupportedBy<S> for ManualInterface {}
+        unsafe impl ComInterface for ManualInterface {
+            const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
+            type VTable = IUnknownVTable;
+            const THREADING: NcAbiThreadingMode = NcAbiThreadingMode::LocalOnly;
+            const IID: NcGuid = Self::INTERFACE_ID.iid;
+            const ABI_SIGNATURE: NcAbiDigest = Self::INTERFACE_ID.abi_signature;
+        }
+    "#,
+    );
+    let error = String::from_utf8_lossy(&overridden.stderr);
+    assert!(!overridden.status.success(), "{error}");
+    for constant in ["IID", "ABI_SIGNATURE"] {
+        assert!(error.contains(&format!("error[E0438]: const `{constant}` is not a member of trait `ComInterface`")), "{error}");
+    }
+
     // Both calls release their reservation at return. Only the explicit reborrow preserves the named ComMut.
     let reborrow = r#"
         fn reuse(relay: super::ComRef<'_, super::boxed::IMutableRelayAbi>, mut input: super::ComMut<'_, super::boxed::IValueAbi>) {

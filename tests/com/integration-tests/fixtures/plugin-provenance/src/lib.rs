@@ -2,7 +2,7 @@
 //! distinctive error, proving retained code executes even after the file vanishes.
 
 use neocogi_com::{
-    IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcFactoryResult, NcPluginDescriptor, NcStaticUtf8,
+    IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcFactoryResult, NcPluginDescriptor, NcStaticUtf8,
     NcStatus, guid_from_qualified_name, validate_host_api,
 };
 
@@ -22,7 +22,7 @@ static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
     plugin_version: NcStaticUtf8::from_static("1.0.0"),
     dependency_count: 0,
     dependencies: core::ptr::null(),
-    root_factory: IUnknown::INTERFACE_ID,
+    root_factory: IUNKNOWN_INTERFACE_ID,
     acquire: Some(acquire),
 };
 

@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComArc, ComOption, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
+use neocogi_com_sdk::{ComArc, ComInterface, ComOption, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
 use std::{cell::Cell, rc::Rc};
 
 /// First revision as understood by the consumer binary.
@@ -209,8 +209,8 @@ unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mu
 #[test]
 fn raw_adapter_rejects_incompatible_borrows_and_releases_rejected_owners() {
     // Genuine dependency revisions change the complete surrounding contract.
-    assert_ne!(consumer::IExchangeAbi::ABI_SIGNATURE, producer::IExchangeAbi::ABI_SIGNATURE);
-    assert_ne!(consumer::IValueAbi::ABI_SIGNATURE, producer::IValueAbi::ABI_SIGNATURE);
+    assert_ne!(consumer::IExchangeAbi::INTERFACE_ID.abi_signature, producer::IExchangeAbi::INTERFACE_ID.abi_signature);
+    assert_ne!(consumer::IValueAbi::INTERFACE_ID.abi_signature, producer::IValueAbi::INTERFACE_ID.abi_signature);
     let calls = Rc::new(Cell::new(0));
     let drops = Rc::new(Cell::new(0));
     let exchange_owner: ComArc<producer::IExchangeAbi> = ComArc::new(producer::Exchange {
