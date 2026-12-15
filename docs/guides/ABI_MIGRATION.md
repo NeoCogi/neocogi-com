@@ -46,7 +46,11 @@ and consumers together. Native signatures and layouts are unchanged.
 
 Concrete `#[com_object]` declarations now generate both directions by default.
 Remove the `restore` flag and any `ReadObject` implementation. Replace
-`PersistField` with `Persisted` on inline values. In provider callbacks
+`PersistField` with `Persisted` on inline values. In a custom writer use
+`write_record(count)` followed by `write_field(name, &value)`. For sequences
+use `write_sequence(count)` followed by one `write_value(&element)` per
+element. Each implementation is responsible for writing exactly one value.
+In provider callbacks
 use `reader.read_value::<T>()` to obtain the complete private value, then
 attach any caller-provided services. Use `after_deserialize` for cache setup.
 Keep `persist = "app.Class"` for stable class names across Rust refactors.

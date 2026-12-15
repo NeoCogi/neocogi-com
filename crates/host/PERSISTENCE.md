@@ -240,6 +240,14 @@ last child succeeds, and an empty aggregate completes when declared. Counted
 discovery applies those rules through the host's writer scope. The provider
 must complete its body before returning success.
 
+The SDK generates direct calls such as `writer.write_record(1)?` and
+`writer.write_field("value", &self.value)?`. An explicit implementation of
+`Persisted::write` must write exactly one value matching `Self::TYPE`.
+For example, two calls writing two elements and then zero elements can
+satisfy a sequence's declared length of two while violating that rule.
+The host checks the total counts and the placement of record field names.
+It cannot observe the boundaries of the individual Rust calls.
+
 In an object body, `Option<T>` and `ComOption<T>` share the graph's tagged representation.
 `None` is variant 0 with no payload. `Some` is variant 1 with one payload that
 uses the graph representation of `T`, including when `T` is another option.
@@ -275,8 +283,8 @@ Providers must use the typed object reference methods for all pointers.
 The first error recorded by a scoped writer takes precedence over the status
 returned by that provider. After Rust `ObjectWriter` observes a write error,
 later operations on that Rust writer return the first status before calling
-another field callback or a native writer method. Enclosing write operations
-return that same status even if their callbacks catch it and return success
+another field implementation or a native writer method. Enclosing write operations
+return that same status even if an implementation catches it and returns success
 or a different error. The host retains its first recorded status across
 separate Rust borrows.
 

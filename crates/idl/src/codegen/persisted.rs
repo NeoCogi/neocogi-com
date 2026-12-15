@@ -81,12 +81,12 @@ impl Stream<'_> {
             let Some(binding) = &field.binding else { continue };
             let label = field.label();
             let ty = &field.ty;
-            writes.push(quote! { #writer.field(#label, |#writer| <#ty as #nc::persistence::Persisted>::write(#binding, #writer))?; });
+            writes.push(quote! { #writer.write_field(#label, #binding)?; });
             reads.push(quote! { let #binding = #reader.required(#label, <#ty as #nc::persistence::Persisted>::read)?; });
         }
         let count = writes.len();
         (
-            quote! { #writer.record(#count, |#writer| { #(#writes)* ::core::result::Result::Ok(()) }) },
+            quote! { #writer.write_record(#count)?; #(#writes)* ::core::result::Result::Ok(()) },
             quote! { #reader.record(#count, |#reader| { #(#reads)* ::core::result::Result::Ok(#construct) }) },
         )
     }
@@ -96,11 +96,7 @@ impl Stream<'_> {
     pub fn tuple(&self, fields: &[Field], case: &Ident) -> (TokenStream, TokenStream) {
         let Self { nc, writer, reader } = self;
         let count = fields.iter().filter(|field| field.binding.is_some()).count();
-        let writes = fields.iter().filter_map(|field| {
-            let ty = &field.ty;
-            let binding = field.binding.as_ref()?;
-            Some(quote! { #writer.element(|#writer| <#ty as #nc::persistence::Persisted>::write(#binding, #writer))?; })
-        });
+        let bindings = fields.iter().filter_map(|field| field.binding.as_ref());
         let reads = fields.iter().map(|field| {
             let ty = &field.ty;
             if field.binding.is_some() {
@@ -109,13 +105,13 @@ impl Stream<'_> {
                 field.default_value()
             }
         });
-        let write = quote! { #(#writes)* ::core::result::Result::Ok(()) };
+        let write = quote! { #(#writer.write_value(#bindings)?;)* ::core::result::Result::Ok(()) };
         let read = quote! { ::core::result::Result::Ok(Self::#case(#(#reads,)*)) };
         if count == 1 {
             (write, read)
         } else {
             (
-                quote! { #writer.sequence(#count, |#writer| { #write }) },
+                quote! { #writer.write_sequence(#count)?; #write },
                 quote! { #reader.with_value(|#reader| { #reader.fixed_sequence(#count, |#reader| #read) }) },
             )
         }
@@ -137,7 +133,7 @@ impl Stream<'_> {
         } in cases
         {
             names.push(quote! { (#name, #has_payload) });
-            writes.push(quote! { #pattern => #writer.variant(#index, #name, #has_payload, |#writer| { #write }) });
+            writes.push(quote! { #pattern => { #writer.write_variant(#index, #name, #has_payload)?; #write } });
             reads.push(quote! { #index => #read });
         }
         (

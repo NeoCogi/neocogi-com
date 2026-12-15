@@ -1472,6 +1472,9 @@ from one declaration. Each saved field is written and read once per record
 using the same name and type. Both operations omit skipped fields. The
 reader initializes those fields with `Default`. The optional
 `after_deserialize` hook runs on the private Rust value before allocation.
+Each Rust `Persisted::write` implementation must supply one complete value.
+The native writer checks the counts in the stream. Individual Rust calls
+are invisible to it.
 An ordinary Rust record or enum can use `#[derive(Persisted)]` to supply
 the same operations for inline use. Only a COM owner needs a class entry.
 Applications explicitly register constructors. The native interface still

@@ -83,6 +83,21 @@ fn count_construction<T>(_: &mut T) -> Result<(), NcStatus> {
     Ok(())
 }
 
+/// A local field error must reach the host even when the provider returns success.
+struct RefusedField;
+
+impl Persisted for RefusedField {
+    const TYPE: neocogi_com_sdk::idl_metadata::ValueType = <()>::TYPE;
+
+    fn write(&self, _: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+        Err(NC_E_OUT_OF_MEMORY)
+    }
+
+    fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        unreachable!("save fails before producing a document")
+    }
+}
+
 macro_rules! persistence_facet {
     ($($ty:ty $(=> $inspect_drop:expr, $read:expr)?),*) => {$(
         impl WriteFixture for $ty {
@@ -93,7 +108,9 @@ macro_rules! persistence_facet {
                     WRITES.fetch_add(1, Ordering::Relaxed);
                     match WRITE_FAULT.load(Ordering::Relaxed) {
                         1 => {
-                            let _ = ObjectWriter::new(writer).object(1, |writer| writer.field("failure", |_| Err(NC_E_OUT_OF_MEMORY)));
+                            let mut writer = ObjectWriter::new(writer);
+                            writer.write_record(1)?;
+                            let _ = writer.write_field("failure", &RefusedField);
                             Ok(())
                         }
                         2 => {
@@ -107,8 +124,11 @@ macro_rules! persistence_facet {
                             writer.write_variant(0, NcCopyFromBufferOffset::new(0, &[0xff]), false)?;
                             unreachable!("an invalid UTF-8 case must fail during discovery")
                         }
-                        4 => writer.write_record(1),
+                        // Host checks must reject an incomplete or extra record
+                        // even without a Rust counter in ObjectWriter.
+                        4 => ObjectWriter::new(writer).write_record(1),
                         5 => {
+                            let mut writer = ObjectWriter::new(writer);
                             writer.write_record(0)?;
                             let _ = writer.write_record(0);
                             Ok(())

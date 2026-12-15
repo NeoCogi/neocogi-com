@@ -79,8 +79,11 @@ Maps alternate typed keys and values. An option declares its presence, and
 a variant declares its ordinal, name and payload arity. Each aggregate
 completes as soon as its last child completes. A zero-child value completes
 at its declaration. A completed nested aggregate supplies one child to its
-parent. The typed Rust facade also checks exactly one value per delegated
-write, so an excess operation cannot spill into an enclosing slot. For
+parent. The standalone Rust `Serializer` checks exactly one value per delegated
+`ComSerialize` write. In object persistence, each `Persisted::write`
+implementation must supply one complete value. The host and codec check
+aggregate counts across the stream. They cannot identify which Rust call
+produced each element of a sequence. For
 `[[1, 2], [3]]`, the codec receives three sequence declarations and three
 scalar writes before document finish.
 

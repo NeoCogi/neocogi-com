@@ -22,6 +22,8 @@ pub trait Persisted: Sized {
     /// Declared type when this value occurs inline. COM owners carry their own class identity.
     const TYPE: ValueType;
     /// Writes exactly one value in the current object, field or element scope.
+    /// Implementations must uphold this even where a second value would
+    /// fit in the enclosing sequence. Only aggregate counts reach the host.
     fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus>;
     /// Reads exactly one value in the current object, field or element scope.
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
@@ -136,12 +138,13 @@ fn write_option<T: Persisted>(value: Option<&T>, writer: &mut ObjectWriter<'_>) 
         None => {
             let ordinal = ComOptionTag::None as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |_| Ok(()))
+            writer.write_variant(ordinal, name, has_payload)
         }
         Some(value) => {
             let ordinal = ComOptionTag::Some as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |writer| <T as Persisted>::write(value, writer))
+            writer.write_variant(ordinal, name, has_payload)?;
+            writer.write_value(value)
         }
     }
 }
@@ -153,12 +156,14 @@ fn write_result<T: Persisted, E: Persisted>(value: Result<&T, &E>, writer: &mut 
         Ok(value) => {
             let ordinal = ComResultTag::Ok as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |writer| <T as Persisted>::write(value, writer))
+            writer.write_variant(ordinal, name, has_payload)?;
+            writer.write_value(value)
         }
         Err(error) => {
             let ordinal = ComResultTag::Err as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |writer| <E as Persisted>::write(error, writer))
+            writer.write_variant(ordinal, name, has_payload)?;
+            writer.write_value(error)
         }
     }
 }
@@ -204,12 +209,11 @@ impl<T: Copy + Persisted> Persisted for Cell<T> {
 
 /// Writes each element once using the exact sequence count.
 fn write_sequence<T: Persisted>(values: &[T], writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
-    writer.sequence(values.len(), |writer| {
-        for value in values {
-            writer.element(|writer| <T as Persisted>::write(value, writer))?;
-        }
-        Ok(())
-    })
+    writer.write_sequence(values.len())?;
+    for value in values {
+        writer.write_value(value)?;
+    }
+    Ok(())
 }
 
 /// Recovers the same statically signed interface identity used by COM calls.

@@ -82,17 +82,15 @@ mod graph_option_codec {
 
     impl WriteFixture for Independent {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            ObjectWriter::new(writer).object(2, |writer| {
-                let option = |writer: &mut ObjectWriter<'_>| writer.field("option", |writer| writer.write_value(&self.option));
-                let sequence = |writer: &mut ObjectWriter<'_>| writer.field("sequence", |writer| writer.write_value(&self.sequence));
-                if REVERSE_FIELDS.get() {
-                    sequence(writer)?;
-                    option(writer)
-                } else {
-                    option(writer)?;
-                    sequence(writer)
-                }
-            })
+            let mut writer = ObjectWriter::new(writer);
+            writer.write_record(2)?;
+            if REVERSE_FIELDS.get() {
+                writer.write_field("sequence", &self.sequence)?;
+                writer.write_field("option", &self.option)
+            } else {
+                writer.write_field("option", &self.option)?;
+                writer.write_field("sequence", &self.sequence)
+            }
         }
 
         fn read_fixture(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
@@ -425,10 +423,9 @@ impl WriteFixture for ChangedReferences {
         let mut writer = ObjectWriter::new(writer);
         // The scoped adapter must retain the first failure even if the
         // provider ignores it and returns success.
-        let _ = writer.object(2, |writer| {
-            writer.field("first", |writer| writer.write_arc(&self.second))?;
-            writer.field("second", |writer| writer.write_arc(&self.first))
-        });
+        writer.write_record(2)?;
+        let _ = writer.write_field("first", &self.second);
+        let _ = writer.write_field("second", &self.first);
         Ok(())
     }
 }
@@ -484,24 +481,20 @@ impl WriteFixture for SecondPassChange {
         }
 
         let mut writer = ObjectWriter::new(writer);
-        writer.object(3, |writer| {
-            writer.field("target", |writer| writer.write_arc(&self.target))?;
-            let inline = match self.change {
-                WriterChange::MoreBoxes => self.replacement.as_ref().unwrap(),
-                WriterChange::MoreWeakReferences => &self.inline,
-            };
-            writer.field("inline", |writer| writer.write_box(inline))?;
-            writer.field("weak", |writer| match self.change {
-                WriterChange::MoreBoxes => writer.sequence(0, |_| Ok(())),
-                WriterChange::MoreWeakReferences => {
-                    let weak = self.target.try_downgrade()?;
-                    writer.sequence(2, |writer| {
-                        writer.write_weak(&weak)?;
-                        writer.write_weak(&weak)
-                    })
-                }
-            })
-        })
+        writer.write_record(3)?;
+        writer.write_field("target", &self.target)?;
+        let inline = match self.change {
+            WriterChange::MoreBoxes => self.replacement.as_ref().unwrap(),
+            WriterChange::MoreWeakReferences => &self.inline,
+        };
+        writer.write_field("inline", inline)?;
+        match self.change {
+            WriterChange::MoreBoxes => writer.write_field("weak", &self.weak),
+            WriterChange::MoreWeakReferences => {
+                let weak = WeakSlot::try_new(Some(self.target.try_downgrade()?))?;
+                writer.write_field("weak", &[weak.try_clone()?, weak])
+            }
+        }
     }
 }
 
@@ -737,7 +730,9 @@ mod shared_traversal {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             let link = self.link.borrow();
             let child = link.as_ref().unwrap_or(&self.child);
-            ObjectWriter::new(writer).object(1, |writer| writer.field("child", |writer| writer.write_arc(child)))
+            let mut writer = ObjectWriter::new(writer);
+            writer.write_record(1)?;
+            writer.write_field("child", child)
         }
     }
 
@@ -901,18 +896,26 @@ mod shared_traversal {
         }
     }
 
-    /// Counts entry into a typed field before it attempts any writer call.
-    struct ObservedField<'a> {
-        value: u8,
-        calls: &'a Cell<usize>,
+    /// The first element refuses after writing. The second counts unexpected calls.
+    enum TestByte<'a> {
+        Refuse(u8),
+        Observe(u8, &'a Cell<usize>),
     }
 
-    impl Persisted for ObservedField<'_> {
+    impl Persisted for TestByte<'_> {
         const TYPE: neocogi_com_sdk::idl_metadata::ValueType = u8::TYPE;
 
         fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
-            self.calls.set(self.calls.get() + 1);
-            self.value.write(writer)
+            match self {
+                Self::Refuse(value) => {
+                    writer.write_value(value)?;
+                    Err(NC_E_CLOSED)
+                }
+                Self::Observe(value, calls) => {
+                    calls.set(calls.get() + 1);
+                    writer.write_value(value)
+                }
+            }
         }
 
         fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
@@ -930,31 +933,36 @@ mod shared_traversal {
         failures: Rc<Cell<[Option<NcStatus>; 5]>>,
     }
 
+    /// A custom field ignores the inner failure and reports a different error.
+    struct RefusedSequence<'a>(&'a RefusedTypedField);
+
+    impl Persisted for RefusedSequence<'_> {
+        const TYPE: neocogi_com_sdk::idl_metadata::ValueType = <[u8; 2]>::TYPE;
+
+        fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+            let [first, second] = self.0.values;
+            writer.write_sequence(2)?;
+            let mut failures = self.0.failures.get();
+            failures[0] = writer.write_value(&TestByte::Refuse(first)).err();
+            failures[1] = writer.write_value(&TestByte::Observe(second, &self.0.calls)).err();
+            self.0.failures.set(failures);
+            Err(NC_E_OUT_OF_RANGE)
+        }
+
+        fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            unreachable!("the writer emits no document")
+        }
+    }
+
     impl WriteFixture for RefusedTypedField {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            let mut failures = [None; 5];
-            let object = ObjectWriter::new(writer).object(1, |writer| {
-                let field = writer.field("values", |writer| {
-                    let sequence = writer.sequence(self.values.len(), |writer| {
-                        let first = writer.element(|writer| {
-                            self.values[0].write(writer)?;
-                            Err(NC_E_CLOSED)
-                        });
-                        failures[0] = first.err();
-                        let observed = ObservedField {
-                            value: self.values[1],
-                            calls: &self.calls,
-                        };
-                        failures[1] = writer.write_value(&observed).err();
-                        Ok(())
-                    });
-                    failures[2] = sequence.err();
-                    Err(NC_E_OUT_OF_RANGE)
-                });
-                failures[3] = field.err();
-                Ok(())
-            });
-            failures[4] = object.err();
+            let mut writer = ObjectWriter::new(writer);
+            writer.write_record(1)?;
+            let field = writer.write_field("values", &RefusedSequence(self));
+            let mut failures = self.failures.get();
+            failures[2] = field.err();
+            failures[3] = writer.write_field("unexpected", &TestByte::Observe(9, &self.calls)).err();
+            failures[4] = writer.write_record(0).err();
             self.failures.set(failures);
             Ok(())
         }
@@ -1133,13 +1141,14 @@ mod shared_traversal {
                 Replacement::Swap => (&self.right, &self.left, &self.first),
                 Replacement::RedirectWeak => (&self.left, &self.right, &self.second),
             };
-            ObjectWriter::new(writer).object(5, |w| {
-                w.field("left", |w| w.write_box(left))?;
-                w.field("right", |w| w.write_box(right))?;
-                w.field("first", |w| w.write_arc(&self.first))?;
-                w.field("second", |w| w.write_arc(&self.second))?;
-                w.field("selected", |w| w.write_weak(&target.try_downgrade()?))
-            })
+            let mut writer = ObjectWriter::new(writer);
+            writer.write_record(5)?;
+            writer.write_field("left", left)?;
+            writer.write_field("right", right)?;
+            writer.write_field("first", &self.first)?;
+            writer.write_field("second", &self.second)?;
+            let selected = WeakSlot::try_new(Some(target.try_downgrade()?))?;
+            writer.write_field("selected", &selected)
         }
     }
 

@@ -12,16 +12,18 @@ use crate::{
     idl_metadata::{TypeShape, ValueType},
 };
 
-/// Opens and writes the field record of one live persistence object.
+/// Writes the fields of one live persistence object.
+///
+/// Each `Persisted::write` implementation supplies one complete value.
+/// The host checks aggregate counts across the stream. It cannot tell
+/// which Rust call wrote each element of a sequence.
 ///
 /// The first observed error ends this Rust writer. Later operations return it
-/// before entering another callback or calling the native writer. The native
-/// scope retains its first failure across separate borrows.
+/// before invoking another field implementation or the native writer.
+/// The native scope retains its first failure across separate borrows.
 pub struct ObjectWriter<'call> {
     /// Exclusive borrow of the current native writer scope.
     interface: ComMut<'call, IObjectWriterAbi>,
-    /// Unwritten children admitted by the current typed scope.
-    remaining: usize,
     /// Terminal status once this facade observes a failure.
     failure: Option<NcStatus>,
 }
@@ -29,93 +31,45 @@ pub struct ObjectWriter<'call> {
 impl<'call> ObjectWriter<'call> {
     /// Wraps an exact live writer scope supplied by the current call.
     pub fn new(interface: ComMut<'call, IObjectWriterAbi>) -> Self {
-        Self { interface, remaining: 1, failure: None }
+        Self { interface, failure: None }
     }
 
-    /// Writes the provider's object body. The host owns its class and object identifiers.
-    pub fn object(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        self.record(fields, write)
+    /// Declares the number of fields in the object body or a nested record.
+    pub fn write_record(&mut self, fields: usize) -> Result<(), NcStatus> {
+        self.attempt(|writer| writer.interface.write_record(u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?))
     }
 
-    /// Claims one slot of this scope before issuing a value operation.
-    fn claim(&mut self) -> Result<(), NcStatus> {
-        self.remaining = self.remaining.checked_sub(1).ok_or(NC_E_INVALID_ARG)?;
-        Ok(())
-    }
-
-    /// Preserves the enclosing allowance even when the child body fails.
-    fn children(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let parent = core::mem::replace(&mut self.remaining, count);
-        let result = write(self);
-        let remaining = core::mem::replace(&mut self.remaining, parent);
-        result?;
-        if remaining == 0 { Ok(()) } else { Err(NC_E_INVALID_ARG) }
-    }
-
-    /// Writes a nested value's record inside the current object body.
-    pub fn record(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            let abi_fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            this.claim()?;
-            this.interface.write_record(abi_fields)?;
-            this.children(fields, write)
+    /// Writes the field name and delegates its value to the declared Rust type.
+    pub fn write_field<T: Persisted>(&mut self, name: &str, value: &T) -> Result<(), NcStatus> {
+        self.attempt(|writer| {
+            writer.interface.field(text(name))?;
+            value.write(writer)
         })
     }
 
-    /// Writes one field name and exactly one value within the record.
-    pub fn field(&mut self, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.claim()?;
-            this.interface.field(text(name))?;
-            this.children(1, write)
-        })
-    }
-
-    /// Writes exactly one element from a typed persistence provider.
-    #[doc(hidden)]
-    pub fn element(&mut self, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.claim()?;
-            this.children(1, write)
-        })
-    }
-
-    /// Writes a value using the field encoding of the object graph.
+    /// Writes a sequence element or variant payload in the current stream.
     pub fn write_value<T: Persisted>(&mut self, value: &T) -> Result<(), NcStatus> {
-        self.element(|writer| <T as Persisted>::write(value, writer))
+        self.attempt(|writer| value.write(writer))
     }
 
     /// Sends a primitive field to the selected format.
     pub(super) fn write_primitive<T: ComSerialize>(&mut self, value: &T) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.claim()?;
-            Serializer::for_object(this.interface.as_com_mut()).write(value)
-        })
+        self.attempt(|writer| Serializer::for_object(writer.interface.as_com_mut()).write(value))
     }
 
-    /// Writes an ordered collection and its exact number of elements.
-    pub fn sequence(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            let abi_count = u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            this.claim()?;
-            this.interface.write_sequence(abi_count)?;
-            this.children(count, write)
-        })
+    /// Declares a sequence followed by exactly `count` elements.
+    pub fn write_sequence(&mut self, count: usize) -> Result<(), NcStatus> {
+        self.attempt(|writer| writer.interface.write_sequence(u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)?))
     }
 
-    /// Writes one named variant with the declared payload arity.
-    pub fn variant(&mut self, index: u32, name: &str, has_payload: bool, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.claim()?;
-            this.interface.write_variant(index, text(name), has_payload)?;
-            this.children(usize::from(has_payload), write)
-        })
+    /// Writes the discriminant. A variant with a payload requires one subsequent value.
+    pub fn write_variant(&mut self, index: u32, name: &str, has_payload: bool) -> Result<(), NcStatus> {
+        self.attempt(|writer| writer.interface.write_variant(index, text(name), has_payload))
     }
 
     /// Writes a shared reference while retaining the caller's original credit.
     pub fn write_arc<I: ComInterface>(&mut self, owner: &ComArc<I>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.claim()?;
             let source = SharedBorrow::from_arc(owner);
             this.interface.write_arc(source.project::<IUnknown>()?)
         })
@@ -124,7 +78,6 @@ impl<'call> ObjectWriter<'call> {
     /// Writes a weak reference without promoting its target.
     pub fn write_weak<I: ComInterface>(&mut self, owner: &ComWeak<I>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.claim()?;
             let source = WeakBorrow::from_weak(owner);
             this.interface.write_weak(source.project::<IUnknown>()?)
         })
@@ -141,7 +94,6 @@ impl<'call> ObjectWriter<'call> {
         IPersistableAbi: __NcSupportedBy<I>,
     {
         self.attempt(|this| {
-            this.claim()?;
             let source = BoxBorrow::from_box(owner);
             this.interface.write_box(source.project::<IPersistableAbi>()?)
         })

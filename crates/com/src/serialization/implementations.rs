@@ -73,30 +73,21 @@ crate::__nc_with_alloc! {
     __nc_persist_value_0, byte_offset : __nc_persist_value_1, line :
     __nc_persist_value_2, column : __nc_persist_value_3, message_len :
     __nc_persist_value_4, path_len : __nc_persist_value_5, } = self; __nc_persist_writer
-    .record(6usize, | __nc_persist_writer | { __nc_persist_writer.field("status", |
-    __nc_persist_writer | < crate ::NcStatus as crate ::persistence::Persisted >
-    ::write(__nc_persist_value_0, __nc_persist_writer)) ?; __nc_persist_writer
-    .field("byte_offset", | __nc_persist_writer | < ::core::primitive::u64 as crate
-    ::persistence::Persisted > ::write(__nc_persist_value_1, __nc_persist_writer)) ?;
-    __nc_persist_writer.field("line", | __nc_persist_writer | < ::core::primitive::u32 as
-    crate ::persistence::Persisted > ::write(__nc_persist_value_2, __nc_persist_writer))
-    ?; __nc_persist_writer.field("column", | __nc_persist_writer | <
-    ::core::primitive::u32 as crate ::persistence::Persisted >
-    ::write(__nc_persist_value_3, __nc_persist_writer)) ?; __nc_persist_writer
-    .field("message_len", | __nc_persist_writer | < ::core::primitive::u64 as crate
-    ::persistence::Persisted > ::write(__nc_persist_value_4, __nc_persist_writer)) ?;
-    __nc_persist_writer.field("path_len", | __nc_persist_writer | <
-    ::core::primitive::u64 as crate ::persistence::Persisted >
-    ::write(__nc_persist_value_5, __nc_persist_writer)) ?; ::core::result::Result::Ok(())
-    }) } fn read(__nc_persist_reader : & mut crate ::persistence::ObjectReader < '_ >) ->
-    ::core::result::Result < Self, crate ::NcStatus > { __nc_persist_reader
-    .record(6usize, | __nc_persist_reader | { let __nc_persist_value_0 =
-    __nc_persist_reader.required("status", < crate ::NcStatus as crate
-    ::persistence::Persisted > ::read) ?; let __nc_persist_value_1 = __nc_persist_reader
-    .required("byte_offset", < ::core::primitive::u64 as crate ::persistence::Persisted >
-    ::read) ?; let __nc_persist_value_2 = __nc_persist_reader.required("line", <
-    ::core::primitive::u32 as crate ::persistence::Persisted > ::read) ?; let
-    __nc_persist_value_3 = __nc_persist_reader.required("column", <
+    .write_record(6usize) ?; __nc_persist_writer.write_field("status",
+    __nc_persist_value_0) ?; __nc_persist_writer.write_field("byte_offset",
+    __nc_persist_value_1) ?; __nc_persist_writer.write_field("line",
+    __nc_persist_value_2) ?; __nc_persist_writer.write_field("column",
+    __nc_persist_value_3) ?; __nc_persist_writer.write_field("message_len",
+    __nc_persist_value_4) ?; __nc_persist_writer.write_field("path_len",
+    __nc_persist_value_5) ?; ::core::result::Result::Ok(()) } fn read(__nc_persist_reader
+    : & mut crate ::persistence::ObjectReader < '_ >) -> ::core::result::Result < Self,
+    crate ::NcStatus > { __nc_persist_reader.record(6usize, | __nc_persist_reader | { let
+    __nc_persist_value_0 = __nc_persist_reader.required("status", < crate ::NcStatus as
+    crate ::persistence::Persisted > ::read) ?; let __nc_persist_value_1 =
+    __nc_persist_reader.required("byte_offset", < ::core::primitive::u64 as crate
+    ::persistence::Persisted > ::read) ?; let __nc_persist_value_2 = __nc_persist_reader
+    .required("line", < ::core::primitive::u32 as crate ::persistence::Persisted >
+    ::read) ?; let __nc_persist_value_3 = __nc_persist_reader.required("column", <
     ::core::primitive::u32 as crate ::persistence::Persisted > ::read) ?; let
     __nc_persist_value_4 = __nc_persist_reader.required("message_len", <
     ::core::primitive::u64 as crate ::persistence::Persisted > ::read) ?; let
