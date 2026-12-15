@@ -1545,7 +1545,7 @@ absent. A present owner contributes its actual concrete class to the saved
 table. Unused registered classes, weak fields and historical aliases add no
 types. The completed document places the sorted table first. See the
 [graph persistence contract](../../crates/host/PERSISTENCE.md) for callback
-order and the counted and one-call format paths.
+order during traversal and serialization in every format.
 
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can

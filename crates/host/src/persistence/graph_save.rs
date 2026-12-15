@@ -1,14 +1,14 @@
-//! Shared postorder discovery with counted emission or codec-owned value assembly.
+//! Discover all owning definitions before opening the selected serializer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComWeak, IUnknown, NC_E_NOINTERFACE, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
     NcCopyFromBufferOffset, NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
 };
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
 use neocogi_com_sdk::serialization::{
-    Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializationSequenceAssemblyAbi, ISerializer, ISerializerAbi, Serializer,
+    Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializer, ISerializerAbi, Serializer,
     scope::ScopedComObject,
 };
 use super::{
@@ -38,8 +38,6 @@ impl Index {
 struct Retained {
     owner: ComArc<IUnknown>,
     class: TypeId,
-    /// Ordinal at which the codec captured this definition during discovery.
-    capture: u32,
 }
 
 /// One owning occurrence and the path cost before reaching its shared target.
@@ -72,24 +70,19 @@ impl ArcReference {
 /// A completed provider call. The host later folds its shared children's paths.
 struct Body {
     paths: OwningPaths,
-    references: Vec<ArcReference>,
+    references: Vec<Reference>,
 }
 
-impl Body {
-    /// Keeps occurrences after the final path fold only for a counted replay.
-    fn complete(self, counted: bool) -> CompletedBody {
-        CompletedBody {
-            paths: self.paths,
-            replay: counted.then_some(self.references),
-        }
-    }
-}
-
-/// A postorder body whose measured paths are available to later parents.
-struct CompletedBody {
-    paths: OwningPaths,
-    /// Present for counted emission, including a body with zero occurrences.
-    replay: Option<Vec<ArcReference>>,
+/// Every pointer occurrence in one writer, including its nested inline boxes.
+/// Only owning shared references schedule independent definitions.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Reference {
+    /// Shared allocation plus the cost of the enclosing ownership path.
+    Arc(ArcReference),
+    /// Shared slot, possibly reserved before the first owning reference.
+    Weak(Index),
+    /// Concrete class of an inline occurrence. No address escapes the borrow.
+    Box(TypeId),
 }
 
 /// A weak pin keeps the address stable until a strong credit is acquired.
@@ -98,7 +91,7 @@ enum Entry {
     WeakOnly { _pin: ComWeak<IUnknown> },
     Queued(Retained),
     Visiting,
-    Complete { retained: Retained, body: CompletedBody },
+    Complete { retained: Retained, body: Body },
 }
 
 /// The only allocation lookup in save. The same slot supplies custody and file ID.
@@ -108,16 +101,14 @@ struct Graph {
     entries: Vec<Entry>,
     order: Vec<Index>,
     shared_count: usize,
-    /// Counts independent provider calls, excluding the optional boxed root.
-    captured: u32,
-    /// Distinct classes discovered through owning references and their discovery indices.
-    classes: HashMap<TypeId, u32>,
+    /// Classes encountered through ownership in this save, sorted before output.
+    classes: HashSet<TypeId>,
 }
 
 impl Graph {
     /// Charges a class only once, before reserving it or invoking its writer.
     fn admit_class(&mut self, class: TypeId, maximum: usize, budget: &mut GraphBudget) -> Result<(), NcStatus> {
-        if self.classes.contains_key(&class) {
+        if self.classes.contains(&class) {
             return Ok(());
         }
         if self.classes.len() >= maximum {
@@ -125,15 +116,15 @@ impl Graph {
         }
         budget.reserve_values(TYPE_VALUES)?;
         self.classes.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-        self.classes.insert(class, self.classes.len() as u32);
+        self.classes.insert(class);
         Ok(())
     }
 
     /// Final wire order is independent of callback and registry ordering.
-    fn sorted_classes(&self) -> Result<Vec<TypeId>, NcStatus> {
+    fn take_sorted_classes(&mut self) -> Result<Vec<TypeId>, NcStatus> {
         let mut classes = Vec::new();
         classes.try_reserve_exact(self.classes.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-        classes.extend(self.classes.keys().copied());
+        classes.extend(core::mem::take(&mut self.classes));
         classes.sort_unstable_by_key(|id| id.guid.to_uuid_bytes());
         Ok(classes)
     }
@@ -165,19 +156,24 @@ struct Dependencies<'a> {
 
 /// Records references during discovery and checks their order and path in emission.
 enum References<'a> {
-    Record(&'a mut Vec<ArcReference>),
-    Check(&'a [ArcReference]),
+    Record(&'a mut Vec<Reference>),
+    Check(&'a [Reference]),
 }
 
 impl Dependencies<'_> {
-    fn push(&mut self, target: Index, available: OwningPaths) -> Result<(), NcStatus> {
-        let reference = ArcReference {
+    /// Count the full path from the outer writer, even through nested boxes.
+    fn arc(&mut self, target: Index, available: OwningPaths) -> Result<(), NcStatus> {
+        self.push(Reference::Arc(ArcReference {
             target,
             prefix: OwningPaths {
                 objects: self.start.objects - available.objects,
                 release: self.start.release - available.release,
             },
-        };
+        }))
+    }
+
+    /// Record or require the next occurrence before emitting any of its data.
+    fn push(&mut self, reference: Reference) -> Result<(), NcStatus> {
         match &mut self.references {
             References::Record(record) => {
                 record.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
@@ -195,6 +191,7 @@ impl Dependencies<'_> {
         }
     }
 
+    /// A shorter second traversal must fail even when every earlier entry matched.
     fn finish(self) -> Result<(), NcStatus> {
         if matches!(self.references, References::Check(remaining) if !remaining.is_empty()) {
             Err(NC_E_INVALID_ARG)
@@ -218,13 +215,11 @@ struct Frame {
     next: usize,
 }
 
-/// Discovery can also feed a codec whose sequence assembly owns complete values.
-/// Counted emission rechecks the ordered references discovered on the first pass.
+/// Traversal cannot call a codec. Emission borrows the completed graph.
 enum Phase<'a, 'codec> {
     Discover {
         graph: &'a mut Graph,
         max_classes: usize,
-        codec: Option<&'codec mut ComBox<ISerializerAbi>>,
     },
     Emit {
         graph: &'a Graph,
@@ -257,13 +252,10 @@ impl Save<'_, '_> {
         Ok(class)
     }
 
-    /// Counted emission knows the final index. Codec assembly defers it until sorting.
+    /// Use only the final, sorted table for every emitted class index.
     fn emit_class_index(&mut self, class: TypeId) -> Result<(), NcStatus> {
         match &mut self.phase {
-            Phase::Discover { codec: None, .. } => Ok(()),
-            Phase::Discover { graph, codec: Some(codec), .. } => codec
-                .query_mut::<ISerializationSequenceAssemblyAbi>()?
-                .serialize_deferred_u32(graph.classes[&class]),
+            Phase::Discover { .. } => Ok(()),
             Phase::Emit { classes, codec, .. } => {
                 let index = classes
                     .binary_search_by_key(&class.guid.to_uuid_bytes(), |id| id.guid.to_uuid_bytes())
@@ -276,8 +268,7 @@ impl Save<'_, '_> {
     /// Runs one checked write operation in the emission codec.
     fn relay(&mut self, write: impl FnOnce(&mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         match &mut self.phase {
-            Phase::Discover { codec: None, .. } => Ok(()),
-            Phase::Discover { codec: Some(codec), .. } => write(&mut codec.as_com_mut()),
+            Phase::Discover { .. } => Ok(()),
             Phase::Emit { codec, .. } => write(codec),
         }
     }
@@ -353,7 +344,7 @@ impl Save<'_, '_> {
         let class = self.class(source.type_info(), false)?;
         let owner = source.try_retain()?;
         let graph = self.discovery_graph();
-        let entry = Entry::Queued(Retained { owner, class, capture: 0 });
+        let entry = Entry::Queued(Retained { owner, class });
         let index = if let Some(index) = previous {
             // Release the weak pin after the checked strong retain.
             graph.entries[index.0] = entry;
@@ -369,12 +360,9 @@ impl Save<'_, '_> {
     fn shared_frame(&mut self, index: Index, limits: OwningPaths) -> Result<Frame, NcStatus> {
         let graph = self.discovery_graph();
         let entry = &mut graph.entries[index.0];
-        let Entry::Queued(mut retained) = core::mem::replace(entry, Entry::Visiting) else {
+        let Entry::Queued(retained) = core::mem::replace(entry, Entry::Visiting) else {
             unreachable!("queued definition")
         };
-        retained.capture = graph.captured;
-        graph.captured += 1;
-        self.begin_definition(index, retained.class)?;
         let source = SharedBorrow::from_arc(&retained.owner);
         let view = source.query_ref::<IPersistableAbi>()?;
         let mut references = Vec::new();
@@ -394,7 +382,6 @@ impl Save<'_, '_> {
     /// Completes the root and shared definitions in postorder without nesting
     /// independently owned provider calls. The stack contains only returned writers.
     fn discover(&mut self, root: &SaveRoot<'_>) -> Result<RootPlan, NcStatus> {
-        let counted = matches!(&self.phase, Phase::Discover { codec: None, .. });
         let limits = self.budget.paths();
         let mut stack = Vec::new();
         let frame = match root {
@@ -416,7 +403,6 @@ impl Save<'_, '_> {
                     start: limits,
                     references: References::Record(&mut references),
                 };
-                self.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
                 let paths = self.boxed(root.project()?, 3, limits, &mut dependencies)?;
                 Frame {
                     owner: FrameOwner::BoxRoot,
@@ -431,7 +417,6 @@ impl Save<'_, '_> {
             let frame = stack.last_mut().expect("discovery has a root frame");
             let Some(reference) = frame.body.references.get(frame.next).copied() else {
                 let Frame { owner, body, .. } = stack.pop().expect("finishing an active frame");
-                let body = body.complete(counted);
                 match owner {
                     FrameOwner::BoxRoot => return Ok(RootPlan::Box(body)),
                     FrameOwner::Shared { index, retained } => {
@@ -444,6 +429,11 @@ impl Save<'_, '_> {
                         }
                     }
                 }
+                continue;
+            };
+            let Reference::Arc(reference) = reference else {
+                // Weak references impose no order. Inline boxes have already run.
+                frame.next += 1;
                 continue;
             };
             match &self.discovery_graph().entries[reference.target.0] {
@@ -494,6 +484,8 @@ impl Save<'_, '_> {
         dependencies: &mut Dependencies<'_>,
     ) -> Result<OwningPaths, NcStatus> {
         let class = self.class(source.type_info(), true)?;
+        dependencies.push(Reference::Box(class))?;
+        self.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
         self.relay(|codec| {
             codec.write_record(2)?;
             codec.field(text("type_index"))
@@ -766,7 +758,7 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
             match &this.save.phase {
                 Phase::Discover { .. } => {
                     let index = this.save.schedule_arc(source)?;
-                    this.dependencies.push(index, available)?;
+                    this.dependencies.arc(index, available)?;
                     this.reference(0, "ArcRef", index.id())
                 }
                 Phase::Emit { graph, .. } => {
@@ -774,7 +766,7 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
                     let Entry::Complete { body, .. } = &graph.entries[index.0] else {
                         unreachable!("completed index")
                     };
-                    this.dependencies.push(index, available)?;
+                    this.dependencies.arc(index, available)?;
                     this.enclosing.include_child(aggregate_depth, body.paths)?;
                     this.reference(0, "ArcRef", index.id())
                 }
@@ -787,6 +779,7 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
             this.save.budget.weak()?;
             this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
             let index = this.save.weak(source)?;
+            this.dependencies.push(Reference::Weak(index))?;
             this.reference(1, "WeakRef", index.id())
         }))
     }
@@ -796,7 +789,6 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
             this.save.budget.object()?;
             let depth = this.base + this.shape.depth + 2;
             this.save.charge_box(depth)?;
-            this.save.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
             let paths = this.save.boxed(source, depth, limits, this.dependencies)?;
             this.enclosing.include_child(this.shape.depth - 1, paths)
         }))
@@ -810,7 +802,7 @@ fn text(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
 /// Root information carried from discovery into the counted write.
 enum RootPlan {
     Arc(Index),
-    Box(CompletedBody),
+    Box(Body),
 }
 
 /// Checks the reader for the class named by the live allocation's metadata.
@@ -853,19 +845,11 @@ pub(crate) fn save(
     discovery_budget.reserve_values(DOCUMENT_VALUES)?;
     graph.admit_class(class, max_classes, &mut discovery_budget)?;
     discovery_budget.enter_write_envelope(1)?;
-    let mut codec = Format::open_serializer(format, discovery_budget.codec)?;
-    codec.as_com_mut().write_sequence(3)?;
-    let assembly = match codec.query_mut::<ISerializationSequenceAssemblyAbi>() {
-        Ok(mut assembly) => assembly.begin_sequence_assembly(boxed, true)?,
-        Err(NC_E_NOINTERFACE) => false,
-        Err(status) => return Err(status),
-    };
     let plan = Save {
         registry,
         phase: Phase::Discover {
             graph: &mut graph,
             max_classes,
-            codec: assembly.then_some(&mut codec),
         },
         budget: discovery_budget,
     }
@@ -874,45 +858,12 @@ pub(crate) fn save(
         // Discovery has drained its stack. Any remaining slot is weak-only.
         return Err(NC_E_INVALID_ARG);
     }
-    let classes = graph.sorted_classes()?;
-
-    if assembly {
-        let mut order = Vec::new();
-        order.try_reserve_exact(graph.order.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-        for Index(index) in graph.order {
-            let Entry::Complete { retained, .. } = &graph.entries[index] else {
-                unreachable!("postorder entry")
-            };
-            order.push(retained.capture);
-        }
-        let mut indices = Vec::new();
-        indices.try_reserve_exact(classes.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-        indices.resize(classes.len(), 0);
-        for (index, class) in classes.iter().enumerate() {
-            indices[graph.classes[class] as usize] = index as u32;
-        }
-        codec.query_mut::<ISerializationSequenceAssemblyAbi>()?.end_sequence_assembly(
-            NcCopyFromBufferOffset::new(0, &order),
-            NcCopyFromBufferOffset::new(0, &indices),
-        )?;
-        if let RootPlan::Arc(index) = plan {
-            let mut writer = codec.as_com_mut();
-            writer.write_variant(0, text("ArcRef"), true)?;
-            Serializer::new(writer.as_com_mut()).write(&index.id().0)?;
-        }
-        write_classes(codec.as_com_mut(), &classes)?;
-    } else {
-        write_classes(codec.as_com_mut(), &classes)?;
-        emit_counted(
-            registry,
-            &classes,
-            root,
-            &graph,
-            plan,
-            codec.as_com_mut(),
-            GraphBudget::new(codec_limits, limits),
-        )?;
-    }
+    let classes = graph.take_sorted_classes()?;
+    let budget = GraphBudget::new(codec_limits, limits);
+    let mut codec = Format::open_serializer(format, budget.codec)?;
+    codec.as_com_mut().write_sequence(3)?;
+    write_classes(codec.as_com_mut(), &classes)?;
+    emit(registry, &classes, root, &graph, plan, codec.as_com_mut(), budget)?;
     codec.as_com_mut().finish()?;
     let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
     let len = output.byte_len()?;
@@ -924,7 +875,7 @@ pub(crate) fn save(
 }
 
 /// Writes a counted document's shared definitions and root from validated postorder.
-fn emit_counted(
+fn emit(
     registry: &ConstructorRegistry,
     classes: &[TypeId],
     root: SaveRoot<'_>,
@@ -962,11 +913,14 @@ fn emit_counted(
             unreachable!("postorder entry")
         };
         let source = SharedBorrow::from_arc(&retained.owner);
+        if emission.class(source.type_info(), false)? != retained.class {
+            return Err(NC_E_INVALID_ARG);
+        }
         emission.begin_definition(index, retained.class)?;
         let limits = emission.budget.paths();
         let mut dependencies = Dependencies {
             start: limits,
-            references: References::Check(body.replay.as_deref().expect("counted body keeps its references")),
+            references: References::Check(&body.references),
         };
         let view = source.query_ref::<IPersistableAbi>()?;
         let paths = emission.within_envelope(1, |save| save.body(view, 3, limits, &mut dependencies))?;
@@ -977,16 +931,18 @@ fn emit_counted(
     }
     emission.budget.leave_write_envelope(1);
     match (root, plan) {
-        (SaveRoot::Arc(_), RootPlan::Arc(index)) => {
+        (SaveRoot::Arc(source), RootPlan::Arc(index)) => {
+            if graph.completed_index(source.allocation_key())? != index {
+                return Err(NC_E_INVALID_ARG);
+            }
             emission.relay(|codec| codec.write_variant(0, text("ArcRef"), true))?;
             emission.emit_guid(index.id())?;
         }
         (SaveRoot::Box(source), RootPlan::Box(body)) => {
-            emission.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
             let limits = emission.budget.paths();
             let mut dependencies = Dependencies {
                 start: limits,
-                references: References::Check(body.replay.as_deref().expect("counted boxed root keeps its references")),
+                references: References::Check(&body.references),
             };
             let measured = emission.boxed(source, 3, limits, &mut dependencies)?;
             dependencies.finish()?;
@@ -1032,22 +988,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn completed_bodies_keep_path_depths_and_only_counted_bodies_keep_replay() {
-        let paths = OwningPaths { objects: 3, release: 5 };
-        let reference = ArcReference {
-            target: Index(1),
-            prefix: OwningPaths { objects: 1, release: 2 },
-        };
-        for counted in [false, true] {
-            let completed = Body { paths, references: vec![reference; 16] }.complete(counted);
-            assert!(completed.paths == paths);
-            if counted {
-                assert!(completed.replay.as_deref().is_some_and(|references| references == [reference; 16]));
-            } else {
-                assert!(completed.replay.is_none());
-            }
+    fn emission_consumes_the_exact_ordered_reference_list() {
+        let start = OwningPaths { objects: 3, release: 5 };
+        let references = [Reference::Weak(Index(0)), Reference::Weak(Index(1))];
+        let check = || Dependencies { start, references: References::Check(&references) };
+        assert_eq!(check().push(Reference::Weak(Index(1))), Err(NC_E_INVALID_ARG));
+        let mut omitted = check();
+        omitted.push(references[0]).unwrap();
+        assert_eq!(omitted.finish(), Err(NC_E_INVALID_ARG));
+        let mut complete = check();
+        for reference in references {
+            complete.push(reference).unwrap();
         }
-        let empty = Body { paths, references: Vec::new() }.complete(true);
-        assert!(empty.replay.as_deref().is_some_and(|references| references.is_empty()));
+        assert_eq!(complete.push(references[0]), Err(NC_E_INVALID_ARG));
     }
 }

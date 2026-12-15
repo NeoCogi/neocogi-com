@@ -232,8 +232,11 @@ member admitted at registration. The live-class catalog check lets dispatch
 use the live table, even when the registered table has another address. The
 four nonzero graph entry bounds establish only the initial gate. Native
 class framing additionally requires codec depth of at least four and admits
-element and value allowances. The proof treats those checks and format
-opening as premises of the retain step.
+element and value allowances. The proof treats the resource checks
+as premises of the retain step. The host opens the format after all discovery
+writers have returned. The [graph regression tests](../tests/com/integration-tests/object_persistence.rs)
+cover the second writer call, ordered pointer checks and file membership.
+The custody theorem covers the original retained credit through dispatch.
 
 A checked shared transfer starts with a credit declared for that
 invocation and counted on the genuine shared header at the original address.

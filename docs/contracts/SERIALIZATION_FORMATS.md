@@ -43,10 +43,10 @@ separate array of final integers. Each deferred index selects one integer in
 that array. Ordinary integers retain their original values. An optional
 trailing sibling is collected first and emitted after the sequence. An invalid
 permutation or unresolved index fails the session before it publishes output.
-Graph save opts the pristine three-member root into last-member-first
-completion when it starts sequence assembly. The completed root places the
-sorted class table before the definitions and root object. Without this
-option, the enclosing sequence retains its ordinary caller order.
+Direct clients may request last-member-first ordering for the enclosing
+sequence. Graph save always discovers the entire graph before opening the
+serializer. It supplies final counts and type indices in the second pass,
+including when the selected codec offers this optional interface.
 
 Text arguments use the ordinary readable byte-buffer ABI. They must have offset
 zero and valid UTF-8. Names and text are copied or consumed before the call

@@ -580,7 +580,7 @@ pub fn factory() -> ComArc<ISerializationFormatAbi> {
     ComArc::new(JsonFormat { sequence_assembly: false })
 }
 
-/// Creates the JSON format that can assemble a persisted graph in one object pass.
+/// Creates the JSON format with optional sequence assembly for direct clients.
 pub fn graph_factory() -> ComArc<ISerializationFormatAbi> {
     ComArc::new(JsonFormat { sequence_assembly: true })
 }

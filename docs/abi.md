@@ -1426,10 +1426,9 @@ its last child completes successfully, the codec completes the aggregate and
 supplies it as a child of its parent. Typed readers keep one value scope so
 they can finish schema-driven field selection after consuming the last
 encoded field. Leaving that scope checks complete consumption. Document
-`finish()` remains explicit in both directions. One-call graph assembly
-opts into last-member-first ordering before the root sequence completes.
-The assembly operation still receives the permutation and deferred type
-indices separately. See the [format session contract](contracts/SERIALIZATION_FORMATS.md#session-and-container-states).
+`finish()` remains explicit in both directions. Direct serializer clients may opt into
+sequence assembly. Graph saves use ordinary counted sequences in every format.
+See the [format session contract](contracts/SERIALIZATION_FORMATS.md#session-and-container-states).
 
 NCB remains format version 1 and preserves existing bytes. Names are available
 for other formats without adding names to NCB. This supersedes the concrete
@@ -1578,17 +1577,25 @@ must have a strong definition in the document. Object IDs identify allocations
 within one document. The caller supplies a stable view throughout save,
 including across reentry.
 
-For a counted serializer, discovery collects the concrete class GUIDs before
-emission writes the sorted type table. A second traversal emits shared
-definitions in postorder and checks the same ordered owning references and
-paths. When the selected serializer accepts the optional
-`ISerializationSequenceAssembly` capability, the host writes providers once
-and assembles the saved type table and ordered definitions before finishing the
-graph. It gives the codec temporary type indices and supplies their final
-values after sorting the class GUIDs. The codec resolves only integers written
-through the assembly interface. The host supplies the final type table last
-and closes the document sequence with that member first. The saved document
-has the same structure and restore order.
+Every successful graph save invokes each shared definition's writer twice
+and each inline box writer twice, including a boxed root. During traversal
+the host collects concrete class GUIDs and orders shared definitions before
+opening a serializer. During serialization it writes the sorted class table,
+shared definitions in child-first order and the root. A format offering
+`ISerializationSequenceAssembly` follows this same graph contract.
+
+The caller and all writers keep every saved field unchanged throughout both
+passes. Providers write exactly their declared fields in an order the format
+supports and repeat that order in both passes. They use the declared variant
+encoding and report references exclusively through
+`write_arc`, `write_weak` and `write_box`. The host checks the ordered
+sequence of Arc targets and paths, weak targets and inline class GUIDs.
+A missing, added or different occurrence returns `NC_E_INVALID_ARG` unless
+an earlier operation already failed. The set of discovered classes must
+equal both the emitted class set and the file table. These checks do not
+detect every change to scalars or same-class boxes. The format controls
+physical field ordering and encoding.
+
 After successful codec finish and byte length admission, native save initializes
 its writable result slot with the exact boxed `ISerializationOutput` pair.
 The caller owns that result independently of the save borrows and releases it

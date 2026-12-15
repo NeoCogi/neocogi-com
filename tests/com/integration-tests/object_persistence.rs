@@ -593,7 +593,8 @@ fn second_pass_enforces_box_counts_weak_counts_and_owning_paths() {
     for (change, limits, expected) in [
         (MoreBoxes, GraphLimits { objects: 3, ..defaults }, NC_E_OUT_OF_RANGE),
         (MoreBoxes, defaults, NC_E_INVALID_ARG),
-        (MoreWeakReferences, GraphLimits { pending_weaks: 1, ..defaults }, NC_E_OUT_OF_RANGE),
+        // The first unexpected weak reference fails before the second could exceed the limit.
+        (MoreWeakReferences, GraphLimits { pending_weaks: 1, ..defaults }, NC_E_INVALID_ARG),
     ] {
         let root = ComArc::<IUnknown>::new(ManualWriter(SecondPassChange {
             target: ComArc::new(Value { data: 42 }),
@@ -680,13 +681,24 @@ mod graph_entry_limits {
             assert_eq!((opens.writers.get(), opens.readers.get()), (0, 0));
         }
 
+        // Admission alone succeeds. Discovery of the root reference fails
+        // before any call to an otherwise refusing format.
+        let limits = GraphLimits { references: 0, ..graph };
+        assert_eq!(save_arc(&format(codec), &registry, &shared, limits), Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(opens.writers.get(), 0);
+
+        // Apply the same host caps before converting codec limits to u32.
+        let permissive = format(Limits { depth: usize::MAX, elements: usize::MAX, ..codec });
+        assert_eq!(save_arc(&permissive, &registry, &shared, graph), Err(NC_E_CLOSED));
+        assert_eq!(opens.writers.get(), 1);
+
         // Positive bounds reach the format and propagate its independent refusal.
         let format = format(codec);
         assert_eq!(save_arc(&format, &registry, &shared, graph), Err(NC_E_CLOSED));
         assert_eq!(save_box(&format, &registry, &boxed, graph), Err(NC_E_CLOSED));
         assert_eq!(restore_arc::<IUnknown>(&format, &registry, &[0], graph).unwrap_err(), NC_E_CLOSED);
         assert_eq!(restore_box::<IUnknown>(&format, &registry, &[0], graph).unwrap_err(), NC_E_CLOSED);
-        assert_eq!((opens.writers.get(), opens.readers.get()), (2, 2));
+        assert_eq!((opens.writers.get(), opens.readers.get()), (3, 2));
     }
 }
 
@@ -1210,8 +1222,103 @@ mod shared_traversal {
         }
     }
 
+    /// A second boxed class lets a provider silently drop or swap a class
+    /// while still writing two valid type indices and the same number of owners.
+    #[com_object(ownership = exclusive, persist = "nc.tests.EmptyBox")]
+    struct EmptyBox {}
+
+    impl ReadObject for EmptyBox {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            Self::read_fields(reader)?;
+            Ok(Self {})
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Replacement {
+        Stable,
+        RepeatRight,
+        Swap,
+        RedirectWeak,
+    }
+
+    #[com_object(persist = "nc.tests.References")]
+    struct References {
+        left: ComBox<IUnknown>,
+        right: ComBox<IUnknown>,
+        first: ComArc<IUnknown>,
+        second: ComArc<IUnknown>,
+        selected: WeakSlot<IUnknown>,
+        #[com_persist(skip)]
+        written: Cell<bool>,
+        #[com_persist(skip)]
+        change: Replacement,
+    }
+
+    impl ReadObject for References {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (left, right, first, second, selected) = Self::read_fields(reader)?;
+            Ok(Self { left, right, first, second, selected, written: Cell::new(false), change: Replacement::Stable })
+        }
+    }
+
+    impl WriteFixture for References {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            if !self.written.replace(true) {
+                return IPersistable::write(self, writer);
+            }
+            let (left, right, target) = match self.change {
+                Replacement::Stable => (&self.left, &self.right, &self.first),
+                Replacement::RepeatRight => (&self.right, &self.right, &self.first),
+                Replacement::Swap => (&self.right, &self.left, &self.first),
+                Replacement::RedirectWeak => (&self.left, &self.right, &self.second),
+            };
+            ObjectWriter::new(writer).object(5, |w| {
+                w.field("left", |w| w.write_box(left))?;
+                w.field("right", |w| w.write_box(right))?;
+                w.field("first", |w| w.write_arc(&self.first))?;
+                w.field("second", |w| w.write_arc(&self.second))?;
+                w.field("selected", |w| w.write_weak(&target.try_downgrade()?))
+            })
+        }
+    }
+
     #[test]
-    fn graph_json_runs_each_writer_once_and_preserves_counted_wire_order() {
+    fn every_format_requires_the_discovered_boxes_and_weak_targets_in_order() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<References>().unwrap();
+        registry.register_arc::<Value>().unwrap();
+        registry.register_box::<BoxedValue>().unwrap();
+        registry.register_box::<EmptyBox>().unwrap();
+        let limits = GraphLimits::default();
+        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+        for (codec, format) in formats().into_iter().chain([("JSON graph", assembly)]) {
+            for change in [Replacement::Stable, Replacement::RepeatRight, Replacement::Swap, Replacement::RedirectWeak] {
+                let first = ComArc::<IUnknown>::new(Value { data: 1 });
+                let root = ComArc::<IUnknown>::new(ManualWriter(References {
+                    left: ComBox::new(BoxedValue { nested: None }),
+                    right: ComBox::new(EmptyBox {}),
+                    selected: WeakSlot::try_new(Some(first.try_downgrade().unwrap())).unwrap(),
+                    first,
+                    second: ComArc::new(Value { data: 2 }),
+                    written: Cell::new(false),
+                    change,
+                }));
+                let saved = save_arc(&format, &registry, &root, limits);
+                if matches!(change, Replacement::Stable) {
+                    let bytes = saved.unwrap();
+                    let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
+                    assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), bytes, "{codec}");
+                } else {
+                    assert_eq!(saved, Err(NC_E_INVALID_ARG), "{codec}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn graph_json_uses_both_passes_and_preserves_wire_order() {
         let runtime = neocogi_com_host::initialize_runtime();
         let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
         registry.register_arc::<Link>().unwrap();
@@ -1234,7 +1341,7 @@ mod shared_traversal {
         let expected = save_arc(&counted, &registry, &root, limits).unwrap();
         WRITES.set(0);
         let bytes = save_arc(&assembly, &registry, &root, limits).unwrap();
-        assert_eq!(WRITES.get(), 5);
+        assert_eq!(WRITES.get(), 10);
         assert_eq!(bytes, expected);
         let restored = restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
         assert_eq!(save_arc(&counted, &registry, &restored, limits).unwrap(), expected);
@@ -1243,16 +1350,16 @@ mod shared_traversal {
         let expected = save_box(&counted, &registry, &boxed, limits).unwrap();
         WRITES.set(0);
         let bytes = save_box(&assembly, &registry, &boxed, limits).unwrap();
-        assert_eq!(WRITES.get(), 4);
+        assert_eq!(WRITES.get(), 8);
         assert_eq!(bytes, expected);
         let restored = restore_box::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
         assert_eq!(save_box(&counted, &registry, &restored, limits).unwrap(), expected);
 
-        // The same graph bounds apply to the selected assembly session.
+        // The same graph bounds apply even when the format offers sequence assembly.
         let deepest = chain(48);
         WRITES.set(0);
         let bytes = save_arc(&assembly, &registry, &deepest, limits).unwrap();
-        assert_eq!(WRITES.get(), 48);
+        assert_eq!(WRITES.get(), 96);
         restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
         let beyond = chain(49);
         WRITES.set(0);

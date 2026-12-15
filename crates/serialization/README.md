@@ -36,8 +36,8 @@ fn select_json(formats: &ComArc<ISerializationPluginAbi>) -> Result<ComArc<ISeri
 ```
 
 `default_format()` always returns NCB. `json` uses counted containers.
-`json-graph` also offers sequence assembly so the host can save an object
-graph with one call per provider. Both options write the same JSON and share
+`json-graph` also offers sequence assembly to direct clients. Graph saves
+use two passes with both formats. Both options write the same JSON and share
 the same reader. Explicit selection returns `NC_E_NOINTERFACE` for unknown
 names and for either JSON option when the `json` feature is disabled.
 

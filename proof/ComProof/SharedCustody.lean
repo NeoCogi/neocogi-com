@@ -231,7 +231,8 @@ theorem PersistenceClass.select (registration : PersistenceClass identityAt)
 
 /-- Shared discovery first checks its entry limits and verifies the registered
 class against the live catalog. A missing or stale persistence member refuses
-before retain. Further graph, class and format admission are premises of custody.
+before retain. Graph and class admission are premises of custody. The host
+opens the serializer after discovery succeeds.
 The later dispatch uses the admitted member without another ownership credit. -/
 inductive SaveRoot (limit : Nat) (registration : PersistenceClass identityAt)
     (live : Wire.InterfaceTables identityAt) (root : Shared.SharedBorrow identityAt Wire.iunknown)

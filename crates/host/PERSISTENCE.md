@@ -187,12 +187,13 @@ checks the canonical bytes and saved GUID against a generated Rust class.
 
 ## Object order and ownership
 
-The counted NCB and JSON writers traverse live objects twice. During discovery the host uses
+All formats use two passes. During traversal the host uses
 one allocation-address map to index its shared definitions and weak pins. The
 first strong encounter retains one credit for the original `IUnknown` pair.
 Repeated Arc fields refer to the same definition. The host borrows
 `IPersistable` from the retained owner for its writer call. Each discovery
-call for a shared definition or boxed root records Arc occurrences from
+call for a shared definition or boxed root records Arc targets and paths,
+weak targets and inline box classes in encounter order from
 its writer and all its inline box writers. The host visits the recorded
 shared children in depth-first order after the enclosing writer returns.
 An inline box runs its provider synchronously at the field, within its
@@ -216,28 +217,24 @@ operations.
 A weak-first reference can reserve a file ID and keep a temporary weak credit
 for address stability without promoting the target. The host releases this pin
 after retaining the same allocation strongly. Every weak target must have a
-strong definition. Owning cycles return `NC_E_INVALID_ARG`. With a counted
-serializer, the second pass emits shared definitions after their owning
-dependencies and checks the same ordered Arc occurrences and their ownership
-and release paths. Discovery collects concrete class GUIDs for shared
-definitions and inline boxes. Emission writes their sorted type table first
-in the document and uses its indices for those classes.
+strong definition. Owning cycles return `NC_E_INVALID_ARG`. The host opens the
+selected serializer only after traversal succeeds. It writes the sorted
+class GUIDs, the shared definitions after their owning dependencies and
+the root. Each body must repeat the recorded references exactly, including
+inline boxes within nested records. Replacing two box classes A and B with
+two occurrences of B fails with `NC_E_INVALID_ARG` before publication.
+This keeps the file table equal to the set of actual emitted classes.
 File IDs are deterministic for the same discovery order and identify
 allocations within one document. A different discovery order may assign
 different IDs. Callers preserve the saved view throughout save, including
 callback reentry.
 
-The optional `json-graph` format uses a signed sequence assembly interface
-from the serializer. It writes each provider once during the same host
-discovery walk. The codec owns each completed value in its own storage until
-the host supplies the shared definitions' postorder and the final values for
-the temporary type indices. The assembly negotiation also selects the order
-of the outer sequence before any captured value. The host keeps each completed body's path depths
-and releases its recorded Arc occurrences after folding the child paths.
-The host then writes the sorted class list and finishes the document with that
-list first. An inline boxed root assembled first
-is placed after the shared definitions. The finished document has the same
-structure and restore order as counted JSON.
+The same rule applies to `json-graph`. Its optional sequence assembly
+interface remains available to direct serializer clients. The host uses
+counted operations and final class indices for every format. Every field,
+including scalars, must stay stable through callback reentry. The host
+checks pointer operations and does not buffer scalar values for comparison.
+Providers must use the typed object reference methods for all pointers.
 
 The first error recorded by a scoped writer takes precedence over the status
 returned by that provider. After Rust `ObjectWriter` observes a write error,

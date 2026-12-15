@@ -6,6 +6,10 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- **ABI v4 WIP** requires two stable graph save passes for all formats. The host
+  opens the serializer after traversal and checks ordered box classes and weak
+  targets alongside the owning references before releasing a document.
+
 - Save and restore shared and boxed graphs through a caller-selected format.
   Persisted classes have one writer method and a receiver-free reader. Documents
   begin with a type GUID table, then carry shared definitions in postorder and
