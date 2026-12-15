@@ -12,12 +12,12 @@
 use core::fmt::Write;
 
 use crate::{
-    NC_ABI_PASSING_COM_ARC_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET, NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET, NC_ABI_PASSING_OUT,
-    NC_ABI_PASSING_BORROWED_VALUE, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_VOID, NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED, NC_ABI_THREADING_THREAD_LOCAL,
-    NC_ABI_THREADING_THREAD_SAFE, NC_ABI_TYPE_AGGREGATE, NC_ABI_TYPE_BOOL, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64, NC_ABI_TYPE_I8, NC_ABI_TYPE_I16, NC_ABI_TYPE_I32,
-    NC_ABI_TYPE_I64, NC_ABI_TYPE_INTERFACE, NC_ABI_TYPE_ISIZE, NC_ABI_TYPE_NC_GUID, NC_ABI_TYPE_NC_STATUS, NC_ABI_TYPE_U8, NC_ABI_TYPE_U16, NC_ABI_TYPE_U32,
-    NC_ABI_TYPE_U64, NC_ABI_TYPE_USIZE, NC_ABI_TYPE_VOID, NC_E_INVALID_ARG, NcAbiDigest, NcAbiPassingDescriptor, NcAbiTypeDescriptor, NcMethodDescriptor,
-    NcMethodParamDescriptor, NcMethodReturnDescriptor, NcStatus,
+    NC_ABI_PASSING_COM_ARC_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET, NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET,
+    NC_ABI_PASSING_OUT, NC_ABI_PASSING_BORROWED_VALUE, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_VOID, NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED,
+    NC_ABI_TYPE_AGGREGATE, NC_ABI_TYPE_BOOL, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64, NC_ABI_TYPE_I8, NC_ABI_TYPE_I16, NC_ABI_TYPE_I32, NC_ABI_TYPE_I64,
+    NC_ABI_TYPE_INTERFACE, NC_ABI_TYPE_ISIZE, NC_ABI_TYPE_NC_GUID, NC_ABI_TYPE_NC_STATUS, NC_ABI_TYPE_U8, NC_ABI_TYPE_U16, NC_ABI_TYPE_U32,
+    NC_ABI_TYPE_U64, NC_ABI_TYPE_USIZE, NC_ABI_TYPE_VOID, NC_E_INVALID_ARG, NcAbiDigest, NcAbiPassingDescriptor, NcAbiTypeDescriptor,
+    NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor, NcStatus,
 };
 
 use alloc::string::String;
@@ -55,11 +55,9 @@ pub unsafe fn format_abi_signature(signature: NcAbiDigest) -> String {
 /// many readable [`NcMethodParamDescriptor`] values. The descriptor graph must
 /// remain immutable while it is read.
 ///
-/// Generated descriptors and descriptors accepted from successfully loaded
-/// plugins meet these requirements while their exporting module remains mapped.
-/// Callers handling arbitrary public descriptor records must establish the
-/// pointer validity separately; null/count and UTF-8 validation cannot prove
-/// that a non-null address is readable.
+/// Generated static method descriptors provide this storage while their component
+/// remains mapped. A caller supplying a custom descriptor graph must establish
+/// pointer validity for every referenced record, string and digest.
 pub unsafe fn format_method_signature(method: &NcMethodDescriptor) -> Result<String, NcStatus> {
     // SAFETY: The caller guarantees that the method name's pointer/count pair
     // references readable bytes for this call. `as_str` checks null and UTF-8.
@@ -103,21 +101,18 @@ unsafe fn write_param(out: &mut String, param: &NcMethodParamDescriptor) -> Resu
 fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<(), NcStatus> {
     match returns.passing.tag {
         NC_ABI_PASSING_VOID => {
-            validate_threading_local(returns.passing.threading)?;
             if returns.ty.tag != NC_ABI_TYPE_VOID {
                 return Err(NC_E_INVALID_ARG);
             }
             out.push_str("void");
         }
         NC_ABI_PASSING_OUT => {
-            validate_threading_local(returns.passing.threading)?;
             validate_non_interface_value_type(&returns.ty)?;
             out.push_str("out<");
             write_type(out, &returns.ty)?;
             out.push('>');
         }
         crate::NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT | crate::NC_ABI_PASSING_TAGGED_BORROW_OUT | crate::NC_ABI_PASSING_SCOPED_TAGGED_BORROW => {
-            validate_threading_local(returns.passing.threading)?;
             if returns.ty.tag != NC_ABI_TYPE_AGGREGATE {
                 return Err(NC_E_INVALID_ARG);
             }
@@ -143,8 +138,6 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
                 crate::NC_ABI_PASSING_COM_MUT_OUT => "com_mut_out<",
                 _ => "com_arc_out<",
             });
-            write_threading(out, returns.passing.threading)?;
-            out.push_str(", ");
             write_type(out, &returns.ty)?;
             out.push('>');
         }
@@ -157,7 +150,6 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
 fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &NcAbiTypeDescriptor) -> Result<(), NcStatus> {
     match passing.tag {
         NC_ABI_PASSING_BORROWED_VALUE | crate::NC_ABI_PASSING_TAGGED_BORROW_IN => {
-            validate_threading_local(passing.threading)?;
             if ty.tag != NC_ABI_TYPE_AGGREGATE {
                 return Err(NC_E_INVALID_ARG);
             }
@@ -166,28 +158,24 @@ fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &Nc
             out.push('>');
         }
         NC_ABI_PASSING_VALUE => {
-            validate_threading_local(passing.threading)?;
             validate_non_interface_value_type(ty)?;
             out.push_str("value<");
             write_type(out, ty)?;
             out.push('>');
         }
         NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET => {
-            validate_threading_local(passing.threading)?;
             validate_non_interface_value_type(ty)?;
             out.push_str("copy_from_buffer_offset<");
             write_type(out, ty)?;
             out.push('>');
         }
         NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET => {
-            validate_threading_local(passing.threading)?;
             validate_non_interface_value_type(ty)?;
             out.push_str("copy_to_buffer_offset<");
             write_type(out, ty)?;
             out.push('>');
         }
         crate::NC_ABI_PASSING_OUTPUT_BUFFER => {
-            validate_threading_local(passing.threading)?;
             validate_non_interface_value_type(ty)?;
             out.push_str("output_buffer<");
             write_type(out, ty)?;
@@ -209,8 +197,6 @@ fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &Nc
                 crate::NC_ABI_PASSING_BOXED_OWNER_BORROW => "borrowed_com_box<",
                 _ => "com_mut<",
             });
-            write_threading(out, passing.threading)?;
-            out.push_str(", ");
             write_type(out, ty)?;
             out.push('>');
         }
@@ -259,27 +245,6 @@ fn write_type(out: &mut String, ty: &NcAbiTypeDescriptor) -> Result<(), NcStatus
         _ => return Err(NC_E_INVALID_ARG),
     }
     Ok(())
-}
-
-/// Appends the diagnostic name for a raw threading tag.
-fn write_threading(out: &mut String, threading: u32) -> Result<(), NcStatus> {
-    match threading {
-        NC_ABI_THREADING_THREAD_LOCAL => out.push_str("thread_local"),
-        NC_ABI_THREADING_THREAD_SAFE => out.push_str("thread_safe"),
-        crate::NC_ABI_THREADING_THREAD_SEND => out.push_str("thread_send"),
-        crate::NC_ABI_THREADING_THREAD_SYNC => out.push_str("thread_sync"),
-        _ => return Err(NC_E_INVALID_ARG),
-    }
-    Ok(())
-}
-
-/// Requires the neutral threading tag used by non-interface passing modes.
-fn validate_threading_local(threading: u32) -> Result<(), NcStatus> {
-    if threading == NC_ABI_THREADING_THREAD_LOCAL {
-        Ok(())
-    } else {
-        Err(NC_E_INVALID_ARG)
-    }
 }
 
 /// Rejects void and interface descriptors from direct value positions.

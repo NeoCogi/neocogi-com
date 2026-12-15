@@ -123,96 +123,63 @@ pub enum NcAbiType {
 
 /// Logical Rust description of how an argument or result crosses the ABI boundary.
 ///
-/// [`NcAbiPassingDescriptor`] stores the corresponding raw integer encodings;
-/// this enum's native representation does not cross the shared-library boundary.
+/// The C record stores the numeric tag so native readers can check unknown values.
+/// Use this enum to build a descriptor from a known passing mode.
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NcAbiPassing {
     /// Shared weak header returned through an out slot; promotion is separate.
-    ComWeakOut {
-        /// Threading capability retained after the referenced value expires.
-        mode: NcAbiThreadingMode,
-    },
+    ComWeakOut = NC_ABI_PASSING_COM_WEAK_OUT,
     /// Required borrow that can retain a live shared owner.
-    SharedOwnerBorrow {
-        /// Threading authority of the exact selected interface.
-        mode: NcAbiThreadingMode,
-    },
+    SharedOwnerBorrow = NC_ABI_PASSING_SHARED_OWNER_BORROW,
     /// Required borrow of a weak credit which can outlive the value.
-    WeakOwnerBorrow {
-        /// Threading authority retained by the selected weak token.
-        mode: NcAbiThreadingMode,
-    },
+    WeakOwnerBorrow = NC_ABI_PASSING_WEAK_OWNER_BORROW,
     /// Required read-only borrow from a boxed owner.
-    BoxedOwnerBorrow {
-        /// Threading authority of the exact read-only view.
-        mode: NcAbiThreadingMode,
-    },
+    BoxedOwnerBorrow = NC_ABI_PASSING_BOXED_OWNER_BORROW,
     /// Exclusive owner transferred by value regardless of call status.
-    ComBoxIn {
-        /// Threading capability preserved by ownership transfer.
-        mode: NcAbiThreadingMode,
-    },
+    ComBoxIn = NC_ABI_PASSING_COM_BOX_IN,
     /// The single exclusive owner returned through an out slot.
-    ComBoxOut {
-        /// Threading capability preserved by ownership transfer.
-        mode: NcAbiThreadingMode,
-    },
+    ComBoxOut = NC_ABI_PASSING_COM_BOX_OUT,
     /// Required live interface borrow allowing mutable receiver calls.
-    ComMut {
-        /// Threading capability of the mutable borrow source.
-        mode: NcAbiThreadingMode,
-    },
+    ComMut = NC_ABI_PASSING_COM_MUT,
     /// A tagged enum result whose active case can transfer a shared owner.
-    TaggedSharedOwnerOut,
+    TaggedSharedOwnerOut = NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
     /// Tagged input whose active case can borrow an interface for the call.
-    TaggedBorrowIn,
+    TaggedBorrowIn = NC_ABI_PASSING_TAGGED_BORROW_IN,
     /// Tagged output whose active case borrows from the receiver.
-    TaggedBorrowOut,
+    TaggedBorrowOut = NC_ABI_PASSING_TAGGED_BORROW_OUT,
     /// Tagged output delivered through a synchronous callback.
-    ScopedTaggedBorrow,
+    ScopedTaggedBorrow = NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
     /// Required shared target borrow tied to the receiver borrow.
-    ComRefOut {
-        /// Threading capability of the borrow.
-        mode: NcAbiThreadingMode,
-    },
+    ComRefOut = NC_ABI_PASSING_COM_REF_OUT,
     /// Required exclusive target borrow tied to the receiver borrow.
-    ComMutOut {
-        /// Threading capability of the borrow.
-        mode: NcAbiThreadingMode,
-    },
+    ComMutOut = NC_ABI_PASSING_COM_MUT_OUT,
     /// Pointer to one recursively lowered raw value record, borrowed for this call.
-    BorrowedValue,
+    BorrowedValue = NC_ABI_PASSING_BORROWED_VALUE,
     /// No success value is carried.
-    Void,
+    Void = NC_ABI_PASSING_VOID,
     /// Copied value whose checked raw representation appears in the ABI signature.
-    Value,
+    Value = NC_ABI_PASSING_VALUE,
     /// Copied success value written as checked raw storage through an out pointer.
-    Out,
+    Out = NC_ABI_PASSING_OUT,
     /// Caller buffer copied into the callee/object at an explicit offset.
-    CopyFromBufferOffset,
+    CopyFromBufferOffset = NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET,
     /// Built-in exact-range byte copy with offset/length/pointer; not generic output.
-    CopyToBufferOffset,
+    CopyToBufferOffset = NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET,
     /// Fresh copied output with offset, capacity, wire pointer and initialized-prefix slot.
-    OutputBuffer,
+    OutputBuffer = NC_ABI_PASSING_OUTPUT_BUFFER,
     /// Borrowed COM interface pointer valid for the current call.
-    ComRef {
-        /// Threading capability carried by the borrowed pointer.
-        mode: NcAbiThreadingMode,
-    },
+    ComRef = NC_ABI_PASSING_COM_REF,
     /// Owned COM interface pointer returned through an out slot.
-    ComArcOut {
-        /// Threading capability carried by the owned pointer.
-        mode: NcAbiThreadingMode,
-    },
+    ComArcOut = NC_ABI_PASSING_COM_ARC_OUT,
 }
 
-/// COM pointer and IDL object/factory threading contract.
+/// Signed threading permissions attached to a Rust COM interface.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NcAbiThreadingMode {
     /// Carries no permission for calls or final release from another thread.
     ///
-    /// For object metadata this is the strongest capability the producer promises.
-    /// For a pointer it may also be a conservative view of a thread-safe object.
+    /// An implementation can expose this conservative view of a thread-safe object.
     LocalOnly,
     /// Positively guarantees that calls and final release may occur from any
     /// thread, including concurrent calls through aliases.
@@ -258,27 +225,6 @@ impl NcAbiThreadingMode {
             (self, required),
             (_, Self::LocalOnly) | (Self::Shared, _) | (Self::SendOnly, Self::SendOnly) | (Self::SyncOnly, Self::SyncOnly)
         )
-    }
-
-    /// Returns the C-stable `NC_ABI_THREADING_*` value.
-    pub const fn as_raw(self) -> u32 {
-        match self {
-            Self::LocalOnly => NC_ABI_THREADING_THREAD_LOCAL,
-            Self::Shared => NC_ABI_THREADING_THREAD_SAFE,
-            Self::SendOnly => NC_ABI_THREADING_THREAD_SEND,
-            Self::SyncOnly => NC_ABI_THREADING_THREAD_SYNC,
-        }
-    }
-
-    /// Decodes one C-stable `NC_ABI_THREADING_*` value.
-    pub const fn from_raw(value: u32) -> Option<Self> {
-        match value {
-            NC_ABI_THREADING_THREAD_LOCAL => Some(Self::LocalOnly),
-            NC_ABI_THREADING_THREAD_SAFE => Some(Self::Shared),
-            NC_ABI_THREADING_THREAD_SEND => Some(Self::SendOnly),
-            NC_ABI_THREADING_THREAD_SYNC => Some(Self::SyncOnly),
-            _ => None,
-        }
     }
 }
 
@@ -379,15 +325,6 @@ pub const NC_ABI_PASSING_TAGGED_BORROW_OUT: u32 = 0x1c;
 /// Tagged enum output delivered through a synchronous callback.
 pub const NC_ABI_PASSING_SCOPED_TAGGED_BORROW: u32 = 0x1d;
 
-/// C-stable threading value requiring calls and final release on one thread.
-pub const NC_ABI_THREADING_THREAD_LOCAL: u32 = 0x00;
-/// C-stable threading value permitting cross-thread calls and final release.
-pub const NC_ABI_THREADING_THREAD_SAFE: u32 = 0x01;
-/// C-stable threading value allowing transfer of unique owners and exclusive borrows.
-pub const NC_ABI_THREADING_THREAD_SEND: u32 = 0x02;
-/// C-stable threading value allowing shared target access across threads.
-pub const NC_ABI_THREADING_THREAD_SYNC: u32 = 0x03;
-
 /// C-stable method receiver value for shared `&self` dispatch.
 pub const NC_ABI_RECEIVER_SHARED: u32 = 0x00;
 /// C-stable method receiver value for exclusive `&mut self` dispatch.
@@ -469,118 +406,19 @@ impl NcAbiTypeDescriptor {
     }
 }
 
-/// C-stable typed ABI descriptor for one method argument or return passing mode.
+/// C-stable passing tag for one method argument or result.
 ///
-/// Integer fields permit checked admission of incoming tags and threading codes,
-/// for the same reason as [`NcAbiTypeDescriptor`]. [`NcAbiPassing`] describes
-/// logical passing modes locally; [`NcAbiThreadingMode::from_raw`] checks the
-/// raw threading encoding before constructing a Rust enum value.
+/// An interface slot's type descriptor carries the exact signed interface identity.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NcAbiPassingDescriptor {
-    /// Raw passing encoding; readers must validate against `NC_ABI_PASSING_*`.
+    /// Raw passing encoding. Readers check this against the `NC_ABI_PASSING_*` tags.
     pub tag: u32,
-    /// Raw `NC_ABI_THREADING_*` encoding for COM pointer modes, checked on admission.
-    pub threading: u32,
 }
 
 impl NcAbiPassingDescriptor {
-    /// Builds a C-stable descriptor from a canonical ABI passing mode.
+    /// Builds a C-stable descriptor from a known ABI passing mode.
     pub const fn from_abi_passing(passing: NcAbiPassing) -> Self {
-        match passing {
-            NcAbiPassing::ComWeakOut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_WEAK_OUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::SharedOwnerBorrow { mode } => Self {
-                tag: NC_ABI_PASSING_SHARED_OWNER_BORROW,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::WeakOwnerBorrow { mode } => Self {
-                tag: NC_ABI_PASSING_WEAK_OWNER_BORROW,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::BoxedOwnerBorrow { mode } => Self {
-                tag: NC_ABI_PASSING_BOXED_OWNER_BORROW,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::ComBoxIn { mode } => Self {
-                tag: NC_ABI_PASSING_COM_BOX_IN,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::ComBoxOut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_BOX_OUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::ComMut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_MUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::TaggedBorrowIn => Self {
-                tag: NC_ABI_PASSING_TAGGED_BORROW_IN,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::TaggedBorrowOut => Self {
-                tag: NC_ABI_PASSING_TAGGED_BORROW_OUT,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::ScopedTaggedBorrow => Self {
-                tag: NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::TaggedSharedOwnerOut => Self {
-                tag: NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::ComRefOut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_REF_OUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::ComMutOut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_MUT_OUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::BorrowedValue => Self {
-                tag: NC_ABI_PASSING_BORROWED_VALUE,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::Void => Self {
-                tag: NC_ABI_PASSING_VOID,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::Value => Self {
-                tag: NC_ABI_PASSING_VALUE,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::Out => Self {
-                tag: NC_ABI_PASSING_OUT,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::CopyFromBufferOffset => Self {
-                tag: NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::CopyToBufferOffset => Self {
-                tag: NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::OutputBuffer => Self {
-                tag: NC_ABI_PASSING_OUTPUT_BUFFER,
-                threading: NC_ABI_THREADING_THREAD_LOCAL,
-            },
-            NcAbiPassing::ComRef { mode } => Self {
-                tag: NC_ABI_PASSING_COM_REF,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::ComArcOut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_ARC_OUT,
-                threading: threading_descriptor(mode),
-            },
-        }
+        Self { tag: passing as u32 }
     }
-}
-
-/// Converts the logical threading enum into the stable raw descriptor tag.
-const fn threading_descriptor(mode: NcAbiThreadingMode) -> u32 {
-    mode.as_raw()
 }

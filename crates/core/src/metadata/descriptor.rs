@@ -261,7 +261,7 @@ pub struct NcPluginDependencyDescriptor {
 mod tests {
     use crate::{NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED, NcAbiReceiver, NcGuid};
     use crate::{
-        NC_ABI_THREADING_THREAD_LOCAL, NC_ABI_THREADING_THREAD_SAFE, NC_COM_ABI_VERSION, NcAbiDigest, NcAbiThreadingMode, NcInterfaceDescriptor, NcInterfaceId,
+        NC_COM_ABI_VERSION, NcAbiDigest, NcAbiThreadingMode, NcInterfaceDescriptor, NcInterfaceId,
         NcPluginDependencyDescriptor,
     };
 
@@ -322,19 +322,6 @@ mod tests {
             assert!(!expected.const_eq(changed), "digest bit {bit}");
             assert!(!changed.const_eq(expected), "digest bit {bit}, reverse");
         }
-    }
-
-    #[test]
-    fn threading_mode_raw_values_are_stable_and_checked() {
-        assert_eq!(NcAbiThreadingMode::LocalOnly.as_raw(), NC_ABI_THREADING_THREAD_LOCAL);
-        assert_eq!(NcAbiThreadingMode::Shared.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
-        assert_eq!(NcAbiThreadingMode::SendOnly.as_raw(), 2);
-        assert_eq!(NcAbiThreadingMode::SyncOnly.as_raw(), 3);
-        assert_eq!(NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_LOCAL), Some(NcAbiThreadingMode::LocalOnly));
-        assert_eq!(NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_SAFE), Some(NcAbiThreadingMode::Shared));
-        assert_eq!(NcAbiThreadingMode::from_raw(2), Some(NcAbiThreadingMode::SendOnly));
-        assert_eq!(NcAbiThreadingMode::from_raw(3), Some(NcAbiThreadingMode::SyncOnly));
-        assert_eq!(NcAbiThreadingMode::from_raw(u32::MAX), None);
     }
 
     #[test]

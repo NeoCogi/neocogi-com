@@ -3257,9 +3257,9 @@ impl ISerializationFormatAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComBoxOut {
-                    mode: <self::ISerializerAbi as crate::ComInterface>::THREADING,
-                }),
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::ComBoxOut,
+                ),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
                 ),
@@ -3318,9 +3318,9 @@ impl ISerializationFormatAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComBoxOut {
-                    mode: <self::IDeserializerAbi as crate::ComInterface>::THREADING,
-                }),
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::ComBoxOut,
+                ),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::IDeserializerAbi as crate::ComInterface>::INTERFACE_ID,
                 ),
@@ -3821,9 +3821,9 @@ impl ISerializationPluginAbi {
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
-                    mode: <self::ISerializationFormatAbi as crate::ComInterface>::THREADING,
-                }),
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::ComArcOut,
+                ),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::ISerializationFormatAbi as crate::ComInterface>::INTERFACE_ID,
                 ),
@@ -3844,9 +3844,9 @@ impl ISerializationPluginAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
-                    mode: <self::ISerializationFormatAbi as crate::ComInterface>::THREADING,
-                }),
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::ComArcOut,
+                ),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::ISerializationFormatAbi as crate::ComInterface>::INTERFACE_ID,
                 ),

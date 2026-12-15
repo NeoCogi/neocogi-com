@@ -135,7 +135,6 @@ mod tests {
                 assert_eq!(method.returns.ty.tag, NC_ABI_TYPE_AGGREGATE);
                 assert!(!method.returns.ty.aggregate_signature.is_empty());
             } else {
-                assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
                 assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
             }
         }
@@ -219,7 +218,8 @@ mod tests {
         std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
         // SAFETY: generated descriptors and their names are immutable.
         let method = StoreAbi::METHOD_DESCRIPTORS.iter().find(|method| unsafe { method.name.as_str().unwrap() } == "shared").unwrap();
-        assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
+        assert_eq!(method.returns.passing.tag, NC_ABI_PASSING_COM_WEAK_OUT);
+        assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
         let projected = Option::<ComArc<SharedAbi>>::from(store.optional_shared().unwrap()).unwrap();
         assert!(projected.as_com_ref().same_object(shared.as_com_ref()));
         std::thread::spawn(move || assert_eq!(projected.value(), Ok(73))).join().unwrap();

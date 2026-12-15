@@ -232,11 +232,36 @@ fn generated_method_order_and_signatures_are_stable() {
         // metadata are immutable static values.
         unsafe { format_method_signature(&service_methods[2]) }.unwrap(),
         format!(
-            "retain(value: com_ref<thread_local, interface<{}, {}>>) -> com_arc_out<thread_local, interface<{}, {}>> status",
+            "retain(value: com_ref<interface<{}, {}>>) -> com_arc_out<interface<{}, {}>> status",
             IPolicyValueAbi::INTERFACE_ID.iid,
             signature_text(IPolicyValueAbi::INTERFACE_ID.abi_signature),
             IPolicyValueAbi::INTERFACE_ID.iid,
             signature_text(IPolicyValueAbi::INTERFACE_ID.abi_signature)
         )
     );
+}
+
+/// A malformed tag or missing signature stays a checked descriptor error.
+#[test]
+fn method_format_rejects_invalid_passing_and_interface_descriptors() {
+    use neocogi_com_sdk::{NC_ABI_PASSING_VALUE, NC_E_INVALID_ARG, NcAbiPassingDescriptor, NcAbiTypeDescriptor};
+
+    let retain = IPolicyServiceAbi::METHOD_DESCRIPTORS[2];
+    // SAFETY: The generator provides the complete immutable descriptor graph.
+    let [value] = (unsafe { retain.params().unwrap() }) else {
+        panic!("expected the retain parameter");
+    };
+    let mut invalid = *value;
+    let check = |param| {
+        let method = neocogi_com_sdk::NcMethodDescriptor { params: &param, ..retain };
+        // SAFETY: The local parameter and its names and digests remain live.
+        assert_eq!(unsafe { format_method_signature(&method) }, Err(NC_E_INVALID_ARG));
+    };
+    invalid.passing = NcAbiPassingDescriptor { tag: u32::MAX };
+    check(invalid);
+    invalid.passing = NcAbiPassingDescriptor { tag: NC_ABI_PASSING_VALUE };
+    check(invalid);
+    invalid.passing = value.passing;
+    invalid.ty = NcAbiTypeDescriptor::from_interface(neocogi_com_sdk::NcInterfaceId::new(value.ty.interface.iid, NcAbiDigest::EMPTY));
+    check(invalid);
 }

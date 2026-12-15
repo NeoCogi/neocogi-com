@@ -185,7 +185,7 @@ pub unsafe trait ComInterface: __NcSupportedBy<Self> {
     /// Interface GUID and exact ABI signature used by queries and native metadata.
     const INTERFACE_ID: NcInterfaceId;
 
-    /// Signed thread permissions used in native passing descriptors.
+    /// Signed thread permissions of this interface, enforced by the Rust marker and implementation traits.
     const THREADING: NcAbiThreadingMode;
 
     /// The C-compatible vtable type for this interface.

@@ -59,7 +59,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             format!(
                 r#"
             #![allow(dead_code, unused_imports)]
-            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComArc, ComRef, NcStatus}};
+            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComArc, ComRef, NcAbiThreadingMode, NcStatus}};
             use std::{{cell::Cell, marker::PhantomData, rc::Rc, sync::{{Arc, MutexGuard}}}};
             mod bindings {{ include!(concat!(env!("OUT_DIR"), "/bindings.rs")); }}
             use bindings::*;
@@ -97,7 +97,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 assert_eq!(pointer.query::<SharedAbi>().unwrap().as_raw(), raw);
                 assert_eq!(pointer.clone().as_raw(), raw);
                 std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();
-                assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
+                assert_eq!(<SharedAbi as ComInterface>::THREADING, NcAbiThreadingMode::Shared);
                 println!("shared implementation called");
             }}
         "#
@@ -281,32 +281,28 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         }
 
         fn main() {
-            assert_eq!(<LocalAbi as ComInterface>::THREADING.as_raw(), 0);
-            assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
-            assert_eq!(<TransferAbi as ComInterface>::THREADING.as_raw(), 2);
-            assert_eq!(<ShareAbi as ComInterface>::THREADING.as_raw(), 3);
+            assert_eq!(<LocalAbi as ComInterface>::THREADING, NcAbiThreadingMode::LocalOnly);
+            assert_eq!(<SharedAbi as ComInterface>::THREADING, NcAbiThreadingMode::Shared);
+            assert_eq!(<TransferAbi as ComInterface>::THREADING, NcAbiThreadingMode::SendOnly);
+            assert_eq!(<ShareAbi as ComInterface>::THREADING, NcAbiThreadingMode::SyncOnly);
             let local: ComArc<LocalAbi> = ComArc::new(LocalImplementation);
             let shared: ComArc<SharedAbi> = ComArc::new(SharedImplementation);
             let transfer: ComArc<TransferAbi> = ComArc::new(TransferImplementation);
-            use neocogi_com_sdk::{
-                NcAbiPassingDescriptor, NcAbiTypeDescriptor, NC_ABI_PASSING_COM_REF,
-                NC_ABI_THREADING_THREAD_LOCAL, NC_ABI_THREADING_THREAD_SAFE,
-                NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC,
-            };
+            use neocogi_com_sdk::{NcAbiPassingDescriptor, NcAbiTypeDescriptor, NC_ABI_PASSING_COM_REF};
             let [descriptor] = std::hint::black_box(&LoanSlotsAbi::METHOD_DESCRIPTORS);
             let expected = [
-                ("local", NC_ABI_THREADING_THREAD_LOCAL, LocalAbi::INTERFACE_ID),
-                ("shared", NC_ABI_THREADING_THREAD_SAFE, SharedAbi::INTERFACE_ID),
-                ("transfer", NC_ABI_THREADING_THREAD_SEND, TransferAbi::INTERFACE_ID),
-                ("share", NC_ABI_THREADING_THREAD_SYNC, ShareAbi::INTERFACE_ID),
+                ("local", LocalAbi::INTERFACE_ID),
+                ("shared", SharedAbi::INTERFACE_ID),
+                ("transfer", TransferAbi::INTERFACE_ID),
+                ("share", ShareAbi::INTERFACE_ID),
             ];
             assert_eq!(descriptor.param_count as usize, expected.len());
             // SAFETY: the generated descriptor owns this permanent parameter array.
             let parameters = unsafe { std::slice::from_raw_parts(descriptor.params, expected.len()) };
-            for (actual, (name, threading, identity)) in parameters.iter().zip(expected) {
+            for (actual, (name, identity)) in parameters.iter().zip(expected) {
                 // SAFETY: each name comes from the same static descriptor.
                 assert_eq!(unsafe { actual.name.as_str() }.unwrap(), name);
-                assert_eq!(actual.passing, NcAbiPassingDescriptor { tag: NC_ABI_PASSING_COM_REF, threading });
+                assert_eq!(actual.passing, NcAbiPassingDescriptor { tag: NC_ABI_PASSING_COM_REF });
                 assert_eq!(actual.ty, NcAbiTypeDescriptor::from_interface(identity));
             }
 

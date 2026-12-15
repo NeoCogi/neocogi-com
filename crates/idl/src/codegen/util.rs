@@ -12,8 +12,8 @@ use syn::{Generics, Ident, LitStr, Path, Result};
 use crate::Threading;
 use crate::codegen::args::PluginGuid;
 
-/// Spells the signed capability in native interface and passing descriptors.
-pub(crate) fn threading_descriptor(threading: Threading, nc: &Path) -> proc_macro2::TokenStream {
+/// Emits the signed capability as an NcAbiThreadingMode variant in Rust.
+pub(crate) fn threading_mode(threading: Threading, nc: &Path) -> proc_macro2::TokenStream {
     match threading {
         Threading::Local => quote! { #nc::NcAbiThreadingMode::LocalOnly },
         Threading::Shared => quote! { #nc::NcAbiThreadingMode::Shared },

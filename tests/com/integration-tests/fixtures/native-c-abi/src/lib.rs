@@ -237,6 +237,14 @@ mod tests {
         interface_qualified_name_offset: usize,
         interface_method_count_offset: usize,
         interface_methods_offset: usize,
+        passing_size: usize,
+        passing_align: usize,
+        parameter_size: usize,
+        parameter_type_offset: usize,
+        return_size: usize,
+        return_type_offset: usize,
+        method_size: usize,
+        method_return_offset: usize,
         runtime_plugin_register_offset: usize,
         runtime_plugin_count_offset: usize,
         runtime_plugin_info_offset: usize,
@@ -305,6 +313,8 @@ mod tests {
         ) -> NcStatus;
 
         fn nc_c_validate_abi_layouts(layouts: *const NativeAbiLayouts) -> i32;
+        /// Walks C method and parameter arrays and compares their signed target identities.
+        fn nc_c_validate_calculator_metadata(descriptor: *const NcInterfaceDescriptor, value: *const NcInterfaceId) -> i32;
         /// C allocates both lifetime layouts and owns their cleanup callbacks.
         fn nc_c_exercise_split_lifetimes(rust_root: *const NcInterfaceId, rust_size: usize, rust_align: usize) -> i32;
 
@@ -413,6 +423,7 @@ mod tests {
     fn native_abi_layouts() -> NativeAbiLayouts {
         use core::mem::{align_of, offset_of, size_of};
         use neocogi_com_sdk::{
+            NcAbiPassingDescriptor, NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor,
             NcObjectUnknownVTable, NcRawSharedBorrow, NcRawSharedOwner, NcSharedWeakRaw,
             lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo},
         };
@@ -422,6 +433,14 @@ mod tests {
             interface_qualified_name_offset: core::mem::offset_of!(NcInterfaceDescriptor, qualified_name),
             interface_method_count_offset: core::mem::offset_of!(NcInterfaceDescriptor, method_count),
             interface_methods_offset: core::mem::offset_of!(NcInterfaceDescriptor, methods),
+            passing_size: size_of::<NcAbiPassingDescriptor>(),
+            passing_align: align_of::<NcAbiPassingDescriptor>(),
+            parameter_size: size_of::<NcMethodParamDescriptor>(),
+            parameter_type_offset: offset_of!(NcMethodParamDescriptor, ty),
+            return_size: size_of::<NcMethodReturnDescriptor>(),
+            return_type_offset: offset_of!(NcMethodReturnDescriptor, ty),
+            method_size: size_of::<NcMethodDescriptor>(),
+            method_return_offset: offset_of!(NcMethodDescriptor, returns),
             runtime_plugin_register_offset: core::mem::offset_of!(NcPluginApi, register_plugin_descriptor),
             runtime_plugin_count_offset: core::mem::offset_of!(NcPluginApi, plugin_count),
             runtime_plugin_info_offset: core::mem::offset_of!(NcPluginApi, plugin_info),
@@ -494,6 +513,12 @@ mod tests {
             NativeAggregate { tag: 4, count: 7, value: 14 }
         );
         assert_eq!(unsafe { nc_c_validate_abi_layouts(&native_abi_layouts()) }, 1);
+        // SAFETY: The generator owns static backing for the names, descriptors
+        // and digests reached by the C caller.
+        assert_eq!(
+            unsafe { nc_c_validate_calculator_metadata(&INativeCalculatorAbi::INTERFACE_DESCRIPTOR, &INativeValueAbi::INTERFACE_ID) },
+            1,
+        );
     }
 }
 

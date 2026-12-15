@@ -2,7 +2,7 @@
 //!
 //! Module constants describe a namespace, not necessarily the declarations a
 //! facade reexports. Obligations therefore use the selected type's own trait
-//! identity, native threading tag and Rust auto traits. No source-only dependency walk or
+//! identity, signed threading mode and Rust auto traits. No source-only dependency walk or
 //! runtime admission is involved.
 
 use std::collections::BTreeMap;
@@ -66,7 +66,7 @@ impl ExternalBindings<'_> {
                     // A literal array pattern is const-compatible on Rust 1.85;
                     // it needs neither const PartialEq nor new helper/local names.
                     let bytes = binding.declaration.identity.id.to_uuid_bytes();
-                    let mode = crate::codegen::threading_descriptor(interface.threading, nc);
+                    let mode = crate::codegen::threading_mode(interface.threading, nc);
                     let traits = crate::codegen::assert_threading_traits(ty, interface.threading);
                     let threading_message = Literal::string(&format!("{mismatch} has the wrong signed threading capability"));
                     (
@@ -76,10 +76,10 @@ impl ExternalBindings<'_> {
                                 <#ty as #nc::ComInterface>::INTERFACE_ID.iid.to_uuid_bytes(),
                                 [#(#bytes),*]
                             ), #message);
-                            ::core::assert!(
-                                <#ty as #nc::ComInterface>::THREADING.as_raw() == #mode.as_raw(),
-                                #threading_message
-                            );
+                            ::core::assert!(::core::matches!(
+                                <#ty as #nc::ComInterface>::THREADING,
+                                #mode
+                            ), #threading_message);
                             #traits
                         },
                     )

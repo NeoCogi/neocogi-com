@@ -62,19 +62,17 @@ fn print_inspection() {
 fn check_borrow_metadata() {
     use neocogi_com_sdk::idl_metadata::{MethodType, TypeShape, ValueType};
     use neocogi_com_sdk::{
-        NcAbiDigest, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiType, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
+        NcAbiDigest, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiType, NcAbiTypeDescriptor, NcAbiThreadingMode, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
         NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_TAGGED_BORROW_IN, NC_ABI_PASSING_TAGGED_BORROW_OUT, NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
-        NC_ABI_THREADING_THREAD_SAFE, NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC, NC_ABI_THREADING_THREAD_LOCAL,
     };
 
-    let sync_slot = (NC_ABI_THREADING_THREAD_SYNC, NcAbiTypeDescriptor::from_interface(ILoanAbi::INTERFACE_ID));
-    let send_slot = (
-        NC_ABI_THREADING_THREAD_SEND,
-        NcAbiTypeDescriptor::from_interface(ITransferLoanAbi::INTERFACE_ID),
-    );
+    let sync_slot = NcAbiTypeDescriptor::from_interface(ILoanAbi::INTERFACE_ID);
+    let send_slot = NcAbiTypeDescriptor::from_interface(ITransferLoanAbi::INTERFACE_ID);
     let borrow = ILoanAbi::INTERFACE_ID.iid;
     let transfer = ITransferLoanAbi::INTERFACE_ID.iid;
-    assert_eq!(ILoanMethodsAbi::THREADING.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
+    assert_eq!(ILoanAbi::THREADING, NcAbiThreadingMode::SyncOnly);
+    assert_eq!(ITransferLoanAbi::THREADING, NcAbiThreadingMode::SendOnly);
+    assert_eq!(ILoanMethodsAbi::THREADING, NcAbiThreadingMode::Shared);
     // Native descriptors keep own slots. Rust inspection lists the inherited
     // specialization first, then the methods declared on the derived interface.
     let expected = [
@@ -161,11 +159,11 @@ fn check_borrow_metadata() {
     assert_eq!(rust.names.interface(borrow), Some((ILoanAbi::IDL_INTERFACE.identity, "test.projection.ILoan")));
     assert_eq!(rust.names.interface(transfer), Some((ITransferLoanAbi::IDL_INTERFACE.identity, "test.projection.ITransferLoan")));
 
-    let check_slot = |ty, abi, tag, (threading, identity), expected| match expected {
+    let check_slot = |ty, abi, tag, identity, expected| match expected {
         Ok(expected) => {
             assert_eq!(ty, expected);
             assert_eq!(abi, identity);
-            NcAbiPassingDescriptor { tag, threading }
+            NcAbiPassingDescriptor { tag }
         }
         Err((iid, exclusive)) => {
             let reference = match (tag, ty) {
@@ -181,7 +179,7 @@ fn check_borrow_metadata() {
             let ValueType::BorrowedObject { interface, mutable } = loan.ty else { panic!("borrow field reflection") };
             assert_eq!(interface.iid, iid);
             assert_eq!(mutable, exclusive);
-            NcAbiPassingDescriptor { tag, threading: NC_ABI_THREADING_THREAD_LOCAL }
+            NcAbiPassingDescriptor { tag }
         }
     };
     for ((native, rust), (name, receiver, input, native_result, rust_result, direct_slot)) in

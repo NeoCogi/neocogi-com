@@ -259,9 +259,8 @@ transfer no ownership. An ordinary result can also transfer one strong
 | `NC_ABI_PASSING_TAGGED_BORROW_OUT` (`0x1c`) | Pointer to enum written on success | Tied to the receiver |
 | `NC_ABI_PASSING_SCOPED_TAGGED_BORROW` (`0x1d`) | Opaque context and `void (*callback)(void *context, EnumWire value)` | For the callback |
 
-Each passing tag carries the exact aggregate signature. The aggregate
-descriptor's threading field is zero. Each selected borrowed interface has
-its own signed threading permission. In `ComOption<&I>`, ordinal zero selects
+Each tagged slot's type descriptor carries the exact aggregate signature.
+Each selected borrowed interface has its own signed threading permission. In `ComOption<&I>`, ordinal zero selects
 `None` and ordinal one selects the borrowed pair in `Some`. In
 `ComResult<&I, Status>`, either variant is a successful delivery. The native
 return status independently reports whether the call succeeded.
@@ -777,12 +776,29 @@ assert_eq!(another.to_string().unwrap(), "ABI v4");
 
 ## Integer metadata tags and Rust enums
 
-Physical metadata uses fixed-width integer fields: `NcAbiTypeDescriptor.tag` is
-a `u32`, as are the passing and threading encodings in `NcAbiPassingDescriptor`.
-The `NC_ABI_TYPE_*`, `NC_ABI_PASSING_*` and related constants name their accepted
-encodings. `NcAbiType`, `NcAbiPassing`, `NcAbiThreadingMode` and `NcAbiReceiver`
-are local Rust descriptions converted explicitly to or from those raw values;
-their native enum layouts are not shared-library metadata contracts.
+Physical metadata uses fixed-width integer fields. `NcAbiTypeDescriptor.tag`
+and `NcAbiPassingDescriptor.tag` are both `u32`. The `NC_ABI_TYPE_*`,
+`NC_ABI_PASSING_*`, and `NC_ABI_RECEIVER_*` constants name their accepted
+encodings. `NcAbiType`, `NcAbiPassing`, and `NcAbiReceiver` are local Rust
+descriptions used to construct these records.
+
+```c
+typedef struct NcAbiPassingDescriptor {
+    uint32_t tag;
+} NcAbiPassingDescriptor;
+```
+
+The passing record is four bytes with four-byte alignment. The type descriptor
+for a direct interface slot carries its IID and exact ABI signature, which
+covers its threading permissions. Rust code can read the mode through
+`ComInterface::THREADING`. The method formatter prints the passing mode and
+type information. It has no separate permission text for the slot.
+
+On 32-bit targets, method parameter records are 40 bytes with the type at byte
+12, result records are 32 bytes with the type at byte 4, and method records
+are 52 bytes. On 64-bit targets, those record sizes are 64, 48, and 80 bytes.
+The parameter and result type offsets are 24 and 8. The interface descriptor's
+method pointer refers to the method records of this revision.
 
 Integer storage allows a reader to inspect and reject an unsupported code.
 For example, type tag `0x01` denotes `bool`, while reserved tag `0x10` must be
@@ -875,7 +891,7 @@ its encoded/decoded output guards have been removed.
 Generated `ComWeak<I>` results move one typed weak owner through the
 writable output. Its ABI shape is one non-null common-header pointer.
 `NC_ABI_PASSING_COM_WEAK_OUT` (`0x0d`) identifies this passing mode.
-The return descriptor identifies the exact interface and signed threading.
+The return descriptor carries the exact interface identity, whose signature covers threading permissions.
 ABI v4 reserves the retired boxed observer code `0x0b`.
 
 `NcSharedWeakRaw` also represents a borrowed header. `ComWeak::as_raw` borrows

@@ -456,9 +456,9 @@ impl IObjectReaderAbi {
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
-                    mode: <crate::IUnknown as crate::ComInterface>::THREADING,
-                }),
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::ComArcOut,
+                ),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
                 ),
@@ -470,9 +470,9 @@ impl IObjectReaderAbi {
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComBoxOut {
-                    mode: <crate::IUnknown as crate::ComInterface>::THREADING,
-                }),
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                    crate::NcAbiPassing::ComBoxOut,
+                ),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
                 ),
@@ -485,9 +485,9 @@ impl IObjectReaderAbi {
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("assignment"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::SharedOwnerBorrow {
-                        mode: <self::IWeakAssignmentAbi as crate::ComInterface>::THREADING,
-                    }),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::SharedOwnerBorrow,
+                    ),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <self::IWeakAssignmentAbi as crate::ComInterface>::INTERFACE_ID,
                     ),
@@ -791,9 +791,9 @@ impl IObjectWriterAbi {
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("source"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::SharedOwnerBorrow {
-                        mode: <crate::IUnknown as crate::ComInterface>::THREADING,
-                    }),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::SharedOwnerBorrow,
+                    ),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
                     ),
@@ -814,9 +814,9 @@ impl IObjectWriterAbi {
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("source"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::WeakOwnerBorrow {
-                        mode: <crate::IUnknown as crate::ComInterface>::THREADING,
-                    }),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::WeakOwnerBorrow,
+                    ),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
                     ),
@@ -837,9 +837,9 @@ impl IObjectWriterAbi {
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("source"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::BoxedOwnerBorrow {
-                        mode: <self::IPersistableAbi as crate::ComInterface>::THREADING,
-                    }),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::BoxedOwnerBorrow,
+                    ),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <self::IPersistableAbi as crate::ComInterface>::INTERFACE_ID,
                     ),
@@ -1010,9 +1010,9 @@ impl IPersistableAbi {
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("writer"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComMut {
-                        mode: <self::IObjectWriterAbi as crate::ComInterface>::THREADING,
-                    }),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::ComMut,
+                    ),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <self::IObjectWriterAbi as crate::ComInterface>::INTERFACE_ID,
                     ),
@@ -1173,9 +1173,9 @@ impl IWeakAssignmentAbi {
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("target"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::SharedOwnerBorrow {
-                        mode: <crate::IUnknown as crate::ComInterface>::THREADING,
-                    }),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::SharedOwnerBorrow,
+                    ),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
                     ),
@@ -1223,8 +1223,8 @@ const _: () = {
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
     ::core::assert!(
-        < crate ::serialization::IDeserializerAbi as crate ::ComInterface > ::THREADING
-        .as_raw() == crate ::NcAbiThreadingMode::LocalOnly.as_raw(),
+        ::core::matches!(< crate ::serialization::IDeserializerAbi as crate
+        ::ComInterface > ::THREADING, crate ::NcAbiThreadingMode::LocalOnly),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi has the wrong signed threading capability"
     );
     struct __NcIdlHasSend;
@@ -1275,8 +1275,8 @@ const _: () = {
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
     ::core::assert!(
-        < crate ::serialization::ISerializerAbi as crate ::ComInterface > ::THREADING
-        .as_raw() == crate ::NcAbiThreadingMode::LocalOnly.as_raw(),
+        ::core::matches!(< crate ::serialization::ISerializerAbi as crate ::ComInterface
+        > ::THREADING, crate ::NcAbiThreadingMode::LocalOnly),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi has the wrong signed threading capability"
     );
     struct __NcIdlHasSend;

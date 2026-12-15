@@ -26,7 +26,7 @@ pub use plugin::{PluginArgs, expand_plugin};
 pub use host_main::{MainArgs, expand_com_main};
 pub use object::expand_com_object;
 pub(crate) use interface::{InterfaceExpansion, InterfaceVTablePrefix, expand_interface_parts_with_path, expand_scoped_interface_parts};
-pub(crate) use util::{PrivateNames, assert_threading_traits, sdk_crate_path, threading_descriptor};
+pub(crate) use util::{PrivateNames, assert_threading_traits, sdk_crate_path, threading_mode};
 pub use deserialize::expand_derive as expand_com_deserialize_derive;
 pub(crate) use deserialize::{expand_struct as emit_record_decoder, expand_enum as emit_enum_decoder};
 pub use serialize::expand_derive as expand_com_serialize_derive;

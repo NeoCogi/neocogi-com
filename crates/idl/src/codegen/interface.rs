@@ -11,7 +11,7 @@ use syn::Result;
 
 use crate::codegen::method_docs::{literal_doc, raw_vtable_method_docs, safe_method_docs};
 use crate::Threading;
-use crate::codegen::threading_descriptor;
+use crate::codegen::threading_mode;
 mod scoped_result;
 
 use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan, OwnerReturnKind};
@@ -180,7 +180,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     let vtable_ident = interface_companion_ident(trait_ident, Companion::VTable);
     let vtable_for_ident = interface_companion_ident(trait_ident, Companion::VTableFor);
     let wrapper_ident = interface_companion_ident(trait_ident, Companion::Wrapper);
-    let threading = threading_descriptor(requirement, nc);
+    let threading = threading_mode(requirement, nc);
     let qualified_name = syn::LitStr::new(&qualified_name, trait_ident.span());
     let guid = guid_tokens(id, nc)?;
     let assigned_signature = syn::LitByteStr::new(&signature, trait_ident.span());
@@ -983,14 +983,12 @@ fn method_return_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::
 /// Maps an argument kind to its C-shaped passing descriptor.
 fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
     match &arg.kind {
-        AbiArgKind::OwnerBorrow { source, interface_ty } => {
-            let mode = threading_mode_expr(nc, interface_ty);
+        AbiArgKind::OwnerBorrow { source, .. } => {
             let passing = format_ident!("{}", source.descriptor());
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing { mode: #mode }) }
+            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing) }
         }
-        AbiArgKind::ComBox { interface_ty, .. } => {
-            let mode = threading_mode_expr(nc, interface_ty);
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ComBoxIn { mode: #mode }) }
+        AbiArgKind::ComBox { .. } => {
+            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ComBoxIn) }
         }
         AbiArgKind::BorrowedValue { .. } => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::BorrowedValue)
@@ -1007,16 +1005,13 @@ fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -
         AbiArgKind::OutputBuffer { .. } => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::OutputBuffer)
         },
-        AbiArgKind::ComRef { interface_ty, access, .. } => {
-            let mode = threading_mode_expr(nc, interface_ty);
+        AbiArgKind::ComRef { access, .. } => {
             let passing = match access {
                 InterfaceBorrow::Shared => quote! { ComRef },
                 InterfaceBorrow::Mutable => quote! { ComMut },
             };
             quote! {
-                #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing {
-                    mode: #mode,
-                })
+                #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing)
             }
         }
     }
@@ -1049,10 +1044,9 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
         AbiReturnKind::TaggedBorrow { .. } => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedBorrowOut)
         },
-        AbiReturnKind::BorrowedResult { interface_ty, mutable } => {
-            let mode = threading_mode_expr(nc, interface_ty);
+        AbiReturnKind::BorrowedResult { mutable, .. } => {
             let passing = if *mutable { quote! { ComMutOut } } else { quote! { ComRefOut } };
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing { mode: #mode }) }
+            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing) }
         }
         AbiReturnKind::Void => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Void)
@@ -1063,17 +1057,14 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
         AbiReturnKind::TaggedSharedOwner { .. } => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedSharedOwnerOut)
         },
-        AbiReturnKind::Owned { interface_ty, owner } => {
-            let mode = threading_mode_expr(nc, interface_ty);
+        AbiReturnKind::Owned { owner, .. } => {
             let passing = match owner {
                 OwnerReturnKind::Arc => quote! { ComArcOut },
                 OwnerReturnKind::Box => quote! { ComBoxOut },
                 OwnerReturnKind::Weak => quote! { ComWeakOut },
             };
             quote! {
-                #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing {
-                    mode: #mode,
-                })
+                #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing)
             }
         }
     }
@@ -1201,11 +1192,6 @@ fn buffer_ptr_ident(ident: &syn::Ident) -> syn::Ident {
 /// Names the decoded backing retained until implementation buffer writeback completes.
 fn buffer_values_ident(ident: &syn::Ident) -> syn::Ident {
     private_ident(&format!("{ident}_values"))
-}
-
-/// Derives physical slot permissions from the exact Rust interface marker.
-fn threading_mode_expr(nc: &syn::Path, interface_ty: &syn::Type) -> proc_macro2::TokenStream {
-    quote! { <#interface_ty as #nc::ComInterface>::THREADING }
 }
 
 /// Preserves a base's module path while selecting one generated companion type.

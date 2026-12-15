@@ -464,6 +464,32 @@ fn specialized_base_checks_threading_and_hashes_normalized_bounds() {
     assert!(error.to_string().contains("EIDL052"), "{error}");
 }
 
+/// Direct and tagged slots include the exact imported interface permissions.
+#[test]
+fn direct_and_tagged_contracts_change_with_imported_threading() {
+    let graph = |bounds: &str| {
+        let loan = format!("interface ILoan{bounds} {{}}");
+        let consumer = "extern proof.permissions; use proof.permissions::ILoan;
+            enum View { Missing, Borrowed(&ILoan) }
+            interface Direct { fn read(&self, value: &ILoan); }
+            interface Tagged { fn read(&self, value: View); }";
+        resolve_modules(vec![
+            parse_module(Path::new("proof/permissions.ncidl"), &loan).unwrap(),
+            parse_module(Path::new("proof/consumer.ncidl"), consumer).unwrap(),
+        ]).unwrap()
+    };
+    let local = graph("");
+    let sync = graph(": builtins::Sync");
+    for (module, names) in [("proof.permissions", &["ILoan"][..]), ("proof.consumer", &["View", "Direct", "Tagged"][..])] {
+        for name in names {
+            let local = local.module(module).unwrap().declaration(name).unwrap();
+            let sync = sync.module(module).unwrap().declaration(name).unwrap();
+            assert_eq!(local.id, sync.id, "{name}");
+            assert_ne!(local.abi_signature, sync.abi_signature, "{name}");
+        }
+    }
+}
+
 /// Reject unsupported return and input shapes before lowering.
 #[test]
 fn invalid_scoped_forms_reject_before_generation() {
