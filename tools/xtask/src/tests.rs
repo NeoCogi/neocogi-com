@@ -337,10 +337,14 @@ fn cargo_artifacts_reject_missing_foreign_duplicate_and_renamed_roots() -> Resul
     fs::write(&manifest, "[package]")?;
     fs::create_dir(owner.path().join("support"))?;
     let mut records = Vec::new();
-    for (name, _) in RUNTIME_TESTS {
+    // Build the Cargo reports from the maintained fixture's real target
+    // declarations so a stale source convention cannot pass this test.
+    let fixture: toml::Value = toml::from_str(include_str!("../../../tests/com/integration-tests/fixtures/host-runtime/Cargo.toml"))?;
+    for target in fixture["test"].as_array().unwrap() {
+        let name = target["name"].as_str().unwrap();
         let executable = owner.path().join(format!("{name}.exe"));
         fs::write(&executable, name)?;
-        let source = owner.path().join(format!("support/{name}_cases.rs"));
+        let source = manifest.parent().unwrap().join(target["path"].as_str().unwrap());
         fs::write(&source, "// cases")?;
         records.push(json!({"reason":"compiler-artifact", "manifest_path":manifest, "target":{"name":name,"kind":["test"],"crate_types":["bin"],"src_path":source},"profile":{"test":true},"executable":executable,"filenames":[executable],"fresh":false}));
     }

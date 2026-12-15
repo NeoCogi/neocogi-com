@@ -17,17 +17,22 @@ use crate::{
 
 /// Only printed by the example after its calls, events, persistence and release pass.
 const SUCCESS: &str = "factory object: 44 x 31";
-/// Final host tests must come from the maintained manifest and these source roots.
-pub(crate) const RUNTIME_TESTS: &[(&str, &str)] = &[
-    ("factory_plugin_runtime", "generated_contract_factory_acquires_without_a_class_table"),
-    ("object_persistence", "registries_keep_constructor_admission_local"),
+/// Exact Cargo test target, source path relative to the host fixture, and
+/// required passing test. The two targets have different source roots.
+pub(crate) const RUNTIME_TESTS: &[(&str, &str, &str)] = &[
+    (
+        "factory_plugin_runtime",
+        "../../support/factory_plugin_runtime_cases.rs",
+        "generated_contract_factory_acquires_without_a_class_table",
+    ),
+    ("object_persistence", "../../object_persistence.rs", "registries_keep_constructor_admission_local"),
 ];
 /// Native rejection and successful acquisition required by qualification gates.
 pub(crate) const ABI_ADMISSION_SENTINEL: &str = "incompatible_header_is_rejected_before_acquisition";
 /// Pure ABI targets do not enable unused native runtime API wrappers.
 pub(crate) const ABI_TESTS: &[(&str, &str)] = &[
     ("interface_wrappers", "shared_inherited_views_preserve_identity_and_lifecycle"),
-    ("checked_values", "invalid_nested_bool_fails_copied_and_buffer_thunks"),
+    ("checked_values", "invalid_nested_bool_fails_copied_and_explicit_raw_imports"),
     (
         "array_construction",
         "borrowed_array_acquisition_releases_every_failed_owner_and_retains_success",
@@ -370,9 +375,11 @@ pub(crate) fn qualification_artifacts(output: &str, manifest: &Path) -> Result<B
             continue;
         };
         let target = artifact.target;
-        let expected = manifest.parent().unwrap().join(format!("../../support/{}_cases.rs", target.name));
-        if !RUNTIME_TESTS.iter().any(|(name, _)| *name == target.name)
-            || artifact.manifest_path.canonicalize()? != owner
+        let Some((_, source, _)) = RUNTIME_TESTS.iter().find(|(name, _, _)| *name == target.name) else {
+            return Err(format!("unexpected host qualification executable: {}", target.name).into());
+        };
+        let expected = manifest.parent().unwrap().join(source);
+        if artifact.manifest_path.canonicalize()? != owner
             || target.kind != ["test"]
             || !artifact.profile.test
             || target.src_path.canonicalize()? != expected.canonicalize()?
@@ -404,7 +411,7 @@ fn qualification_tests(runner: &Runner, artifacts: BTreeMap<String, PathBuf>) ->
     let mut evidence = serde_json::Map::new();
     for (name, executable) in artifacts {
         let before = format!("{:x}", Sha256::digest(fs::read(&executable)?));
-        let sentinel = RUNTIME_TESTS.iter().find(|(target, _)| *target == name).unwrap().1;
+        let sentinel = RUNTIME_TESTS.iter().find(|(target, _, _)| *target == name).unwrap().2;
         let execution = execute_tests(|options| runner.run(&executable, options), &[sentinel], &["--test-threads=1"])?;
         if format!("{:x}", Sha256::digest(fs::read(&executable)?)) != before {
             return Err(format!("qualification executable changed: {name}").into());
