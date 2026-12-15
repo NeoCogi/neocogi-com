@@ -22,6 +22,10 @@ pub struct ObjectArgs {
     pub(crate) runtime_crate: Option<Path>,
     /// Explicit stable qualified name overriding the concrete Rust class path.
     pub(crate) persist: Option<LitStr>,
+    /// Authorizes an automatically constructed ReadObject implementation.
+    pub(crate) restore: bool,
+    /// Optional validation or cache rebuild on a complete private value.
+    pub(crate) after_deserialize: Option<Path>,
 }
 
 /// Implementation-side lifetime policy; interface ABI and threading remain independent.
@@ -71,6 +75,8 @@ impl Parse for ObjectArgs {
         let mut primary = None;
         let mut ownership = None;
         let mut persist = None;
+        let mut restore = false;
+        let mut after_deserialize = None;
 
         while !input.is_empty() {
             let starts_qualified_path = input.peek(Token![::]) || input.peek(Token![crate]) || input.peek(Token![self]) || input.peek(Token![super]);
@@ -80,7 +86,8 @@ impl Parse for ObjectArgs {
                 lookahead.peek(Token![::])
                     || match candidate.to_string().as_str() {
                         "interfaces" | "neocogi_com" | "ownership" => false,
-                        "persist" => !lookahead.peek(Token![=]),
+                        "restore" => false,
+                        "persist" | "after_deserialize" => !lookahead.peek(Token![=]),
                         _ => true,
                     }
             } else {
@@ -120,6 +127,17 @@ impl Parse for ObjectArgs {
                     "exclusive" => ObjectOwnership::Exclusive,
                     _ => return Err(syn::Error::new(policy.span(), "expected shared or exclusive ownership")),
                 });
+            } else if keyword == "restore" {
+                if restore {
+                    return Err(syn::Error::new(keyword.span(), "duplicate restore"));
+                }
+                restore = true;
+            } else if keyword == "after_deserialize" {
+                if after_deserialize.is_some() {
+                    return Err(syn::Error::new(keyword.span(), "duplicate after_deserialize"));
+                }
+                input.parse::<Token![=]>()?;
+                after_deserialize = Some(input.parse::<Path>()?);
             } else if keyword == "persist" {
                 if persist.is_some() {
                     return Err(syn::Error::new(keyword.span(), "duplicate persist = ..."));
@@ -141,7 +159,7 @@ impl Parse for ObjectArgs {
             } else {
                 return Err(syn::Error::new(
                     keyword.span(),
-                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name, or neocogi_com = path",
+                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name, restore, after_deserialize = path, or neocogi_com = path",
                 ));
             }
 
@@ -166,11 +184,18 @@ impl Parse for ObjectArgs {
             interfaces.insert(0, primary);
         }
 
+        if let Some(hook) = &after_deserialize {
+            if !restore {
+                return Err(syn::Error::new_spanned(hook, "after_deserialize requires restore"));
+            }
+        }
         Ok(Self {
             interfaces,
             runtime_crate,
             ownership: ownership.unwrap_or(ObjectOwnership::Shared),
             persist,
+            restore,
+            after_deserialize,
         })
     }
 }

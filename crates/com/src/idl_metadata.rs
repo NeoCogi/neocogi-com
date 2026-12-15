@@ -12,10 +12,10 @@
 //! runtime registry. Each generated module supplies its own names and callable
 //! identities, and application policy belongs to the consumer.
 //!
-//! Local names and complete signatures use Rust static borrows, rather than raw
-//! physical descriptor pointers. Safe record construction therefore establishes
-//! readable backing storage; consumers still validate domain semantics. Both
-//! local facts and physical ABI descriptions come from the same resolved IDL.
+//! NCIDL names and signatures borrow static storage in the generated module.
+//! Ordinary Rust persistence values use a local immutable static link so
+//! recursive declarations can refer to one another during constant evaluation.
+//! Only the logical schema of these values contributes to the saved class ID.
 
 use crate::{NcAbiReceiver, NcGuid};
 pub use neocogi_com::ScalarType;
@@ -31,6 +31,8 @@ pub enum ValueType {
     Text,
     /// Canonical identity of another value definition.
     Named(NamedValue),
+    /// An ordinary Rust persistence value with a local, unsigned declaration.
+    RustNamed(RustNamed),
     /// The ordinary Rust or standard NCIDL option's payload.
     Option(&'static ValueType),
     /// Success and error payloads of a Rust Result, in declaration order.
@@ -53,6 +55,68 @@ pub enum ValueType {
     /// Inline fixed-size array.
     Array(&'static ValueType, u32),
 }
+
+/// Local definition shared by every occurrence of an ordinary Rust persistence value.
+/// A declaration has one non-zero-sized static, even for a unit struct.
+pub struct RustDefinition {
+    /// The complete logical shape, with nominal links for nested values.
+    pub shape: TypeShape,
+}
+
+/// A nominal link to an ordinary Rust definition. As with [`NamedValue`],
+/// equality and debug output stop at the reference to avoid following cycles.
+/// The schema compiler separately checks all definitions of each nominal ID.
+#[derive(Clone, Copy)]
+pub struct RustNamed {
+    /// Stable nominal identity, separate from both object classes and NCIDL.
+    id: NcGuid,
+    /// Raw to allow recursive declaration addresses during constant evaluation.
+    definition: *const RustDefinition,
+}
+
+// SAFETY: the only constructor requires a permanent immutable static. All
+// children are immutable metadata with the same sharing guarantee.
+unsafe impl Sync for RustNamed {}
+// SAFETY: moving a copy across threads only grants access to immutable metadata.
+unsafe impl Send for RustNamed {}
+
+impl RustNamed {
+    /// Creates the link without inspecting a potentially recursive definition.
+    ///
+    /// # Safety
+    ///
+    /// `definition` must point to a permanent, aligned, immutable RustDefinition
+    /// static in this binary. Its contents must be valid whenever read. Every
+    /// link in the graph must satisfy this same contract.
+    #[doc(hidden)]
+    pub const unsafe fn from_static(id: NcGuid, definition: *const RustDefinition) -> Self {
+        Self { id, definition }
+    }
+
+    /// Returns the nominal GUID independent of private Rust layout.
+    pub const fn id(self) -> NcGuid {
+        self.id
+    }
+
+    /// Follows a permanent link after static initialization.
+    pub const fn definition(self) -> &'static RustDefinition {
+        // SAFETY: from_static requires a live immutable static for every link.
+        unsafe { &*self.definition }
+    }
+}
+
+impl core::fmt::Debug for RustNamed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("RustNamed").field(&self.id).finish()
+    }
+}
+
+impl PartialEq for RustNamed {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+impl Eq for RustNamed {}
 
 /// A nominal value reference and its static definition at the declared occurrence.
 /// Inspection projections with their own finite definition table may omit the link.

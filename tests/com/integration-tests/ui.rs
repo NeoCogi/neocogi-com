@@ -41,6 +41,18 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
     // A single independent package reuses compiled dependencies across the cases.
     let cases = [
         (
+            "persist_field_missing",
+            [
+                ("E0277", "direct: Missing"),
+                ("E0277", "alias: Alias"),
+                ("E0277", "empty: [Missing; 0]"),
+                ("E0277", "Inactive(Missing)"),
+                ("E0277", "failure: Result<u32, Missing>"),
+                ("E0277", "weak: ComWeak<IUnknown>"),
+                ("E0277", "skipped: NoDefault"),
+            ].as_slice(),
+        ),
+        (
             "object_ownership_constructors",
             [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0277", "ComArc::<IUnknown>::new(Widget)")].as_slice(),
         ),
@@ -98,6 +110,8 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             // E0277 covers all trait bounds. The threading cases specifically
             // require a Send/Sync rejection, not another trait error at the call.
             let expected_bound = reason != "E0277"
+                || (name == "persist_field_missing"
+                    && error["message"].as_str().unwrap().contains(if expression.contains("NoDefault") { "Default" } else { "PersistField" }))
                 || (name == "object_ownership_constructors"
                     && error["message"].as_str().unwrap().contains(if expression.contains("ComBox") {
                         "__NcBoxConstructor"
@@ -129,7 +143,12 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
         assert!(
             errors
                 .iter()
-                .all(|error| expected.iter().any(|(reason, expression)| matches(error, reason, expression))),
+                .all(|error| {
+                    // rustc may additionally report the same trait bound on
+                    // generated method bodies. Still require every field below.
+                    expected.iter().any(|(reason, expression)| matches(error, reason, expression))
+                        || (name == "persist_field_missing" && (matches(error, "E0277", "#[com_object]") || matches(error, "E0277", "#[derive(PersistField)]")))
+                }),
             "unrelated compiler errors: {diagnostics}"
         );
         for (reason, expression) in expected {

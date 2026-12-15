@@ -1,11 +1,16 @@
 //! Canonical saved class identity compiled from its field and value definitions.
 
-use crate::idl_metadata::{FieldMetadata, ScalarType, TypeMetadata, TypeShape, ValueType, VariantPayload};
+use crate::idl_metadata::{FieldMetadata, RustNamed, ScalarType, TypeMetadata, TypeShape, ValueType, VariantPayload};
 use crate::{NC_COM_GUID_NAMESPACE, NcGuid, TypeId};
 use neocogi_com::{__nc_abi_digest, guid_from_name};
 
 #[cfg(feature = "alloc")]
+mod suppliers;
+#[cfg(feature = "alloc")]
 mod validation;
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub use suppliers::{check_suppliers, has_rust_values};
 #[cfg(feature = "alloc")]
 pub use validation::{RegisteredSchema, SchemaCase, SchemaField, SchemaIndex, SchemaRef, SchemaType};
 
@@ -16,7 +21,7 @@ pub const MAX_SCHEMA_BYTES: usize = 1024 * 1024;
 /// Maximum inline type nesting in compiled and registered descriptions.
 pub const MAX_SCHEMA_TYPE_DEPTH: usize = 64;
 
-// Each origin is signed separately even when canonical definitions merge.
+// Count distinct origins separately even when canonical definitions merge.
 const MAX_SCHEMA_SUPPLIERS: usize = 4096;
 
 const DOMAIN: &[u8] = b"neocogi.persisted-stream.v1\0";
@@ -154,10 +159,60 @@ impl<const N: usize> Bytes<N> {
     }
 }
 
+/// Derives a nominal ID for a Rust value from either its stable application
+/// name or its source path. Neither namespace overlaps the class namespaces.
+#[doc(hidden)]
+pub const fn rust_value_id(name: &str, explicit: bool) -> NcGuid {
+    let domain = if explicit {
+        b"neocogi.rust-value.v1".as_slice()
+    } else {
+        b"neocogi.rust-path.v1".as_slice()
+    };
+    guid_from_name(guid_from_name(NC_COM_GUID_NAMESPACE, domain), name.as_bytes())
+}
+
+/// A supplying declaration. Only NCIDL signs its dependency closure.
+#[derive(Clone, Copy)]
+enum Source {
+    /// An NCIDL value with the compiler's exact declaration signature.
+    Idl(&'static TypeMetadata),
+    /// A local static Rust value definition.
+    Rust(RustNamed),
+}
+
+impl Source {
+    /// Nominal references of both origins have the same wire representation.
+    const fn id(self) -> NcGuid {
+        match self {
+            Self::Idl(value) => value.id,
+            Self::Rust(value) => value.id(),
+        }
+    }
+
+    /// Follows a fully initialized static declaration.
+    const fn shape(self) -> TypeShape {
+        match self {
+            Self::Idl(value) => value.shape,
+            Self::Rust(value) => value.definition().shape,
+        }
+    }
+
+    /// Const evaluation cannot compare static addresses. It groups Rust
+    /// suppliers by nominal ID and verifies immediate shapes. The local
+    /// runtime check below follows every distinct Rust supplier's descendants.
+    const fn same_supplier(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Idl(a), Self::Idl(b)) => bytes_eq(a.abi_signature, b.abi_signature),
+            (Self::Rust(_), Self::Rust(_)) => true,
+            _ => false,
+        }
+    }
+}
+
 /// One finite queue of supplying definitions, even for recursive value types.
 struct Definitions {
-    sources: [Option<&'static TypeMetadata>; MAX_SCHEMA_SUPPLIERS],
-    output: [Option<&'static TypeMetadata>; MAX_SCHEMA_DEFINITIONS],
+    sources: [Option<Source>; MAX_SCHEMA_SUPPLIERS],
+    output: [Option<Source>; MAX_SCHEMA_DEFINITIONS],
     sources_len: usize,
     output_len: usize,
     /// Remaining visits to structural Result types and expanded descendants.
@@ -178,16 +233,16 @@ impl Definitions {
         }
     }
 
-    const fn include(&mut self, value: &'static TypeMetadata) {
+    const fn include(&mut self, value: Source) {
         // The compiler signs the complete supplying module and its dependency
         // closure. A differing supplier signature can hide a conflict below
         // an otherwise identical local definition.
         let mut next = 0;
         while next < self.sources_len {
             let previous = self.sources[next].unwrap();
-            if guid_cmp(previous.id, value.id) == 0 && bytes_eq(previous.abi_signature, value.abi_signature) {
+            if guid_cmp(previous.id(), value.id()) == 0 && previous.same_supplier(value) {
                 assert!(
-                    same_shape(previous.shape, value.shape, &mut self.type_comparisons),
+                    same_shape(previous.shape(), value.shape(), &mut self.type_comparisons),
                     "conflicting saved value definitions for one nominal GUID"
                 );
                 return;
@@ -200,11 +255,11 @@ impl Definitions {
         let mut output = 0;
         while output < self.output_len {
             let previous = self.output[output].unwrap();
-            match guid_cmp(previous.id, value.id) {
+            match guid_cmp(previous.id(), value.id()) {
                 -1 => output += 1,
                 0 => {
                     assert!(
-                        same_shape(previous.shape, value.shape, &mut self.type_comparisons),
+                        same_shape(previous.shape(), value.shape(), &mut self.type_comparisons),
                         "conflicting saved value definitions for one nominal GUID"
                     );
                     return;
@@ -249,7 +304,11 @@ impl Definitions {
                 }
                 ValueType::Named(named) => {
                     let definition = named.definition().expect("saved named field requires its resolved declaration");
-                    self.include(definition);
+                    self.include(Source::Idl(definition));
+                    return;
+                }
+                ValueType::RustNamed(named) => {
+                    self.include(Source::Rust(named));
                     return;
                 }
                 _ => return,
@@ -267,11 +326,11 @@ const fn encode<const N: usize>(root: ClassSchema) -> Bytes<N> {
     while next < definitions.sources_len {
         let definition = definitions.sources[next].unwrap();
         assert!(
-            guid_cmp(root.nominal, definition.id) != 0,
+            guid_cmp(root.nominal, definition.id()) != 0,
             "persisted class and value share the same nominal GUID"
         );
         next += 1;
-        match definition.shape {
+        match definition.shape() {
             TypeShape::Struct(fields) => definitions.visit_fields(fields),
             TypeShape::Enum(variants) => {
                 let mut index = 0;
@@ -291,8 +350,8 @@ const fn encode<const N: usize>(root: ClassSchema) -> Bytes<N> {
     let mut index = 0;
     while index < definitions.output_len {
         let definition = definitions.output[index].unwrap();
-        output.append(&definition.id.to_uuid_bytes());
-        write_shape(&mut output, definition.shape);
+        output.append(&definition.id().to_uuid_bytes());
+        write_shape(&mut output, definition.shape());
         index += 1;
     }
     output
@@ -397,6 +456,10 @@ const fn write_type<const N: usize>(out: &mut Bytes<N>, mut ty: ValueType) {
             ValueType::Named(reference) => {
                 out.tag(0x13);
                 out.append(&reference.id.to_uuid_bytes());
+            }
+            ValueType::RustNamed(reference) => {
+                out.tag(0x13);
+                out.append(&reference.id().to_uuid_bytes());
             }
             ValueType::Sequence(element) => {
                 out.tag(0x14);
@@ -551,17 +614,22 @@ const fn same_fields(left: &[FieldMetadata], right: &[FieldMetadata], named: boo
 
 const fn same_type(mut a: ValueType, mut b: ValueType, mut depth: usize, mut result: bool, work: &mut usize) -> bool {
     loop {
-        assert!(depth <= MAX_SCHEMA_TYPE_DEPTH, "saved field type exceeds inline nesting limit");
+        if depth > MAX_SCHEMA_TYPE_DEPTH {
+            return false;
+        }
         let a_shape = normalize(a);
         let b_shape = normalize(b);
         result |= matches!((a_shape, b_shape), (ValueType::Result(..), ValueType::Result(..)));
         if result {
-            assert!(*work > 0, "saved schema exceeds type comparison limit");
+            if *work == 0 {
+                return false;
+            }
             *work -= 1;
         }
         match (a_shape, b_shape) {
             (ValueType::Unit, ValueType::Unit) | (ValueType::Text, ValueType::Text) => return true,
             (ValueType::Scalar(a), ValueType::Scalar(b)) => return scalar_tag(a) == scalar_tag(b),
+            (ValueType::RustNamed(a), ValueType::RustNamed(b)) => return guid_cmp(a.id(), b.id()) == 0,
             (ValueType::Named(a), ValueType::Named(b)) => return guid_cmp(a.id, b.id) == 0,
             (ValueType::Object(a), ValueType::Object(b))
             | (ValueType::WeakObject(a), ValueType::WeakObject(b))
@@ -700,7 +768,7 @@ mod tests {
         static SECOND: [TypeMetadata; 129] = supplier(&[2; 32]);
         let mut definitions = Definitions::new();
         for definition in FIRST.iter().chain(&SECOND) {
-            definitions.include(definition);
+            definitions.include(Source::Idl(definition));
         }
         assert_eq!(definitions.sources_len, 258);
         assert_eq!(definitions.output_len, 129);

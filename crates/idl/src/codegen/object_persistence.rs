@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Field, Index, ItemStruct, LitStr, Member, Meta, Path, Result, Token, ext::IdentExt, punctuated::Punctuated, spanned::Spanned};
+use syn::{Field, Index, ItemStruct, Member, Meta, Path, Result, Token, ext::IdentExt, punctuated::Punctuated, spanned::Spanned};
 
 use super::util::PrivateNames;
 
@@ -16,8 +16,10 @@ pub(super) struct PersistedClass {
 
 /// Emits persistence from a concrete Rust struct. Skipped state remains
 /// available to the ordinary constructor but never affects the saved schema.
-pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &Path, names: &mut PrivateNames) -> Result<PersistedClass> {
+pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path, names: &mut PrivateNames) -> Result<PersistedClass> {
     let mut members = Vec::new();
+    let mut initializers = Vec::new();
+    let mut saved_bindings = Vec::new();
     let mut conditional_tuple_field = None;
     for (index, field) in input.fields.iter_mut().enumerate() {
         let skip = take_skip(field)?;
@@ -37,6 +39,20 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
                 }
             }
         }
+        if args.restore {
+            let init = if skip {
+                let ty = &field.ty;
+                quote::quote_spanned!(ty.span()=> <#ty as ::core::default::Default>::default())
+            } else {
+                let binding = names.binding("__nc_saved_field");
+                saved_bindings.push(binding.clone());
+                quote!(#binding)
+            };
+            let conditions = field.attrs.iter().map(|a| cfg_condition(&a.meta)).collect::<Result<Vec<_>>>()?;
+            let conditions = conditions.into_iter().flatten();
+            let key = field.ident.as_ref().map(|name| quote!(#name:));
+            initializers.push(quote! { #(#[cfg(#conditions)])* #key #init });
+        }
         if skip {
             continue;
         }
@@ -52,7 +68,7 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
             Some(ident) => (Member::Named(ident.clone()), ident.unraw().to_string()),
             None => (Member::Unnamed(Index::from(index)), index.to_string()),
         };
-        members.push((member, name, &field.ty));
+        members.push((member, name, field.ty.clone()));
     }
 
     let scope = &input.ident;
@@ -70,7 +86,7 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
         quote! { #nc::idl_metadata::FieldMetadata { name: #name, ty: <#ty as #nc::persistence::PersistField>::TYPE } }
     });
     let records = quote! { &[#(#metadata,)*] };
-    let class = if let Some(name) = stable_name {
+    let class = if let Some(name) = &args.persist {
         quote! { #nc::persistence::schema::ClassSchema::record(#name, #records) }
     } else {
         let name = scope.unraw().to_string();
@@ -86,6 +102,38 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
     });
     let writes = members.iter().map(|(member, name, ty)| {
         quote! { #writer.field(#name, |#writer| <#ty as #nc::persistence::PersistField>::write_field(&self.#member, #writer))?; }
+    });
+    let verify = quote! {
+        if const { #nc::persistence::schema::has_rust_values(#root) } {
+            #nc::persistence::schema::check_suppliers(#root)?;
+        }
+    };
+    let restore = args.restore.then(|| {
+        let construct = match &input.fields {
+            syn::Fields::Unit => quote!(Self),
+            syn::Fields::Named(_) => quote!(Self { #(#initializers,)* }),
+            syn::Fields::Unnamed(_) => quote!(Self(#(#initializers,)*)),
+        };
+        let value = names.binding("__nc_restored_value");
+        let finish = if let Some(hook) = &args.after_deserialize {
+            let callback = names.binding("__nc_rebuild");
+            quote! {
+                let mut #value = #construct;
+                let #callback: fn(&mut Self) -> ::core::result::Result<(), #nc::NcStatus> = #hook;
+                #callback(&mut #value)?;
+                ::core::result::Result::Ok(#value)
+            }
+        } else {
+            quote!(::core::result::Result::Ok(#construct))
+        };
+        quote! {
+            impl #nc::persistence::ReadObject for #scope {
+                fn read(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
+                    let (#(#saved_bindings,)*) = Self::read_fields(#reader)?;
+                    #finish
+                }
+            }
+        }
     });
     Ok(PersistedClass {
         table: quote! {
@@ -117,6 +165,7 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
 
             impl #nc::persistence::IPersistable for #scope {
                 fn write(&self, #writer: #nc::ComMut<'_, #nc::persistence::IObjectWriterAbi>) -> ::core::result::Result<(), #nc::NcStatus> {
+                    #verify
                     let mut #writer = #nc::persistence::ObjectWriter::new(#writer);
                     #writer.object(#count, |#writer| {
                         #(#writes)*
@@ -125,14 +174,38 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &P
                 }
             }
 
+            #restore
+
             impl #scope {
                 /// Reads every saved field before the caller constructs this class.
                 fn read_fields(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<(#(#types,)*), #nc::NcStatus> {
+                    #verify
                     #reader.record(#count, |#reader| ::core::result::Result::Ok((#(#reads,)*)))
                 }
             }
         },
     })
+}
+
+/// Copy only the effective field-presence predicate into a generated
+/// initializer. Other attributes in a nested cfg_attr belong to the field.
+fn cfg_condition(meta: &Meta) -> Result<Option<TokenStream>> {
+    if let Meta::List(list) = meta {
+        if list.path.is_ident("cfg") {
+            return Ok(Some(list.tokens.clone()));
+        }
+        if list.path.is_ident("cfg_attr") {
+            let args = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
+            if let Some(test) = args.first() {
+                let nested = args.iter().skip(1).map(cfg_condition).collect::<Result<Vec<_>>>()?;
+                let nested = nested.into_iter().flatten().collect::<Vec<_>>();
+                if !nested.is_empty() {
+                    return Ok(Some(quote!(any(not(#test), all(#(#nested),*)))));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Finds an annotation that directly or conditionally changes the saved fields.
@@ -154,7 +227,7 @@ fn expands_to(attribute: &Meta, target: &str) -> Result<bool> {
 }
 
 /// Removes the macro-only annotation so Rust sees an ordinary field declaration.
-fn take_skip(field: &mut Field) -> Result<bool> {
+pub(super) fn take_skip(field: &mut Field) -> Result<bool> {
     let mut skip = false;
     let mut attrs = Vec::with_capacity(field.attrs.len());
     for attr in field.attrs.drain(..) {

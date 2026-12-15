@@ -1537,6 +1537,15 @@ fields. Use `persist = "example.Panel"` for an explicit stable name. Mark
 runtime-only fields with `#[com_persist(skip)]`. Fields whose presence depends
 on build flags must be skipped so the saved field list stays stable.
 
+The declaring Rust crate may use `#[derive(PersistField)]` on a concrete
+struct or enum inside a class. Its saved members and all cases participate
+in the schema. A Rust alias resolves to its underlying implementation.
+Ordinary Rust enums use declaration-order variants, including unit cases.
+NCIDL records, tagged cases, numeric enums and flags already have their own
+generated implementations. A derived Rust declaration never claims a signed
+NCIDL definition. The `restore` option on a class generates a reader as
+specified by the [construction contract](COM_OBJECT_CONSTRUCTION.md).
+
 The host's persistence context admits current classes and explicit load aliases
 through the same receiver-free constructor table. Static provider imports
 check every entry before publishing the batch. The declared schema includes

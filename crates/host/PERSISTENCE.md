@@ -24,22 +24,15 @@ implementation with different const arguments. Each generated class has a
 different saved GUID and selects its own constructor.
 
 ```rust,ignore
-use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, com_object};
 use neocogi_com_sdk::persistence::{
-    GraphLimits, ObjectFactoryRegistry, ObjectReader, ReadObject, restore_arc, save_arc,
+    GraphLimits, ObjectFactoryRegistry, restore_arc, save_arc,
 };
 use neocogi_com_sdk::serialization::Limits;
 
-#[com_object(persist = "app.Gain")]
+#[com_object(persist = "app.Gain", restore)]
 struct Gain {
     value: u16,
-}
-
-impl ReadObject for Gain {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (value,) = Self::read_fields(reader)?;
-        Ok(Self { value })
-    }
 }
 
 let format = neocogi_com_serialization::ncb::format(Limits::default());
@@ -51,6 +44,19 @@ let bytes = save_arc(&format, &registry, &root, limits)?;
 let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits)?;
 assert_eq!(root.com_typeid(), restored.com_typeid());
 ```
+
+The `restore` option generates `ReadObject::read` from the saved fields
+and initializes skipped fields with `Default`. Add
+`after_deserialize = Self::rebuild` for a fallible cache update on the
+private value before allocation. For checks that must precede construction
+or non-default services, omit `restore` and implement `ReadObject` explicitly.
+
+An inline Rust struct or enum can use `#[derive(PersistField)]` in its
+defining crate. Its metadata, writer and reader use the same fields. Use
+`WeakSlot<I>` for deferred assignment. Rust checks all nested types, even
+empty vectors or inactive variants. A missing implementation fails at build
+time. Inline values need no object ID or registration. See the
+[SDK example](../com/README.md) and [construction rules](../../docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 
 For a boxed class use `ownership = exclusive`, `register_box`, `save_box`
 and `restore_box`. `ReadObject::read` invokes application construction after
@@ -135,6 +141,16 @@ Its nominal GUID is UUIDv5 in that derived namespace over the default name.
 Same-named function-local structs in one module need distinct explicit names
 when they represent different saved classes.
 
+Derived Rust value names have their own UUIDv5 namespaces. Derive each
+namespace from `NC_COM_GUID_NAMESPACE` and the ASCII bytes of
+`neocogi.rust-value.v1` for `#[com_persist(name = "app.Extent")]` or
+`neocogi.rust-path.v1` for the default Rust path. Hash the exact UTF-8 name
+in that namespace using UUIDv5. Both use the existing named-value tag.
+NCIDL values retain their signed definitions. The implementation verifies
+distinct local Rust declarations sharing a name, including their reachable
+definitions, when entering the generated writer or `read_fields`. Static
+addresses serve only to terminate local recursion.
+
 The saved type GUID is UUIDv5 in that nominal GUID over the 32 SHA-256 digest
 bytes of the canonical schema.
 
@@ -142,7 +158,7 @@ The canonical schema starts with the ASCII string `neocogi.persisted-stream.v1`,
 one zero byte, a definition count and the definitions. Counts, array lengths, tagged enum ordinals and
 UTF-8 byte lengths are big-endian `u32`. Each definition starts with its
 canonical UUID bytes and a one-byte shape tag. The class's record comes first
-with a nonnil nominal GUID. Exactly its reachable named NCIDL value definitions
+with a nonnil nominal GUID. Exactly its reachable named value definitions
 follow in lexicographic UUID byte order. Each appears once and uses a GUID
 distinct from the root. Recursive references use the same nominal definition.
 Repeated definitions from different providers must agree through their

@@ -4,6 +4,24 @@
 never exposed through a weak handle before its value exists. Weak self identity
 for event delivery is private factory wiring, not a reason for cyclic allocation.
 
+## Reading a saved object
+
+A concrete `#[com_object(restore)]` generates a receiver-free
+`ReadObject::read`. It reads the included fields, defaults the skipped
+fields and constructs a complete Rust value. With
+`after_deserialize = Self::rebuild`, a function of type
+`fn(&mut Self) -> Result<(), NcStatus>` runs on that value before owner
+allocation. This hook can compute caches or reject a value already safe
+to drop. It must preserve saved ownership, keep the object private and
+leave deferred weak slots alone. The host binds them after all owners exist.
+
+Implement `ReadObject` explicitly if establishing an invariant before
+constructing the value, obtaining a service or initializing non-default
+state requires application code. Calls to `register_arc` and `register_box`
+remain explicit. Both generated and custom readers use the same owner
+allocation path. Inline `PersistField` values are constructed in their own
+defining crate. No concrete Rust layout crosses a COM call.
+
 ## Construction and exposure
 
 | Ownership | Interface owner constructor |

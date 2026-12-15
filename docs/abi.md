@@ -1461,7 +1461,10 @@ The host owns every copy of its registry and its traversal storage.
 `IObjectWriter` borrow. The class has a separate receiver-free reader.
 Both use call-scoped interfaces. NCIDL supplies the interfaces. In Rust,
 `#[com_object]` generates the concrete class's facet and field operations.
-Application construction registers a receiver-free reader. See the
+The Rust `PersistField` derive adds local metadata and typed field operations
+for inline structs and enums. The class option `restore` generates a
+receiver-free reader. These Rust features preserve the existing COM interfaces
+and native storage layout. Applications explicitly register each reader. See the
 [graph document and provider contract](../crates/host/PERSISTENCE.md).
 
 ### Class constructor admission

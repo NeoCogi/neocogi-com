@@ -1,7 +1,10 @@
 //! Emits strict object-stream field codecs from bound value declarations.
 
 use super::*;
-use crate::codegen::PrivateNames;
+use crate::codegen::{
+    PrivateNames,
+    persist_field::{Case, Field as MemberField, Stream},
+};
 use quote::format_ident;
 
 /// Local generated names, isolated from constants declared beside the bindings.
@@ -180,21 +183,21 @@ fn record_members(
     nc: &syn::Path,
     scope: &Bindings,
 ) -> (TokenStream, TokenStream) {
-    let writer = &scope.writer;
-    let reader = &scope.reader;
-    let count = fields.len();
-    let writes = fields.iter().zip(bindings).map(|((name, ty), binding)| {
-        let field = name.to_string().trim_start_matches("r#").to_owned();
-        quote! { #writer.field(#field, |#writer| <#ty as #nc::persistence::PersistField>::write_field(#binding, #writer))?; }
-    });
-    let reads = fields.iter().map(|(name, ty)| {
-        let field = name.to_string().trim_start_matches("r#").to_owned();
-        quote! { #name: #reader.required(#field, <#ty as #nc::persistence::PersistField>::read_field)? }
-    });
-    (
-        quote! { #writer.record(#count, |#writer| { #(#writes)* ::core::result::Result::Ok(()) }) },
-        quote! { #reader.record(#count, |#reader| ::core::result::Result::Ok(#constructor { #(#reads,)* })) },
-    )
+    let members = fields
+        .iter()
+        .zip(bindings)
+        .map(|((name, ty), binding)| MemberField {
+            member: syn::Member::Named(name.clone()),
+            ty: ty.clone(),
+            binding: Some(binding.clone()),
+        })
+        .collect::<Vec<_>>();
+    Stream {
+        nc,
+        writer: &scope.writer,
+        reader: &scope.reader,
+    }
+    .record(&members, constructor)
 }
 
 /// Lowers tagged enums to the format's authenticated ordinal and name. Unit
@@ -212,15 +215,12 @@ fn enum_body(
     let writer = scope.writer.clone();
     let reader = scope.reader.clone();
     let mut cases = Vec::new();
-    let mut names = Vec::new();
-    let mut writes = Vec::new();
-    let mut reads = Vec::new();
+    let mut operations = Vec::new();
+    let stream = Stream { nc, writer: &writer, reader: &reader };
     for (index, variant) in enumeration.variants.iter().enumerate() {
         let index = u32::try_from(index).map_err(|_| GenerateError::new("enum ordinal exceeds u32"))?;
         let case = rust_ident(&variant.name)?;
-        let case_name = Literal::string(&variant.name);
         let has_payload = !matches!(variant.fields, VariantFields::Unit);
-        names.push(quote! { (#case_name, #has_payload) });
         let (shape, pattern, write, read) = match &variant.fields {
             VariantFields::Unit => (
                 quote! { #case },
@@ -251,39 +251,31 @@ fn enum_body(
                     .collect::<Result<Vec<_>, _>>()?;
                 let count = fields.len();
                 let bindings = scope.members(count);
-                let direct_writes = fields.iter().zip(&bindings).map(|(ty, binding)| {
-                    quote! { #writer.element(|#writer| <#ty as #nc::persistence::PersistField>::write_field(#binding, #writer))?; }
-                });
-                let reads = fields
+                let members = fields
                     .iter()
-                    .map(|ty| quote! { #reader.with_value(<#ty as #nc::persistence::PersistField>::read_field)? });
-                let (write, read) = if count == 1 {
-                    (
-                        quote! { #(#direct_writes)* ::core::result::Result::Ok(()) },
-                        quote! { ::core::result::Result::Ok(Self::#case(#(#reads,)*)) },
-                    )
-                } else {
-                    (
-                        quote! { #writer.sequence(#count, |#writer| { #(#direct_writes)* ::core::result::Result::Ok(()) }) },
-                        quote! { #reader.with_value(|#reader| {
-                            #reader.fixed_sequence(#count, |#reader| ::core::result::Result::Ok(Self::#case(#(#reads,)*)))
-                        }) },
-                    )
-                };
+                    .zip(&bindings)
+                    .enumerate()
+                    .map(|(index, (ty, binding))| MemberField {
+                        member: syn::Member::Unnamed(index.into()),
+                        ty: ty.clone(),
+                        binding: Some(binding.clone()),
+                    })
+                    .collect::<Vec<_>>();
+                let (write, read) = stream.tuple(&members, &case);
                 (quote! { #case(#(#fields,)*) }, quote! { Self::#case(#(#bindings,)*) }, write, read)
             }
         };
         let docs = origin_docs(&variant.docs, &variant.span);
         cases.push(quote! { #docs #shape });
-        writes.push(quote! { #pattern => #writer.variant(#index, #case_name, #has_payload, |#writer| { #write }) });
-        reads.push(quote! { #index => #read });
+        operations.push(Case {
+            index,
+            name: variant.name.clone(),
+            has_payload,
+            pattern,
+            write,
+            read,
+        });
     }
-    Ok((
-        quote! { pub enum #name { #(#cases,)* } },
-        quote! { match self { #(#writes,)* } },
-        quote! { match #reader.variant(&[#(#names),*])? {
-            #(#reads,)*
-            _ => ::core::result::Result::Err(#nc::NC_E_INVALID_ARG),
-        } },
-    ))
+    let (write, read) = stream.variants(&operations);
+    Ok((quote! { pub enum #name { #(#cases,)* } }, write, read))
 }

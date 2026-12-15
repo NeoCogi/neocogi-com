@@ -36,6 +36,20 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
     }
 }
 
+/// Derives one typed graph field codec for a concrete Rust struct or enum.
+/// Each saved field must implement PersistField. Skipped fields use Default
+/// during reconstruction. Use `#[com_persist(skip)]` on those fields and
+/// `#[com_persist(name = "app.Value")]` for a stable nominal identity.
+/// A renamed SDK dependency can use `#[com_persist(neocogi_com = path)]`.
+#[proc_macro_derive(PersistField, attributes(com_persist))]
+pub fn derive_persist_field(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as DeriveInput);
+    match neocogi_idl::codegen::expand_persist_field_derive(input) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
 /// Defines concrete COM object storage for a Rust implementation struct.
 ///
 /// A bare `Interface` path implements one IDL interface without
@@ -68,6 +82,10 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// Mark runtime-only fields with `#[com_persist(skip)]`. Conditional tuple
 /// fields must follow all saved fields. Application constructors use the tuple
 /// from `read_fields` to rebuild the value and initialize skipped state.
+/// Use `restore` to generate ReadObject with default skipped fields. The optional
+/// `after_deserialize = Self::rebuild` hook accepts `&mut self` and returns
+/// `Result<(), NcStatus>` before allocation or weak assignment. The value must
+/// already be safe to drop on failure. Retain custom readers for private setup.
 ///
 /// The Rust module and struct path supplies the implicit saved class name. Use
 /// `persist = "example.Class"` to give the class a stable qualified name across

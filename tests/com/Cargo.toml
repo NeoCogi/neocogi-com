@@ -116,6 +116,11 @@ name = "binary_persistence"
 path = "integration-tests/binary_persistence.rs"
 
 [[test]]
+name = "persist_field"
+path = "integration-tests/persist_field.rs"
+required-features = ["runtime"]
+
+[[test]]
 name = "object_persistence"
 path = "integration-tests/object_persistence.rs"
 required-features = ["runtime"]

@@ -297,9 +297,45 @@ linkage modes with ordinary Cargo.
 ## Object persistence
 
 On a concrete struct, `#[com_object]` supplies the `IPersistable` interface,
-its writer, the saved class GUID, and `read_fields`. Implement the separate
-associated `ReadObject::read` method to construct a value from the fields.
-Initialize fields marked `#[com_persist(skip)]` in the application constructor.
+its writer, the saved class GUID, and `read_fields`. Use `restore` to generate
+`ReadObject::read` from the same declaration. Skipped fields then require
+`Default`. The optional `after_deserialize` function runs on the complete
+private value before allocation and weak binding. It may rebuild a cache or
+reject a value that is already safe to drop. Keep all saved ownership links
+intact. Use a manual `ReadObject` instead for services, non-default skipped
+state or checks that must precede construction.
+
+```rust
+use neocogi_com_sdk::{PersistField, NcStatus, com_object};
+
+#[derive(PersistField)]
+#[com_persist(name = "app.Extent")]
+struct Extent { width: u32, height: u32 }
+
+#[com_object(persist = "app.Panel", restore, after_deserialize = Self::rebuild)]
+struct Panel {
+    sizes: Vec<Option<Extent>>,
+    #[com_persist(skip)]
+    count: usize,
+}
+
+impl Panel {
+    fn rebuild(&mut self) -> Result<(), NcStatus> {
+        self.count = self.sizes.iter().flatten().count();
+        Ok(())
+    }
+}
+```
+
+An ordinary concrete Rust struct or enum used as a saved field needs
+`PersistField`. Its derive emits typed reads and writes and contributes
+the value's declaration to the enclosing class identity. The default nominal
+name includes the Rust module and type. An explicit name preserves identity
+across moves and renames. Every included type must implement the trait,
+including inactive cases and elements of empty containers. For deferred weak
+fields use `WeakSlot<I>`. Only shared allocations receive file object IDs.
+The SDK provides the trait with `alloc` and its derive with `alloc` and `macros`.
+
 Use `persist = "app.Class"` for an identity independent of the Rust path,
 including named concrete wrappers for generic specializations. With
 `runtime`, register the class reader and save or restore with an explicit format.

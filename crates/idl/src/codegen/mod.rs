@@ -7,6 +7,7 @@
 //! depends on this build-time compiler. No runtime state is created by emission.
 
 mod args;
+mod derive_field;
 mod deserialize;
 mod host_main;
 mod interface;
@@ -15,6 +16,7 @@ mod method_docs;
 pub(crate) mod model;
 mod object;
 mod object_persistence;
+pub(crate) mod persist_field;
 mod plugin;
 mod scalar;
 mod serialize;
@@ -22,6 +24,7 @@ mod util;
 mod value;
 
 pub use args::ObjectArgs;
+pub use derive_field::expand_derive as expand_persist_field_derive;
 pub use plugin::{PluginArgs, expand_plugin};
 pub use host_main::{MainArgs, expand_com_main};
 pub use object::expand_com_object;

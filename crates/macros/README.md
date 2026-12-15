@@ -77,6 +77,20 @@ distinct explicit names for same-named local declarations with different
 restore behavior. An open Rust generic keeps its ordinary COM identity. A
 persisted specialization is a named concrete COM struct.
 
+Derive `PersistField` on concrete Rust structs and enums nested in a saved
+object. The derive emits both graph operations and a local value description.
+It uses the fields enabled by the current Rust configuration. Use
+`#[com_persist(name = "example.Size")]` for a stable explicit value name.
+A type alias uses the underlying implementation. Give generic specializations
+concrete wrappers or implement the trait for the closed types. The compiler
+generates the corresponding implementations for supported NCIDL values.
+
+Use `#[com_object(restore)]` to generate `ReadObject` with skipped fields set
+to their defaults. This works for shared and boxed classes. An optional
+`after_deserialize = Self::rebuild` takes `&mut self` and returns
+`Result<(), NcStatus>`. It runs before allocation and weak binding on a
+private value already safe to drop. Use an explicit reader for other setup.
+
 The application selects and registers constructors. `read_fields` returns the
 saved values as a tuple in declaration order. A constructor uses them to build
 the Rust value, initialize skipped fields, and finish any setup that needs the
@@ -185,7 +199,8 @@ fn verify_defaults() {
 
 Canonical typed ABI signatures are SHA-256 digests computed by IDL. Callable
 identity is the generated IID plus that signature; names serve inspection.
-Rust implementation macros never choose an interface revision or encode a schema.
+Rust implementation macros never choose an interface revision. Saved field
+metadata contributes only to the saved class identity.
 
 Generated value codecs and method adapters keep authored members/parameters
 separate from positional private bindings, qualify their support types/macros,

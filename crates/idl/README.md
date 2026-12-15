@@ -46,6 +46,13 @@ Standalone persistence expanders instead infer native field types from the actua
 Rust construction destination, preserving private types, Self and opaque macros
 without a separate type-resolution helper.
 
+The Rust `PersistField` derive and generated NCIDL values share typed record,
+tuple and variant stream operations. The derive references each field's
+associated type description, leaving aliases to rustc. It creates an unsigned
+local nominal link. NCIDL values retain the compiler's signed definition and
+any projected weak fields. Both use the same canonical saved representation.
+Rust metadata stays inside the implementation module.
+
 The compiler and its backend are one package. `neocogi-com-macros` remains a
 separate `proc-macro` crate because Rust requires that crate type for procedural
 entrypoints. Its calls to `neocogi_idl::codegen` reuse the same implementation

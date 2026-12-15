@@ -10,8 +10,12 @@ use neocogi_com::{ComOptionTag, ComResultTag};
 /// Describes a typed field and its exact stream operations.
 ///
 /// Generated classes and bound IDL values use this same implementation for
-/// their schema fingerprint, serialization and decoding.
-#[doc(hidden)]
+/// their schema fingerprint, serialization and decoding. Derive this trait on
+/// ordinary owned Rust structs and enums. An explicit implementation must
+/// describe exactly the value it writes and reads, consume a single value,
+/// use the object writer's typed reference operations for every COM link and
+/// preserve all owning links and deferred weak assignments on reconstruction.
+/// Keep saved fields stable through both save passes, including reentry.
 pub trait PersistField: Sized {
     /// Resolved type of this field.
     const TYPE: ValueType;

@@ -27,7 +27,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         )
         .to_compile_error();
     }
-    if generic && args.persist.is_some() {
+    if generic && (args.persist.is_some() || args.restore) {
         return syn::Error::new_spanned(&input.generics, "give the persisted specialization a named concrete COM struct").to_compile_error();
     }
     let authored_roots = args.interfaces.len();
@@ -38,9 +38,10 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         });
     }
     let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
-    let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
+    let hook = &args.after_deserialize;
+    let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* #hook });
     let persisted = match (!generic)
-        .then(|| super::object_persistence::lower(&mut input, args.persist.as_ref(), &nc, &mut names))
+        .then(|| super::object_persistence::lower(&mut input, &args, &nc, &mut names))
         .transpose()
     {
         Ok(persisted) => persisted,

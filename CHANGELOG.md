@@ -6,6 +6,11 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Derive `PersistField` for ordinary Rust records and enums inside COM
+  classes. Use `#[com_object(restore)]` for generated construction and
+  `after_deserialize` for optional cache initialization. Existing NCIDL
+  values and COM classes retain their saved representation.
+
 - **ABI v4 WIP** requires two stable graph save passes for all formats. The host
   opens the serializer after traversal and checks ordered box classes and weak
   targets alongside the owning references before releasing a document.
