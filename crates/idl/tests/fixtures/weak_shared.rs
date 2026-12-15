@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn saved_weak_fields_preserve_the_bound_idl_value() {
-        use neocogi_com_sdk::{idl_metadata::ValueType, persistence::{PersistField, WeakSlot, __NcWeakField}};
+        use neocogi_com_sdk::{idl_metadata::ValueType, persistence::{Persisted, WeakSlot, __NcWeakField}};
 
         type Node = <SavedNode as __NcWeakField>::Field;
         type Event = <SavedWeak as __NcWeakField>::Field;

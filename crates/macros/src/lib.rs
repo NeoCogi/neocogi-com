@@ -37,14 +37,14 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 }
 
 /// Derives one typed graph field codec for a concrete Rust struct or enum.
-/// Each saved field must implement PersistField. Skipped fields use Default
+/// Each saved field must implement Persisted. Skipped fields use Default
 /// during reconstruction. Use `#[com_persist(skip)]` on those fields and
 /// `#[com_persist(name = "app.Value")]` for a stable nominal identity.
 /// A renamed SDK dependency can use `#[com_persist(neocogi_com = path)]`.
-#[proc_macro_derive(PersistField, attributes(com_persist))]
-pub fn derive_persist_field(item: TokenStream) -> TokenStream {
+#[proc_macro_derive(Persisted, attributes(com_persist))]
+pub fn derive_persisted(item: TokenStream) -> TokenStream {
     let input = parse_macro_input!(item as DeriveInput);
-    match neocogi_idl::codegen::expand_persist_field_derive(input) {
+    match neocogi_idl::codegen::expand_persisted_derive(input) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -80,16 +80,14 @@ pub fn derive_persist_field(item: TokenStream) -> TokenStream {
 /// This keeps ordinary class identity and omits both the persistence interface
 /// and the saved schema. Its fields need no persistence attributes or bounds.
 ///
-/// By default concrete structs supply `IPersistable::write` and `read_fields` for their
-/// declared saved state. Named fields use their Rust names, tuple fields use
+/// Concrete structs generate both `Persisted` methods and the `IPersistable`
+/// writer by default. Named fields use their Rust names, tuple fields use
 /// their original decimal positions, and a unit struct writes an empty record.
-/// Mark runtime-only fields with `#[com_persist(skip)]`. Conditional tuple
-/// fields must follow all saved fields. Application constructors use the tuple
-/// from `read_fields` to rebuild the value and initialize skipped state.
-/// Use `restore` to generate ReadObject with default skipped fields. The optional
-/// `after_deserialize = Self::rebuild` hook accepts `&mut self` and returns
-/// `Result<(), NcStatus>` before allocation or weak assignment. The value must
-/// already be safe to drop on failure. Retain custom readers for private setup.
+/// Mark runtime-only fields with `#[com_persist(skip)]`. They must implement
+/// `Default`. Conditional tuple fields must follow all saved fields.
+/// An optional `after_deserialize = Self::rebuild` takes `&mut self` and returns
+/// `Result<(), NcStatus>` before allocation or weak assignment. Preserve saved
+/// fields and keep the initialized private value safe to drop on failure.
 ///
 /// The Rust module and struct path supplies the implicit saved class name. Use
 /// `persist = "example.Class"` to give the class a stable qualified name across

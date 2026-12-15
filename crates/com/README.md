@@ -296,23 +296,23 @@ linkage modes with ordinary Cargo.
 
 ## Object persistence
 
-On a concrete struct, `#[com_object]` supplies the `IPersistable` interface,
-its writer, the saved class GUID, and `read_fields`. Use `restore` to generate
-`ReadObject::read` from the same declaration. Skipped fields then require
-`Default`. The optional `after_deserialize` function runs on the complete
-private value before allocation and weak binding. It may rebuild a cache or
-reject a value that is already safe to drop. Keep all saved ownership links
-intact. Use a manual `ReadObject` instead for services, non-default skipped
-state or checks that must precede construction.
+On a concrete struct, `#[com_object]` generates `Persisted::write` and
+`Persisted::read` from the same field list. It also supplies the class GUID
+and the `IPersistable` interface that calls this writer through COM.
+Every `#[com_persist(skip)]` field is omitted in both directions and must
+implement `Default`. An optional `after_deserialize` function runs on the
+complete private value before allocation and weak binding. It may rebuild
+a cache or reject a value already safe to drop. It must preserve the saved
+fields. Use `persist = false` for a live resource with no saved representation.
 
 ```rust
-use neocogi_com_sdk::{PersistField, NcStatus, com_object};
+use neocogi_com_sdk::{Persisted, NcStatus, com_object};
 
-#[derive(PersistField)]
+#[derive(Persisted)]
 #[com_persist(name = "app.Extent")]
 struct Extent { width: u32, height: u32 }
 
-#[com_object(persist = "app.Panel", restore, after_deserialize = Self::rebuild)]
+#[com_object(persist = "app.Panel", after_deserialize = Self::rebuild)]
 struct Panel {
     sizes: Vec<Option<Extent>>,
     #[com_persist(skip)]
@@ -328,7 +328,7 @@ impl Panel {
 ```
 
 An ordinary concrete Rust struct or enum used as a saved field needs
-`PersistField`. Its derive emits typed reads and writes and contributes
+`Persisted`. Its derive emits typed reads and writes and contributes
 the value's declaration to the enclosing class identity. The default nominal
 name includes the Rust module and type. An explicit name preserves identity
 across moves and renames. Every included type must implement the trait,

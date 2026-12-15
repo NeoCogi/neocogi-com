@@ -3,7 +3,7 @@
 use super::*;
 use crate::codegen::{
     PrivateNames,
-    persist_field::{Case, Field as MemberField, Stream},
+    persisted::{Case, Field as MemberField, Stream},
 };
 use quote::format_ident;
 
@@ -85,14 +85,14 @@ pub(super) fn generate_field_support(
         }
     });
     let implementation = quote! {
-            impl #nc::persistence::PersistField for #name {
+            impl #nc::persistence::Persisted for #name {
                 const TYPE: #nc::idl_metadata::ValueType = #schema;
 
-                fn write_field(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
+                fn write(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
                     #write
                 }
 
-                fn read_field(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
+                fn read(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
                     #read
                 }
             }

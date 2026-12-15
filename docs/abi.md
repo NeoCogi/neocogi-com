@@ -1467,10 +1467,15 @@ Use this for live resources such as codec sessions and notification channels.
 A persisted unit struct still has an empty record schema and exposes
 `IPersistable`. The field count never determines whether a class is persistent.
 
-The Rust `PersistField` derive adds local metadata and typed field operations
-for inline structs and enums. The class option `restore` generates a
-receiver-free reader. These Rust features preserve the existing COM interfaces
-and native storage layout. Applications explicitly register each reader. See the
+The Rust SDK generates the class schema and both `Persisted` methods
+from one declaration. Each saved field is written and read once per record
+using the same name and type. Both operations omit skipped fields. The
+reader initializes those fields with `Default`. The optional
+`after_deserialize` hook runs on the private Rust value before allocation.
+An ordinary Rust record or enum can use `#[derive(Persisted)]` to supply
+the same operations for inline use. Only a COM owner needs a class entry.
+Applications explicitly register constructors. The native interface still
+has one method and the reader remains a separate function. See the
 [graph document and provider contract](../crates/host/PERSISTENCE.md).
 
 ### Class constructor admission

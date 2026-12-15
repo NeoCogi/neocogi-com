@@ -11,7 +11,7 @@ use neocogi_com_sdk::{
 };
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectReaderAbi, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader,
-    ObjectWriter, ReadObject, WeakSlot, read_arc_for, restore_arc, save_arc, test_support::{ManualWriter, WriteFixture},
+    ObjectWriter, WeakSlot, read_arc_for, restore_arc, save_arc, test_support::{ManualWriter, WriteFixture},
 };
 use neocogi_com_sdk::serialization::Limits;
 use std::{cell::Cell, rc::Rc};
@@ -21,36 +21,15 @@ struct Value {
     data: u32,
 }
 
-impl ReadObject for Value {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (data,) = Self::read_fields(reader)?;
-        Ok(Self { data })
-    }
-}
-
 #[com_object(persist = "nc.tests.Outcome")]
 struct Outcome {
     result: Result<Option<u32>, bool>,
-}
-
-impl ReadObject for Outcome {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (result,) = Self::read_fields(reader)?;
-        Ok(Self { result })
-    }
 }
 
 /// An alternate implementation with the same persisted fields as `Outcome`.
 #[com_object(persist = "nc.tests.Outcome")]
 struct ComOutcome {
     result: ComResult<ComOption<u32>, bool>,
-}
-
-impl ReadObject for ComOutcome {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (result,) = Self::read_fields(reader)?;
-        Ok(Self { result })
-    }
 }
 
 #[test]
@@ -95,13 +74,6 @@ mod graph_option_codec {
         sequence: [u16; 2],
     }
 
-    impl ReadObject for Generated {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (option, sequence) = Self::read_fields(reader)?;
-            Ok(Self { option, sequence })
-        }
-    }
-
     #[com_object(persist = "nc.tests.GraphOptions")]
     struct Independent {
         option: Option<Option<u16>>,
@@ -122,10 +94,8 @@ mod graph_option_codec {
                 }
             })
         }
-    }
 
-    impl ReadObject for Independent {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        fn read_fixture(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             reader.record(2, |reader| {
                 // The format has already resolved the physical order. The
                 // constructor consumes validated fields in declaration order.
@@ -196,13 +166,6 @@ mod encoded_names {
         owner: ComArc<IUnknown>,
     }
 
-    impl ReadObject for StandardEnumWeakRoot {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (data, owner) = Self::read_fields(reader)?;
-            Ok(Self { data, owner })
-        }
-    }
-
     #[test]
     fn generated_standard_enum_fields_restore_deferred_weak_references() {
         let runtime = neocogi_com_host::initialize_runtime();
@@ -230,27 +193,10 @@ mod encoded_names {
         calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format: u16,
     }
 
-    impl ReadObject for LongField {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format,) =
-                Self::read_fields(reader)?;
-            Ok(Self {
-                calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format,
-            })
-        }
-    }
-
     /// Its short field name isolates the generated variant selector.
     #[com_object(persist = "nc.tests.PersistenceLongCase")]
     struct CaseValue {
         data: LongCase,
-    }
-
-    impl ReadObject for CaseValue {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (data,) = Self::read_fields(reader)?;
-            Ok(Self { data })
-        }
     }
 
     #[test]
@@ -487,12 +433,6 @@ impl WriteFixture for ChangedReferences {
     }
 }
 
-impl ReadObject for ChangedReferences {
-    fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        unreachable!("the writer emits no document")
-    }
-}
-
 #[test]
 fn changed_owning_reference_order_fails_even_if_the_writer_returns_success() {
     let runtime = neocogi_com_host::initialize_runtime();
@@ -516,15 +456,9 @@ struct BoxedValue {
     nested: Option<ComBox<IUnknown>>,
 }
 
-impl ReadObject for BoxedValue {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (nested,) = Self::read_fields(reader)?;
-        Ok(Self { nested })
-    }
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 enum WriterChange {
+    #[default]
     MoreBoxes,
     MoreWeakReferences,
 }
@@ -538,7 +472,7 @@ struct SecondPassChange {
     #[com_persist(skip)]
     change: WriterChange,
     #[com_persist(skip)]
-    replacement: ComBox<IUnknown>,
+    replacement: Option<ComBox<IUnknown>>,
     #[com_persist(skip)]
     written: Cell<bool>,
 }
@@ -553,7 +487,7 @@ impl WriteFixture for SecondPassChange {
         writer.object(3, |writer| {
             writer.field("target", |writer| writer.write_arc(&self.target))?;
             let inline = match self.change {
-                WriterChange::MoreBoxes => &self.replacement,
+                WriterChange::MoreBoxes => self.replacement.as_ref().unwrap(),
                 WriterChange::MoreWeakReferences => &self.inline,
             };
             writer.field("inline", |writer| writer.write_box(inline))?;
@@ -568,12 +502,6 @@ impl WriteFixture for SecondPassChange {
                 }
             })
         })
-    }
-}
-
-impl ReadObject for SecondPassChange {
-    fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        unreachable!("the writer emits no document")
     }
 }
 
@@ -598,9 +526,9 @@ fn second_pass_enforces_box_counts_weak_counts_and_owning_paths() {
             inline: ComBox::new(BoxedValue { nested: None }),
             weak: Vec::new(),
             change,
-            replacement: ComBox::new(BoxedValue {
+            replacement: Some(ComBox::new(BoxedValue {
                 nested: Some(ComBox::new(BoxedValue { nested: None })),
-            }),
+            })),
             written: Cell::new(false),
         }));
         assert_eq!(save_arc(&format, &registry, &root, limits), Err(expected));
@@ -643,13 +571,6 @@ mod graph_entry_limits {
     /// An empty root exercises boxed admission independently of field limits.
     #[com_object(ownership = exclusive, persist = "nc.tests.GraphEntryBox")]
     struct InlineRoot {}
-
-    impl ReadObject for InlineRoot {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            Self::read_fields(reader)?;
-            Ok(Self {})
-        }
-    }
 
     #[test]
     fn each_zero_graph_entry_bound_refuses_before_opening_the_format() {
@@ -703,7 +624,7 @@ mod shared_traversal {
     use super::*;
     use neocogi_com_sdk::{
         ComObject, NC_E_CLOSED,
-        persistence::{PersistField, restore_box, save_box},
+        persistence::{Persisted, restore_box, save_box},
         serialization::Format,
     };
     use std::ptr::NonNull;
@@ -718,8 +639,14 @@ mod shared_traversal {
         static PROBE: std::cell::RefCell<Option<allocation_probe::Probe>> = const { std::cell::RefCell::new(None) };
     }
 
+    /// Count successful decodes before the owner is allocated.
+    fn count_read<T>(_: &mut T) -> Result<(), NcStatus> {
+        READS.set(READS.get() + 1);
+        Ok(())
+    }
+
     /// A direct owning reference adds one object hop and no aggregate.
-    #[com_object(persist = "nc.tests.TraversalLink")]
+    #[com_object(persist = "nc.tests.TraversalLink", after_deserialize = count_read)]
     struct Link {
         child: ComArc<IUnknown>,
         /// A provider can refuse after successfully writing its own record.
@@ -738,14 +665,6 @@ mod shared_traversal {
         }
     }
 
-    impl ReadObject for Link {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (child,) = Self::read_fields(reader)?;
-            READS.set(READS.get() + 1);
-            Ok(Self { child, refuse: None })
-        }
-    }
-
     impl Drop for Link {
         fn drop(&mut self) {
             DROPS.set(DROPS.get() + 1);
@@ -753,21 +672,13 @@ mod shared_traversal {
     }
 
     /// The last provider has no further owning references.
-    #[com_object(persist = "nc.tests.TraversalLeaf")]
+    #[com_object(persist = "nc.tests.TraversalLeaf", after_deserialize = count_read)]
     struct Leaf {}
 
     impl WriteFixture for Leaf {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
             IPersistable::write(self, writer)
-        }
-    }
-
-    impl ReadObject for Leaf {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            Self::read_fields(reader)?;
-            READS.set(READS.get() + 1);
-            Ok(Self {})
         }
     }
 
@@ -778,7 +689,7 @@ mod shared_traversal {
     }
 
     /// An inline root owns its first shared definition through a direct field.
-    #[com_object(ownership = exclusive, persist = "nc.tests.TraversalInlineRoot")]
+    #[com_object(ownership = exclusive, persist = "nc.tests.TraversalInlineRoot", after_deserialize = count_read)]
     struct InlineRoot {
         child: ComArc<IUnknown>,
         #[com_persist(skip)]
@@ -790,14 +701,6 @@ mod shared_traversal {
             WRITES.set(WRITES.get() + 1);
             IPersistable::write(self, writer)?;
             self.refuse.map_or(Ok(()), Err)
-        }
-    }
-
-    impl ReadObject for InlineRoot {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (child,) = Self::read_fields(reader)?;
-            READS.set(READS.get() + 1);
-            Ok(Self { child, refuse: None })
         }
     }
 
@@ -822,13 +725,6 @@ mod shared_traversal {
         }
     }
 
-    impl ReadObject for AliasedRoot {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (weak, direct, inline) = Self::read_fields(reader)?;
-            Ok(Self { weak, direct, inline })
-        }
-    }
-
     /// Local state lets the fixture add and then safely break a real strong cycle.
     #[com_object(persist = "nc.tests.TraversalCycle")]
     struct CyclicRoot {
@@ -842,13 +738,6 @@ mod shared_traversal {
             let link = self.link.borrow();
             let child = link.as_ref().unwrap_or(&self.child);
             ObjectWriter::new(writer).object(1, |writer| writer.field("child", |writer| writer.write_arc(child)))
-        }
-    }
-
-    impl ReadObject for CyclicRoot {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (child,) = Self::read_fields(reader)?;
-            Ok(Self { child, link: Rc::default() })
         }
     }
 
@@ -970,13 +859,6 @@ mod shared_traversal {
         failures: Rc<Cell<[Option<NcStatus>; 4]>>,
     }
 
-    impl ReadObject for ScopedFieldRefusal {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (first, second) = Self::read_fields(reader)?;
-            Ok(Self { first, second, failures: Rc::default() })
-        }
-    }
-
     impl WriteFixture for ScopedFieldRefusal {
         fn write_fixture(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             use neocogi_com_sdk::{ComSerialize, NcCopyFromBufferOffset, serialization::Serializer};
@@ -1025,15 +907,15 @@ mod shared_traversal {
         calls: &'a Cell<usize>,
     }
 
-    impl PersistField for ObservedField<'_> {
+    impl Persisted for ObservedField<'_> {
         const TYPE: neocogi_com_sdk::idl_metadata::ValueType = u8::TYPE;
 
-        fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+        fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
             self.calls.set(self.calls.get() + 1);
-            self.value.write_field(writer)
+            self.value.write(writer)
         }
 
-        fn read_field(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             unreachable!("the writer emits no document")
         }
     }
@@ -1048,12 +930,6 @@ mod shared_traversal {
         failures: Rc<Cell<[Option<NcStatus>; 5]>>,
     }
 
-    impl ReadObject for RefusedTypedField {
-        fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            unreachable!("the writer emits no document")
-        }
-    }
-
     impl WriteFixture for RefusedTypedField {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             let mut failures = [None; 5];
@@ -1061,7 +937,7 @@ mod shared_traversal {
                 let field = writer.field("values", |writer| {
                     let sequence = writer.sequence(self.values.len(), |writer| {
                         let first = writer.element(|writer| {
-                            self.values[0].write_field(writer)?;
+                            self.values[0].write(writer)?;
                             Err(NC_E_CLOSED)
                         });
                         failures[0] = first.err();
@@ -1224,15 +1100,9 @@ mod shared_traversal {
     #[com_object(ownership = exclusive, persist = "nc.tests.EmptyBox")]
     struct EmptyBox {}
 
-    impl ReadObject for EmptyBox {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            Self::read_fields(reader)?;
-            Ok(Self {})
-        }
-    }
-
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Default)]
     enum Replacement {
+        #[default]
         Stable,
         RepeatRight,
         Swap,
@@ -1250,13 +1120,6 @@ mod shared_traversal {
         written: Cell<bool>,
         #[com_persist(skip)]
         change: Replacement,
-    }
-
-    impl ReadObject for References {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (left, right, first, second, selected) = Self::read_fields(reader)?;
-            Ok(Self { left, right, first, second, selected, written: Cell::new(false), change: Replacement::Stable })
-        }
     }
 
     impl WriteFixture for References {

@@ -6,19 +6,11 @@ use crate::{
     __NcSupportedBy,
     serialization::{Deserializer, Serializer},
 };
-use super::{IObjectReaderAbi, IObjectWriterAbi, IPersistableAbi, PersistField, WeakSlot};
-use crate::ComRaw;
-
-/// Static construction of a class from the object's current fields.
-///
-/// Keep the decoded owning fields in the returned value. Keep the restored
-/// objects and their weak assignments private until the host returns a
-/// successful root. Strong links between restored objects come from the
-/// declared stream fields.
-pub trait ReadObject: Sized {
-    /// Decodes the declared fields and runs the class's ordinary constructor.
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
-}
+use super::{IObjectReaderAbi, IObjectWriterAbi, IPersistableAbi, Persisted, WeakSlot};
+use crate::{
+    ComRaw,
+    idl_metadata::{TypeShape, ValueType},
+};
 
 /// Opens and writes the field record of one live persistence object.
 ///
@@ -89,8 +81,8 @@ impl<'call> ObjectWriter<'call> {
     }
 
     /// Writes a value using the field encoding of the object graph.
-    pub fn write_value<T: PersistField>(&mut self, value: &T) -> Result<(), NcStatus> {
-        self.element(|writer| value.write_field(writer))
+    pub fn write_value<T: Persisted>(&mut self, value: &T) -> Result<(), NcStatus> {
+        self.element(|writer| <T as Persisted>::write(value, writer))
     }
 
     /// Sends a primitive field to the selected format.
@@ -165,17 +157,21 @@ impl<'call> ObjectWriter<'call> {
         if let Some(status) = self.failure {
             return Err(status);
         }
-        result.map_err(|status| {
-            let status = status.normalize_error();
-            // A prior borrow can have recorded an earlier native failure.
-            let first = self
-                .interface
-                .fail(status, text("invalid persisted field"))
-                .err()
-                .map_or(status, NcStatus::normalize_error);
-            self.failure = Some(first);
-            first
-        })
+        result.map_err(|status| self.fail(status))
+    }
+
+    /// Keep native error reporting out of each monomorphized callback.
+    /// A previous borrow may already have failed in this native scope.
+    #[cold]
+    fn fail(&mut self, status: NcStatus) -> NcStatus {
+        let status = status.normalize_error();
+        let first = self
+            .interface
+            .fail(status, text("invalid persisted field"))
+            .err()
+            .map_or(status, NcStatus::normalize_error);
+        self.failure = Some(first);
+        first
     }
 }
 
@@ -184,72 +180,88 @@ pub struct ObjectReader<'call> {
     interface: ComMut<'call, IObjectReaderAbi>,
     /// A nested typed record disagreed with the codec's admitted count.
     unread_fields: bool,
+    /// First failure, including a Rust hook error a caller may have caught.
+    failure: Option<NcStatus>,
 }
 
 impl<'call> ObjectReader<'call> {
     /// Wraps the exact native scope supplied by the constructor caller.
     pub fn new(interface: ComMut<'call, IObjectReaderAbi>) -> Self {
-        Self { interface, unread_fields: false }
+        Self {
+            interface,
+            unread_fields: false,
+            failure: None,
+        }
     }
 
     /// Reads the exact number of fields declared by a concrete class.
     pub fn record<T>(&mut self, fields: usize, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let result = (|| {
+        self.attempt(|reader| {
             let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            if self.interface.read_record(fields)? != fields {
+            if reader.interface.read_record(fields)? != fields {
                 return Err(NC_E_INVALID_ARG);
             }
-            let value = read(self)?;
-            Ok(value)
-        })();
-        self.finish_operation(result)
+            read(reader)
+        })
     }
 
     /// Reads a required field and enters its one typed format value.
     pub fn required<T>(&mut self, name: &str, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let result = (|| {
-            if !self.interface.field(text(name))? {
+        self.attempt(|reader| {
+            if !reader.interface.field(text(name))? {
                 return Err(NC_E_INVALID_ARG);
             }
-            self.with_value(read)
-        })();
-        self.finish_operation(result)
+            reader.with_value(read)
+        })
     }
 
     /// Reads a value using the field encoding of the object graph.
-    pub fn read_value<T: PersistField>(&mut self) -> Result<T, NcStatus> {
-        let result = T::read_field(self);
-        self.finish_operation(result)
+    pub fn read_value<T: Persisted>(&mut self) -> Result<T, NcStatus> {
+        self.attempt(|reader| {
+            // Check the whole class once. Generated nested fields call the
+            // typed implementation directly, including elements of Vec<T>.
+            let fields = const {
+                match T::TYPE {
+                    ValueType::RustNamed(name) => match name.definition().shape {
+                        TypeShape::Struct(fields) if super::schema::has_rust_values(fields) => Some(fields),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            };
+            if let Some(fields) = fields {
+                super::schema::check_suppliers(fields)?;
+            }
+            <T as Persisted>::read(reader)
+        })
     }
 
     /// Reads a primitive field within the format's current value scope.
     pub(super) fn read_primitive<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
-        let mut codec = Deserializer::for_object(self.interface.as_com_mut());
-        let result = T::com_deserialize(&mut codec);
-        self.unread_fields |= codec.has_unread_fields();
-        self.finish_operation(result)
+        self.attempt(|reader| {
+            let mut codec = Deserializer::for_object(reader.interface.as_com_mut());
+            let result = T::com_deserialize(&mut codec);
+            reader.unread_fields |= codec.has_unread_fields();
+            result
+        })
     }
 
     /// Reads a counted collection with fallible storage and exact element scope.
     pub fn read_vec<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, NcStatus>) -> Result<crate::__alloc::vec::Vec<T>, NcStatus> {
-        let result = (|| {
-            let count = self.interface.read_sequence()? as usize;
-            let values = crate::serialization::collect_sequence(count, || self.with_value(&mut read), || NC_E_OUT_OF_MEMORY)?;
-            Ok(values)
-        })();
-        self.finish_operation(result)
+        self.attempt(|reader| {
+            let count = reader.interface.read_sequence()? as usize;
+            crate::serialization::collect_sequence(count, || reader.with_value(&mut read), || NC_E_OUT_OF_MEMORY)
+        })
     }
 
     /// Reads a counted sequence with a declared exact arity.
     pub fn fixed_sequence<T>(&mut self, expected: usize, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let result = (|| {
-            if self.interface.read_sequence()? as usize != expected {
+        self.attempt(|reader| {
+            if reader.interface.read_sequence()? as usize != expected {
                 return Err(NC_E_INVALID_ARG);
             }
-            let value = read(self)?;
-            Ok(value)
-        })();
-        self.finish_operation(result)
+            read(reader)
+        })
     }
 
     /// Checks array length before constructing elements, then owns the initialized prefix until success.
@@ -259,66 +271,77 @@ impl<'call> ObjectReader<'call> {
 
     /// Selects a variant by its declared wire ordinal and corresponding name.
     pub fn variant(&mut self, cases: &[(&str, bool)]) -> Result<u32, NcStatus> {
-        let result = Deserializer::for_object(self.interface.as_com_mut()).variant(cases);
-        self.finish_operation(result)
+        self.attempt(|reader| Deserializer::for_object(reader.interface.as_com_mut()).variant(cases))
     }
 
     /// Opens a nested value, keeping its cleanup private until it is complete.
     pub fn with_value<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let result = (|| {
-            self.interface.enter_value()?;
-            let parent = core::mem::take(&mut self.unread_fields);
-            let value = read(self);
-            let unread = core::mem::replace(&mut self.unread_fields, parent);
+        self.attempt(|reader| {
+            reader.interface.enter_value()?;
+            let parent = core::mem::take(&mut reader.unread_fields);
+            let value = reader.attempt(read);
+            let unread = core::mem::replace(&mut reader.unread_fields, parent);
             let value = value?;
-            self.interface.leave_value()?;
-            if unread { return Err(NC_E_INVALID_ARG); }
+            reader.interface.leave_value()?;
+            if unread {
+                return Err(NC_E_INVALID_ARG);
+            }
             Ok(value)
-        })();
-        self.finish_operation(result)
+        })
     }
 
     /// Moves the one shared credit returned by the reader to the exact field interface.
     pub fn read_arc<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self) -> Result<ComArc<I>, NcStatus> {
-        let result = self.interface.read_arc().and_then(ComArc::into_interface);
-        self.finish_operation(result)
+        self.attempt(|reader| reader.interface.read_arc().and_then(ComArc::into_interface))
     }
 
     /// Moves the unique reader result to the exact declared boxed interface.
     pub fn read_box<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self) -> Result<ComBox<I>, NcStatus> {
-        let result = self.interface.read_box().and_then(|owner| owner.query().map_err(|(status, _owner)| status));
-        self.finish_operation(result)
+        self.attempt(|reader| reader.interface.read_box().and_then(|owner| owner.query().map_err(|(status, _owner)| status)))
     }
 
     /// Creates and registers a weak field that the host will assign after construction.
     pub fn read_weak<I: ComInterface + __NcSupportedBy<IUnknown> + 'static>(&mut self) -> Result<WeakSlot<I>, NcStatus> {
-        let result = (|| {
+        self.attempt(|reader| {
             let slot = WeakSlot::try_new(None)?;
-            self.interface.read_weak_into(slot.assignment())?;
+            reader.interface.read_weak_into(slot.assignment())?;
             Ok(slot)
-        })();
-        self.finish_operation(result)
+        })
     }
 
     /// Acquires the caller-supplied local construction capability.
     pub fn construction_context<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self) -> Result<Option<ComArc<I>>, NcStatus> {
-        let result = self
-            .interface
-            .construction_context()
-            .map(Option::<ComArc<IUnknown>>::from)
-            .and_then(|value| value.map(ComArc::into_interface).transpose());
-        self.finish_operation(result)
+        self.attempt(|reader| {
+            let value = Option::<ComArc<IUnknown>>::from(reader.interface.construction_context()?);
+            value.map(ComArc::into_interface).transpose()
+        })
     }
 
-    /// Latches projection or field failures even if the provider catches a Result.
-    fn finish_operation<T>(&mut self, result: Result<T, NcStatus>) -> Result<T, NcStatus> {
-        result.map_err(|status| {
-            let status = status.normalize_error();
-            self.interface
-                .fail(status, text("invalid persisted field"))
-                .err()
-                .map_or(status, NcStatus::normalize_error)
-        })
+    /// Reject later reads before invoking any Rust code. A nested failure
+    /// remains terminal even when the surrounding callback returns success.
+    fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
+        if let Some(status) = self.failure {
+            return Err(status);
+        }
+        let result = read(self);
+        if let Some(status) = self.failure {
+            return Err(status);
+        }
+        result.map_err(|status| self.fail(status))
+    }
+
+    /// Keep native error reporting out of each monomorphized callback.
+    /// A previous borrow may already have failed in this native scope.
+    #[cold]
+    fn fail(&mut self, status: NcStatus) -> NcStatus {
+        let status = status.normalize_error();
+        let first = self
+            .interface
+            .fail(status, text("invalid persisted field"))
+            .err()
+            .map_or(status, NcStatus::normalize_error);
+        self.failure = Some(first);
+        first
     }
 }
 
@@ -328,7 +351,7 @@ impl<'call> ObjectReader<'call> {
 /// The input lends a live exact exclusive reader. A non-null output is aligned,
 /// exclusive, and writable for one raw owner pair.
 #[doc(hidden)]
-pub unsafe extern "C" fn read_arc_for<T: ReadObject + __NcSharedConstructor>(
+pub unsafe extern "C" fn read_arc_for<T: Persisted + __NcSharedConstructor>(
     source: ComRaw<IObjectReaderAbi>,
     out: *mut NcRawSharedOwner<IUnknown>,
 ) -> NcStatus {
@@ -350,7 +373,7 @@ pub unsafe extern "C" fn read_arc_for<T: ReadObject + __NcSharedConstructor>(
 /// The input lends a live exact exclusive reader. A non-null output is aligned,
 /// exclusive, and writable for one raw pair.
 #[doc(hidden)]
-pub unsafe extern "C" fn read_box_for<T: ReadObject + __NcBoxConstructor>(source: ComRaw<IObjectReaderAbi>, out: *mut ComRaw<IUnknown>) -> NcStatus {
+pub unsafe extern "C" fn read_box_for<T: Persisted + __NcBoxConstructor>(source: ComRaw<IObjectReaderAbi>, out: *mut ComRaw<IUnknown>) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
@@ -367,9 +390,9 @@ pub unsafe extern "C" fn read_box_for<T: ReadObject + __NcBoxConstructor>(source
 ///
 /// # Safety
 /// The raw source meets the native reader borrow contract for the call.
-unsafe fn read_from_source<T: ReadObject>(source: ComRaw<IObjectReaderAbi>) -> Result<T, NcStatus> {
+unsafe fn read_from_source<T: Persisted>(source: ComRaw<IObjectReaderAbi>) -> Result<T, NcStatus> {
     let interface = unsafe { ComMut::try_from_raw(source) }?;
-    T::read(&mut ObjectReader::new(interface))
+    ObjectReader::new(interface).read_value::<T>()
 }
 
 fn text(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
@@ -455,11 +478,11 @@ mod tests {
         }
     }
 
-    #[crate::com_object(interfaces(), neocogi_com = crate)]
+    #[crate::com_object(interfaces(), neocogi_com = crate, after_deserialize = Self::check)]
     struct Shared {
         gain: u16,
     }
-    #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate)]
+    #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate, after_deserialize = Self::check)]
     struct Boxed {
         gain: u16,
     }
@@ -501,50 +524,82 @@ mod tests {
         const __NC_PERSISTED_ROOT: usize = 3;
     }
 
-    impl ReadObject for PersistedGain {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (gain,) = Self::read_fields(reader)?;
-            Ok(Self { gain, cache: core::cell::Cell::new(None) })
+    impl Shared {
+        fn check(&mut self) -> Result<(), NcStatus> {
+            (self.gain == 7).then_some(()).ok_or(NC_E_INVALID_ARG)
         }
     }
 
-    fn validate_gain(reader: &mut ObjectReader<'_>, gain: u16) -> Result<(), NcStatus> {
-        if gain != 7 || reader.construction_context::<IUnknown>()?.is_some() {
-            return Err(NC_E_INVALID_ARG);
+    impl Boxed {
+        fn check(&mut self) -> Result<(), NcStatus> {
+            (self.gain == 7).then_some(()).ok_or(NC_E_INVALID_ARG)
         }
-        Ok(())
     }
 
-    impl ReadObject for Shared {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (gain,) = Self::read_fields(reader)?;
-            validate_gain(reader, gain)?;
-            Ok(Self { gain })
+    /// Each middle record contains a named Rust type. Rechecking from
+    /// each nested reader would traverse its schema three additional times.
+    #[cfg(feature = "std")]
+    #[test]
+    fn a_collection_checks_all_rust_definitions_once_per_object() {
+        use crate::persistence::schema::SUPPLIER_CHECKS;
+
+        #[crate::com_object(neocogi_com = crate)]
+        struct Element {
+            gain: PersistedGain,
         }
+        #[crate::com_object(neocogi_com = crate)]
+        struct Collection {
+            gain: Vec<Element>,
+        }
+
+        let mut scope = ScopedComObject::new(FieldSource(7, None));
+        let mut reader = ObjectReader::new(ScopedObjectReader::borrow_mut(&mut scope));
+        SUPPLIER_CHECKS.set(0);
+        let collection = reader.read_value::<Collection>().unwrap();
+        assert_eq!(collection.gain.len(), 3);
+        assert!(collection.gain.iter().all(|element| element.gain.gain == 7));
+        assert_eq!(SUPPLIER_CHECKS.get(), 1);
     }
-    impl ReadObject for Boxed {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (gain,) = Self::read_fields(reader)?;
-            validate_gain(reader, gain)?;
-            Ok(Self { gain })
+
+    #[test]
+    fn caught_reader_failure_stops_rust_callbacks_and_the_outer_read() {
+        struct NeverRead;
+        impl Persisted for NeverRead {
+            const TYPE: ValueType = ValueType::Unit;
+            fn write(&self, _: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+                unreachable!()
+            }
+            fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+                panic!("a failed reader must skip even a Rust-only constructor")
+            }
         }
+        let mut scope = ScopedComObject::new(FieldSource(7, None));
+        let mut reader = ObjectReader::new(ScopedObjectReader::borrow_mut(&mut scope));
+        assert!(reader.construction_context::<IUnknown>().unwrap().is_none());
+        let result = reader.record(1, |reader| {
+            let _ = reader.required::<()>("gain", |_| Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(reader.read_value::<NeverRead>().err(), Some(NC_E_OUT_OF_RANGE));
+            Ok(())
+        });
+        assert_eq!(result, Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(reader.read_value::<u16>(), Err(NC_E_OUT_OF_RANGE));
     }
 
     #[test]
     fn typed_option_and_array_use_the_scoped_decoder() {
-        use crate::persistence::PersistField;
+        use crate::persistence::Persisted;
 
         let mut some_scope = ScopedComObject::new(FieldSource(7, None));
         let some = ScopedObjectReader::borrow_mut(&mut some_scope);
         let mut reader = ObjectReader::new(some);
-        assert_eq!(Option::<u16>::read_field(&mut reader), Ok(Some(7)));
-        assert_eq!(<[u16; 3]>::read_field(&mut reader), Ok([7, 7, 7]));
-        assert_eq!(core::cell::Cell::<u16>::read_field(&mut reader).unwrap().get(), 7);
+        assert_eq!(Option::<u16>::read(&mut reader), Ok(Some(7)));
+        assert_eq!(<[u16; 3]>::read(&mut reader), Ok([7, 7, 7]));
+        assert_eq!(core::cell::Cell::<u16>::read(&mut reader).unwrap().get(), 7);
 
         let mut none_scope = ScopedComObject::new(FieldSource(0, None));
         let none = ScopedObjectReader::borrow_mut(&mut none_scope);
         let mut reader = ObjectReader::new(none);
-        assert_eq!(Option::<u16>::read_field(&mut reader), Ok(None));
+        assert_eq!(Option::<u16>::read(&mut reader), Ok(None));
         assert_eq!(
             reader.read_array::<u16, 2>(|_| panic!("array length must be checked before reading")),
             Err(NC_E_INVALID_ARG)

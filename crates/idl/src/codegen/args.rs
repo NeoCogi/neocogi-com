@@ -22,8 +22,6 @@ pub struct ObjectArgs {
     pub(crate) runtime_crate: Option<Path>,
     /// Selects the saved class identity or an ordinary live object.
     pub(crate) persist: ObjectPersistence,
-    /// Authorizes an automatically constructed ReadObject implementation.
-    pub(crate) restore: bool,
     /// Optional validation or cache rebuild on a complete private value.
     pub(crate) after_deserialize: Option<Path>,
 }
@@ -85,7 +83,6 @@ impl Parse for ObjectArgs {
         let mut primary = None;
         let mut ownership = None;
         let mut persist = None;
-        let mut restore = false;
         let mut after_deserialize = None;
 
         while !input.is_empty() {
@@ -138,10 +135,10 @@ impl Parse for ObjectArgs {
                     _ => return Err(syn::Error::new(policy.span(), "expected shared or exclusive ownership")),
                 });
             } else if keyword == "restore" {
-                if restore {
-                    return Err(syn::Error::new(keyword.span(), "duplicate restore"));
-                }
-                restore = true;
+                return Err(syn::Error::new(
+                    keyword.span(),
+                    "remove restore. Persisted classes now generate both write and read",
+                ));
             } else if keyword == "after_deserialize" {
                 if after_deserialize.is_some() {
                     return Err(syn::Error::new(keyword.span(), "duplicate after_deserialize"));
@@ -177,7 +174,7 @@ impl Parse for ObjectArgs {
             } else {
                 return Err(syn::Error::new(
                     keyword.span(),
-                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name or false, restore, after_deserialize = path, or neocogi_com = path",
+                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name or false, after_deserialize = path, or neocogi_com = path",
                 ));
             }
 
@@ -202,20 +199,14 @@ impl Parse for ObjectArgs {
             interfaces.insert(0, primary);
         }
 
-        if matches!(persist, Some(ObjectPersistence::Disabled)) && (restore || after_deserialize.is_some()) {
-            return Err(input.error("persist = false cannot be combined with restore or after_deserialize"));
-        }
-        if let Some(hook) = &after_deserialize {
-            if !restore {
-                return Err(syn::Error::new_spanned(hook, "after_deserialize requires restore"));
-            }
+        if let (Some(ObjectPersistence::Disabled), Some(hook)) = (&persist, &after_deserialize) {
+            return Err(syn::Error::new_spanned(hook, "persist = false excludes after_deserialize"));
         }
         Ok(Self {
             interfaces,
             runtime_crate,
             ownership: ownership.unwrap_or(ObjectOwnership::Shared),
             persist: persist.unwrap_or(ObjectPersistence::Implicit),
-            restore,
             after_deserialize,
         })
     }
@@ -251,7 +242,7 @@ fn disabled_persistence_excludes_saved_names_and_readers() {
     for invalid in [
         "persist = true",
         r#"persist = "app.Service", persist = false"#,
-        "persist = false, restore",
+        "restore",
         "after_deserialize = Self::check, persist = false",
     ] {
         assert!(syn::parse_str::<ObjectArgs>(invalid).is_err(), "{invalid}");

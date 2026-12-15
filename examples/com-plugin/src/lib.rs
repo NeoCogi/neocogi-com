@@ -13,7 +13,7 @@ use neocogi_com_sdk::{
     NcRawSharedOwner, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
 };
 use neocogi_com_sdk::persistence::{
-    IObjectReaderAbi, NcArcReadEntry, NcPersistenceConstructors, ObjectReader, ReadObject,
+    IObjectReaderAbi, NcArcReadEntry, NcPersistenceConstructors, ObjectReader,
 };
 use crate::contracts::{
     ExampleFactory, ExampleObject, ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, ExtentReport, ICompositionFactory, IEditableWidget,
@@ -38,7 +38,7 @@ struct DynamicExampleObject {
 }
 
 impl DynamicExampleObject {
-    /// Initializes the same private Rust value for ordinary construction and restore.
+    /// Initializes an ordinary object with the same transient defaults as the generated reader.
     fn new(extent: Extent, observer: Option<ComArc<IExtentObserverAbi>>) -> Self {
         Self { extent: Cell::new(extent), observer, source: OnceCell::new(), caption: RefCell::new(None) }
     }
@@ -54,13 +54,6 @@ impl DynamicExampleObject {
             value.source.set(owner.try_downgrade()?).map_err(|_| NC_E_INVALID_ARG)?;
         }
         Ok(owner)
-    }
-}
-
-impl ReadObject for DynamicExampleObject {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (extent,) = Self::read_fields(reader)?;
-        Ok(Self::new(extent.get(), reader.construction_context()?))
     }
 }
 
@@ -212,7 +205,11 @@ unsafe extern "C" fn read_extent(source: ComRaw<IObjectReaderAbi>, out: *mut NcR
     let read = || {
         // SAFETY: the caller lends a live exact scoped reader for this call.
         let source = unsafe { ComMut::try_from_raw(source) }?;
-        DynamicExampleObject::read(&mut ObjectReader::new(source))?.allocate()?.into_interface::<IUnknown>()
+        let mut reader = ObjectReader::new(source);
+        let mut value = reader.read_value::<DynamicExampleObject>()?;
+        // The caller supplies a fresh observer. Only the extent comes from the file.
+        value.observer = reader.construction_context()?;
+        value.allocate()?.into_interface::<IUnknown>()
     };
     match read() {
         Ok(owner) => {

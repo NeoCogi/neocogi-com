@@ -27,7 +27,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         )
         .to_compile_error();
     }
-    if generic && (matches!(args.persist, ObjectPersistence::Named(_)) || args.restore) {
+    if generic && (matches!(args.persist, ObjectPersistence::Named(_)) || args.after_deserialize.is_some()) {
         return syn::Error::new_spanned(&input.generics, "give the persisted specialization a named concrete COM struct").to_compile_error();
     }
     let generate_persistence = !generic && !matches!(args.persist, ObjectPersistence::Disabled);

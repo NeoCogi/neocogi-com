@@ -1,4 +1,4 @@
-//! Type-directed encoding and construction of individual persisted fields.
+//! Typed persistence of Rust values and COM object bodies.
 
 use super::{IPersistableAbi, ObjectReader, ObjectWriter, WeakSlot};
 use crate::__alloc::{string::String, vec::Vec};
@@ -7,7 +7,7 @@ use crate::{ComArc, ComBox, ComInterface, ComOption, ComResult, IUnknown, NcGuid
 use core::cell::Cell;
 use neocogi_com::{ComOptionTag, ComResultTag};
 
-/// Describes a typed field and its exact stream operations.
+/// Describes one saved value and its paired stream operations.
 ///
 /// Generated classes and bound IDL values use this same implementation for
 /// their schema fingerprint, serialization and decoding. Derive this trait on
@@ -16,33 +16,35 @@ use neocogi_com::{ComOptionTag, ComResultTag};
 /// use the object writer's typed reference operations for every COM link and
 /// preserve all owning links and deferred weak assignments on reconstruction.
 /// Keep saved fields stable through both save passes, including reentry.
-pub trait PersistField: Sized {
-    /// Resolved type of this field.
+/// During construction keep all returned owners private until the complete
+/// graph succeeds. The host assigns weak fields after all owners exist.
+pub trait Persisted: Sized {
+    /// Declared type when this value occurs inline. COM owners carry their own class identity.
     const TYPE: ValueType;
-    /// Writes exactly one value inside its caller's field or sequence element.
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus>;
-    /// Reads exactly one value inside its caller's field or sequence element.
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
+    /// Writes exactly one value in the current object, field or element scope.
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus>;
+    /// Reads exactly one value in the current object, field or element scope.
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
 }
 
 /// Selects the generated alternate representation for a value containing weak fields.
 #[doc(hidden)]
 pub trait __NcWeakField {
     /// Same NCIDL value with deferred-assignment slots in place of weak tokens.
-    type Field: PersistField;
+    type Field: Persisted;
 }
 
 /// Uses the format's existing typed codec for primitive values.
 macro_rules! primitive_fields {
     ($($ty:ty => $descriptor:expr),* $(,)?) => { $(
-        impl PersistField for $ty {
+        impl Persisted for $ty {
             const TYPE: ValueType = $descriptor;
 
-            fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+            fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
                 writer.write_primitive(self)
             }
 
-            fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
                 reader.read_primitive()
             }
         }
@@ -67,68 +69,68 @@ primitive_fields!(
     String => ValueType::Text,
 );
 
-impl<T: PersistField> PersistField for Option<T> {
+impl<T: Persisted> Persisted for Option<T> {
     const TYPE: ValueType = ValueType::Option(&T::TYPE);
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         write_option(self.as_ref(), writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         if reader.variant(ComOption::<T>::__NC_CASES)? == ComOptionTag::None as u32 {
             Ok(None)
         } else {
-            reader.with_value(T::read_field).map(Some)
+            reader.with_value(<T as Persisted>::read).map(Some)
         }
     }
 }
 
-impl<T: PersistField, E: PersistField> PersistField for Result<T, E> {
+impl<T: Persisted, E: Persisted> Persisted for Result<T, E> {
     const TYPE: ValueType = ValueType::Result(&T::TYPE, &E::TYPE);
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         write_result(self.as_ref(), writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         const OK: u32 = ComResultTag::Ok as u32;
         const ERR: u32 = ComResultTag::Err as u32;
         match reader.variant(ComResult::<T, E>::__NC_CASES)? {
-            OK => reader.with_value(T::read_field).map(Ok),
-            ERR => reader.with_value(E::read_field).map(Err),
+            OK => reader.with_value(<T as Persisted>::read).map(Ok),
+            ERR => reader.with_value(<E as Persisted>::read).map(Err),
             _ => Err(crate::NC_E_INVALID_TAG),
         }
     }
 }
 
 /// The core COM enum and Rust `Option` share the same saved field shape.
-impl<T: PersistField> PersistField for ComOption<T> {
+impl<T: Persisted> Persisted for ComOption<T> {
     const TYPE: ValueType = Option::<T>::TYPE;
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         write_option(self.as_ref().into(), writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        Option::<T>::read_field(reader).map(Into::into)
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        Option::<T>::read(reader).map(Into::into)
     }
 }
 
 /// The core COM enum and Rust `Result` share the same saved field shape.
-impl<T: PersistField, E: PersistField> PersistField for ComResult<T, E> {
+impl<T: Persisted, E: Persisted> Persisted for ComResult<T, E> {
     const TYPE: ValueType = Result::<T, E>::TYPE;
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         write_result(self.as_ref().into(), writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        Result::<T, E>::read_field(reader).map(Into::into)
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        Result::<T, E>::read(reader).map(Into::into)
     }
 }
 
 /// Writes the selected optional case without cloning or retaining its field.
-fn write_option<T: PersistField>(value: Option<&T>, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+fn write_option<T: Persisted>(value: Option<&T>, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
     let cases = ComOption::<T>::__NC_CASES;
     match value {
         None => {
@@ -139,72 +141,72 @@ fn write_option<T: PersistField>(value: Option<&T>, writer: &mut ObjectWriter<'_
         Some(value) => {
             let ordinal = ComOptionTag::Some as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |writer| value.write_field(writer))
+            writer.variant(ordinal, name, has_payload, |writer| <T as Persisted>::write(value, writer))
         }
     }
 }
 
 /// Writes the selected result case without cloning or retaining its field.
-fn write_result<T: PersistField, E: PersistField>(value: Result<&T, &E>, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+fn write_result<T: Persisted, E: Persisted>(value: Result<&T, &E>, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
     let cases = ComResult::<T, E>::__NC_CASES;
     match value {
         Ok(value) => {
             let ordinal = ComResultTag::Ok as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |writer| value.write_field(writer))
+            writer.variant(ordinal, name, has_payload, |writer| <T as Persisted>::write(value, writer))
         }
         Err(error) => {
             let ordinal = ComResultTag::Err as u32;
             let (name, has_payload) = cases[ordinal as usize];
-            writer.variant(ordinal, name, has_payload, |writer| error.write_field(writer))
+            writer.variant(ordinal, name, has_payload, |writer| <E as Persisted>::write(error, writer))
         }
     }
 }
 
-impl<T: PersistField> PersistField for Vec<T> {
+impl<T: Persisted> Persisted for Vec<T> {
     const TYPE: ValueType = ValueType::Sequence(&T::TYPE);
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         write_sequence(self, writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        reader.read_vec(T::read_field)
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        reader.read_vec(<T as Persisted>::read)
     }
 }
 
-impl<T: PersistField, const N: usize> PersistField for [T; N] {
+impl<T: Persisted, const N: usize> Persisted for [T; N] {
     const TYPE: ValueType = {
         assert!(N <= u32::MAX as usize, "persisted array length exceeds u32");
         ValueType::Array(&T::TYPE, N as u32)
     };
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         write_sequence(self, writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        reader.read_array(T::read_field)
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        reader.read_array(<T as Persisted>::read)
     }
 }
 
-impl<T: Copy + PersistField> PersistField for Cell<T> {
+impl<T: Copy + Persisted> Persisted for Cell<T> {
     const TYPE: ValueType = T::TYPE;
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
-        self.get().write_field(writer)
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+        <T as Persisted>::write(&self.get(), writer)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        T::read_field(reader).map(Self::new)
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        <T as Persisted>::read(reader).map(Self::new)
     }
 }
 
 /// Writes each element once using the exact sequence count.
-fn write_sequence<T: PersistField>(values: &[T], writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+fn write_sequence<T: Persisted>(values: &[T], writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
     writer.sequence(values.len(), |writer| {
         for value in values {
-            writer.element(|writer| value.write_field(writer))?;
+            writer.element(|writer| <T as Persisted>::write(value, writer))?;
         }
         Ok(())
     })
@@ -220,42 +222,42 @@ const fn interface<I: ComInterface>() -> InterfaceIdentity {
     InterfaceIdentity { iid: identity.iid, abi_signature }
 }
 
-impl<I: ComInterface + __NcSupportedBy<IUnknown>> PersistField for ComArc<I> {
+impl<I: ComInterface + __NcSupportedBy<IUnknown>> Persisted for ComArc<I> {
     const TYPE: ValueType = ValueType::Object(interface::<I>());
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         writer.write_arc(self)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         reader.read_arc()
     }
 }
 
-impl<I> PersistField for ComBox<I>
+impl<I> Persisted for ComBox<I>
 where
     I: ComInterface + __NcSupportedBy<IUnknown>,
     IPersistableAbi: __NcSupportedBy<I>,
 {
     const TYPE: ValueType = ValueType::BoxedObject(interface::<I>());
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         writer.write_box(self)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         reader.read_box()
     }
 }
 
-impl<I: ComInterface + __NcSupportedBy<IUnknown> + 'static> PersistField for WeakSlot<I> {
+impl<I: ComInterface + __NcSupportedBy<IUnknown> + 'static> Persisted for WeakSlot<I> {
     const TYPE: ValueType = ValueType::WeakObject(interface::<I>());
 
-    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         writer.write_weak_slot(self)
     }
 
-    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         reader.read_weak()
     }
 }

@@ -60,6 +60,10 @@ fn ordinary_cargo_builds_a_relocatable_monolith() {
     assert_eq!(std::fs::read_dir(monolith_stage.path()).unwrap().count(), 1);
 }
 #[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos", windows))]
+#[path = "../support/notification_channel.rs"]
+mod notification_channel;
+
+#[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos", windows))]
 mod mixed_persistence {
     use super::{cargo, run};
     use std::{
@@ -68,13 +72,13 @@ mod mixed_persistence {
     };
     use neocogi_com_sdk::{
         ComArc, ComBox, ComObject, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NcValueRef, com_object,
-        persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc, save_arc},
+        persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc, restore_arc_with_context, save_arc},
         serialization::{Format, Limits},
     };
     use neocogi_example_com_host::contracts::{ExampleFactoryAbi, ExampleObjectAbi, Extent, ExtentBinding};
 
     /// The executable can name the two published interfaces and stores their owners.
-    #[com_object(restore, persist = "nc.tests.MixedPluginObjects")]
+    #[com_object(persist = "nc.tests.MixedPluginObjects")]
     struct Mixed {
         example: ComArc<ExampleObjectAbi>,
         inline: ComBox<IUnknown>,
@@ -82,13 +86,13 @@ mod mixed_persistence {
     }
 
     /// Its Arc field is first encountered through an inline object.
-    #[com_object(ownership = exclusive, restore, persist = "nc.tests.InlinePeer")]
+    #[com_object(ownership = exclusive, persist = "nc.tests.InlinePeer")]
     struct InlinePeer {
         peer: ComArc<IUnknown>,
     }
 
     /// A separately compiled producer for the private native peer's saved schema.
-    #[com_object(restore, persist = "nc.tests.PrivatePeerValue")]
+    #[com_object(persist = "nc.tests.PrivatePeerValue")]
     struct LinkedPeerValue {
         value: u16,
     }
@@ -175,7 +179,7 @@ mod mixed_persistence {
         assert_eq!(linked_peer.com_typeid(), peer_id);
         let native_peer = peer_object.try_clone().unwrap();
         let root = ComArc::<IUnknown>::new(Mixed {
-            example: example_object,
+            example: example_object.try_clone().unwrap(),
             peer_alias: peer_object.try_clone().unwrap(),
             inline: ComBox::new(InlinePeer { peer: peer_object }),
         });
@@ -194,6 +198,26 @@ mod mixed_persistence {
             let native_copy = restore_arc::<IUnknown>(&format, &registry, &linked_bytes, limits).unwrap();
             assert_eq!(native_copy.com_typeid(), peer_id);
             assert_eq!(save_arc(&format, &registry, &native_copy, limits).unwrap(), linked_bytes);
+            // The saved extent is shared by both loads. Each live observer
+            // must see only the instance restored with its own context.
+            let saved = save_arc(&format, &registry, &example_object, limits).unwrap();
+            let load = || {
+                let (observer, messages) = super::notification_channel::channel();
+                let context = observer.query::<IUnknown>().unwrap();
+                let object = restore_arc_with_context::<ExampleObjectAbi>(&format, &registry, &saved, Some(&context), limits).unwrap();
+                assert_eq!(object.extent().unwrap(), extent);
+                assert_eq!(save_arc(&format, &registry, &object, limits).unwrap(), saved);
+                (object, messages)
+            };
+            let (left, left_messages) = load();
+            let (right, right_messages) = load();
+            left.resize(Extent { width: 11, height: 22 }).unwrap();
+            assert!(left_messages.try_recv().unwrap().source.same_object(&left.downgrade()));
+            assert!(right_messages.try_recv().is_err());
+            right.resize(Extent { width: 33, height: 44 }).unwrap();
+            assert!(right_messages.try_recv().unwrap().source.same_object(&right.downgrade()));
+            assert!(left_messages.try_recv().is_err());
+
             let bytes = save_arc(&format, &registry, &root, limits).unwrap();
             let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
             // SAFETY: the shared root was produced by the exact registered Mixed reader.

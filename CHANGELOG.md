@@ -12,10 +12,11 @@ Use the SDK release tags for the full historical ABI specifications.
   expanded limits record with a decoded text byte bound. Regenerate affected
   consumers and rebuild the host, implementations and plugins together.
 
-- Derive `PersistField` for ordinary Rust records and enums inside COM
-  classes. Use `#[com_object(restore)]` for generated construction and
-  `after_deserialize` for optional cache initialization. Existing NCIDL
-  values and COM classes retain their saved representation.
+- **ABI v4 WIP** pairs generated reads and writes with one Rust `Persisted`
+  trait. Concrete COM classes get both automatically. Derive the trait on
+  inline Rust records and enums. Use `after_deserialize` for cache setup.
+  Live resources with `persist = false` use ordinary class GUIDs and omit
+  the `IPersistable` interface and saved schema.
 
 - **ABI v4 WIP** requires two stable graph save passes for all formats. The host
   opens the serializer after traversal and checks ordered box classes and weak

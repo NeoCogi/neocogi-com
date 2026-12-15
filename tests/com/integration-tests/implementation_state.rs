@@ -308,7 +308,7 @@ mod generic_constructor_names {
     #[cfg(feature = "runtime")]
     #[test]
     fn named_concrete_specializations_restore_their_own_behavior() {
-        use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, ObjectReader, ReadObject, restore_arc, save_arc};
+        use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc, save_arc};
         use neocogi_com_sdk::serialization::Limits;
 
         macro_rules! saved_counter {
@@ -326,13 +326,6 @@ mod generic_constructor_names {
                     fn set_value(&self, value: u32) -> Result<(), NcStatus> {
                         self.value.set(value);
                         Ok(())
-                    }
-                }
-
-                impl ReadObject for $class {
-                    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-                        let (value,) = Self::read_fields(reader)?;
-                        Ok(Self { value })
                     }
                 }
             };

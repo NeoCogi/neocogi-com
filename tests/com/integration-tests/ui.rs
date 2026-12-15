@@ -3,7 +3,6 @@ fn ui_errors_are_stable() {
     let t = trybuild::TestCases::new();
     t.pass("integration-tests/ui/class_generic_owned.rs");
     t.compile_fail("integration-tests/ui/object_ownership_invalid.rs");
-    t.compile_fail("integration-tests/ui/object_no_default_constructor.rs");
     t.pass("integration-tests/ui/object_ordinary_interface.rs");
     t.pass("integration-tests/ui/idl_metadata_static.rs");
     t.compile_fail("integration-tests/ui/idl_metadata_nonstatic_name.rs");
@@ -50,12 +49,20 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
                 ("E0277", "failure: Result<u32, Missing>"),
                 ("E0277", "weak: ComWeak<IUnknown>"),
                 ("E0277", "skipped: NoDefault"),
-            ].as_slice(),
+            ]
+            .as_slice(),
+        ),
+        (
+            "live_registration",
+            [("E0277", "registry.register_arc::<Live>()"), ("E0277", "registry.register_box::<Session>()")].as_slice(),
         ),
         (
             "object_ownership_constructors",
             [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0277", "ComArc::<IUnknown>::new(Widget)")].as_slice(),
         ),
+        // Some compilers suggest Persisted::read here. The class must still
+        // have no implicit zero-argument constructor.
+        ("object_no_default_constructor", [("E0599", "Object::create()")].as_slice()),
         (
             "object_no_cyclic_constructor",
             [("E0599", "ComArc::<IUnknown>::new_cyclic"), ("E0599", "ComBox::<IUnknown>::new_cyclic")].as_slice(),
@@ -72,7 +79,7 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
         ("query_ref_thread_affinity", [("E0277", "owner.query_ref")].as_slice()),
     ];
     let mut manifest = format!(
-        "[package]\nname='ownership-rejections'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={:?}}}\n",
+        "[package]\nname='ownership-rejections'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={:?},features=['runtime']}}\n",
         owner.join("../../crates/com"),
     );
     for (name, _) in &cases {
@@ -111,7 +118,14 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             // require a Send/Sync rejection, not another trait error at the call.
             let expected_bound = reason != "E0277"
                 || (name == "persist_field_missing"
-                    && error["message"].as_str().unwrap().contains(if expression.contains("NoDefault") { "Default" } else { "PersistField" }))
+                    && error["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains(if expression.contains("NoDefault") { "Default" } else { "Persisted" }))
+                || (name == "live_registration"
+                    && ["Persisted", "IPersistable"]
+                        .iter()
+                        .any(|bound| error["message"].as_str().unwrap().contains(bound)))
                 || (name == "object_ownership_constructors"
                     && error["message"].as_str().unwrap().contains(if expression.contains("ComBox") {
                         "__NcBoxConstructor"
@@ -141,14 +155,12 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             assert_eq!(errors.len(), expected.len(), "unexpected compiler errors: {diagnostics}");
         }
         assert!(
-            errors
-                .iter()
-                .all(|error| {
-                    // rustc may additionally report the same trait bound on
-                    // generated method bodies. Still require every field below.
-                    expected.iter().any(|(reason, expression)| matches(error, reason, expression))
-                        || (name == "persist_field_missing" && (matches(error, "E0277", "#[com_object]") || matches(error, "E0277", "#[derive(PersistField)]")))
-                }),
+            errors.iter().all(|error| {
+                // rustc may additionally report the same trait bound on
+                // generated method bodies. Still require every field below.
+                expected.iter().any(|(reason, expression)| matches(error, reason, expression))
+                    || (name == "persist_field_missing" && (matches(error, "E0277", "#[com_object]") || matches(error, "E0277", "#[derive(Persisted)]")))
+            }),
             "unrelated compiler errors: {diagnostics}"
         );
         for (reason, expression) in expected {

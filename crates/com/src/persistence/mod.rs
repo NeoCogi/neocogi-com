@@ -1,8 +1,7 @@
 //! Typed persistence for shared and boxed COM objects.
 //!
-//! Concrete Rust classes receive `IPersistable::write` from `com_object`.
-//! Applications opt into generated construction with `restore` or implement
-//! the associated `ReadObject::read` for custom setup.
+//! Concrete persisted classes receive both typed operations from `com_object`.
+//! The generated `IPersistable::write` borrows the stream for the same writer.
 //! Runtime operations accept an explicit format and constructor registry.
 
 pub use neocogi_com::persistence::*;
@@ -19,7 +18,7 @@ pub use runtime_api::{ObjectFactoryRegistry, restore_arc, restore_arc_with_conte
 #[cfg(feature = "alloc")]
 mod fields;
 #[cfg(feature = "alloc")]
-pub use fields::PersistField;
+pub use fields::Persisted;
 #[cfg(feature = "alloc")]
 #[doc(hidden)]
 pub use fields::__NcWeakField;
@@ -27,7 +26,7 @@ pub use fields::__NcWeakField;
 #[cfg(feature = "alloc")]
 mod object_stream;
 #[cfg(feature = "alloc")]
-pub use object_stream::{ObjectReader, ObjectWriter, ReadObject, read_arc_for, read_box_for};
+pub use object_stream::{ObjectReader, ObjectWriter, read_arc_for, read_box_for};
 #[cfg(feature = "alloc")]
 mod weak_slot;
 #[cfg(feature = "alloc")]

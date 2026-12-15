@@ -5,12 +5,21 @@ use crate::{
     ComArc, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, IUnknownVTable, NcObjectUnknownVTable, NcStatus, __ComBoxedInner, __ComSharedInner,
     __NcBoxConstructor, __NcSharedConstructor, __NcSupportedBy,
 };
-use super::{IObjectWriterAbi, IPersistable, IPersistableVTable, IPersistableVtblFor, ObjectReader, ReadObject};
+use super::{IObjectWriterAbi, IPersistable, IPersistableVTable, IPersistableVtblFor, ObjectReader, ObjectWriter, Persisted};
 
 /// Supplies an independent IPersistable implementation for a test class.
 pub trait WriteFixture: ComObject {
     /// Writes through the same ABI scope passed to a generated provider.
     fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus>;
+
+    /// Tests with an independent reader can check a generated writer against
+    /// the actual stream protocol. Most fixtures use the generated reader.
+    fn read_fixture(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>
+    where
+        Self: Persisted,
+    {
+        <Self as Persisted>::read(reader)
+    }
 }
 
 /// Uses the fixture value's generated schema and an independent writer.
@@ -63,9 +72,17 @@ unsafe impl<T: WriteFixture, const BOXED: bool> ComObject for ManualWriter<T, BO
     }
 }
 
-impl<T: ReadObject + WriteFixture, const BOXED: bool> ReadObject for ManualWriter<T, BOXED> {
+// Inline use preserves the fixture's ordinary record. Only the COM
+// implementation above deliberately replaces the provider's writer.
+impl<T: Persisted + WriteFixture, const BOXED: bool> Persisted for ManualWriter<T, BOXED> {
+    const TYPE: crate::idl_metadata::ValueType = T::TYPE;
+
+    fn write(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+        <T as Persisted>::write(&self.0, writer)
+    }
+
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        T::read(reader).map(Self)
+        T::read_fixture(reader).map(Self)
     }
 }
 

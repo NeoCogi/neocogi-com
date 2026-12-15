@@ -7,7 +7,7 @@ use core::{
 use std::vec::Vec;
 use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
 use crate::{ComArc, IUnknown, NcStatus, RegisteredPlugin, RuntimeHandle, NC_E_POINTER};
-use super::{IPersistable, NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors, ReadObject, read_arc_for, read_box_for};
+use super::{IPersistable, NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors, Persisted, read_arc_for, read_box_for};
 use super::GraphLimits;
 use crate::{
     BoxBorrow, ComBox, ComInterface, ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, __NcSupportedBy,
@@ -31,7 +31,7 @@ pub struct ObjectFactoryRegistry {
 
 impl ObjectFactoryRegistry {
     /// Registers the current schema and receiver-free constructor of a shared class.
-    pub fn register_arc<T: ReadObject + IPersistable + crate::ComObject + crate::__NcSharedConstructor>(&mut self) -> Result<(), NcStatus> {
+    pub fn register_arc<T: Persisted + IPersistable + crate::ComObject + crate::__NcSharedConstructor>(&mut self) -> Result<(), NcStatus> {
         let row = NcArcReadEntry {
             type_info: crate::__ComSharedInner::<T>::type_info(),
             saved_alias: crate::NC_GUID_NIL,
@@ -45,7 +45,7 @@ impl ObjectFactoryRegistry {
     }
 
     /// Registers the current schema and receiver-free constructor of a boxed class.
-    pub fn register_box<T: ReadObject + IPersistable + crate::ComObject + crate::__NcBoxConstructor>(&mut self) -> Result<(), NcStatus> {
+    pub fn register_box<T: Persisted + IPersistable + crate::ComObject + crate::__NcBoxConstructor>(&mut self) -> Result<(), NcStatus> {
         let row = NcBoxReadEntry {
             type_info: crate::__ComBoxedInner::<T>::type_info(),
             saved_alias: crate::NC_GUID_NIL,

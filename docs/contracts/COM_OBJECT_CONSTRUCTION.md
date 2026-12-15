@@ -6,21 +6,27 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 
 ## Reading a saved object
 
-A concrete `#[com_object(restore)]` generates a receiver-free
-`ReadObject::read`. It reads the included fields, defaults the skipped
-fields and constructs a complete Rust value. With
-`after_deserialize = Self::rebuild`, a function of type
-`fn(&mut Self) -> Result<(), NcStatus>` runs on that value before owner
-allocation. This hook can compute caches or reject a value already safe
-to drop. It must preserve saved ownership, keep the object private and
-leave deferred weak slots alone. The host binds them after all owners exist.
+By default a concrete `#[com_object]` implements `Persisted`. The macro writes
+and reads the same fields. It initializes skipped fields with `Default` and
+constructs a complete Rust value. With `after_deserialize = Self::rebuild`,
+a function of type `fn(&mut Self) -> Result<(), NcStatus>` runs on that value
+before owner allocation. It may compute caches or reject a value already safe
+to drop. It must preserve saved fields, keep the object private and leave
+deferred weak slots alone. The host binds them after all owners exist.
 
-Implement `ReadObject` explicitly if establishing an invariant before
-constructing the value, obtaining a service or initializing non-default
-state requires application code. Calls to `register_arc` and `register_box`
-remain explicit. Both generated and custom readers use the same owner
-allocation path. Inline `PersistField` values are constructed in their own
-defining crate. No concrete Rust layout crosses a COM call.
+Use `persist = false` for live resources with no saved representation.
+The application explicitly registers a shared or boxed constructor for each
+persisted class it uses. When a native constructor also needs a live service,
+it can decode the record with `reader.read_value::<T>()` and obtain a service
+from `reader.construction_context()` before allocation. See the
+[plugin example](../../examples/com-plugin/src/lib.rs).
+
+A bare Rust field of type `T` uses `T::TYPE` for its inline definition, even
+when `T` implements COM interfaces. Its enclosing object owns that value
+directly. `ComArc<I>` saves a reference to a shared definition, `ComBox<I>`
+saves an exclusive object inline and `WeakSlot<I>` saves a weak reference to
+an owned target. The class GUID comes from the owner's class table.
+No private Rust layout crosses a COM call.
 
 ## Construction and exposure
 

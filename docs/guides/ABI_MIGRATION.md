@@ -39,11 +39,18 @@ declaration order and can forward it through an ordinary call. A native
 implementation receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-For persistence, `#[com_object]` supplies the concrete Rust class's writer.
-Use `persist = "app.Class"` to keep a stable class name across Rust refactors.
-Replace a forwarding `IPersistable::write` implementation with the generated
-writer. Implement `ReadObject::read` as a receiver-free constructor using
-`Self::read_fields`. Register the reader using
+**🟥 ABI v4 WIP change** Classes declared with `persist = false` use the
+ordinary class GUID, advertise no `IPersistable` interface and carry no
+schema. This includes the JSON and NCB sessions. Rebuild all providers
+and consumers together. Native signatures and layouts are unchanged.
+
+Concrete `#[com_object]` declarations now generate both directions by default.
+Remove the `restore` flag and any `ReadObject` implementation. Replace
+`PersistField` with `Persisted` on inline values. In provider callbacks
+use `reader.read_value::<T>()` to obtain the complete private value, then
+attach any caller-provided services. Use `after_deserialize` for cache setup.
+Keep `persist = "app.Class"` for stable class names across Rust refactors.
+Regenerate Rust bindings and register the constructor using
 `ObjectFactoryRegistry::register_arc`, `register_box`, or an explicit provider
 table. Supply the same selected format to `save_arc` or `save_box` and the
 corresponding restore function. Native callers pass the format and live owner

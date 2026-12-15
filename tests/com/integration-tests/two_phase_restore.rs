@@ -2,11 +2,11 @@
 //! must fail validation before the first application constructor runs.
 
 use neocogi_com_sdk::{
-    ComArc, ComBox, IUnknown, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcGuid, NcStatus, PersistField, SharedBorrow, com_object,
-    guid_from_qualified_name,
+    ComArc, ComBox, IUnknown, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcGuid, NcStatus, Persisted, SharedBorrow, com_object,
+    guid_from_qualified_name, ComRaw, NcRawSharedOwner, NC_GUID_NIL, __ComBoxedInner, __ComSharedInner,
     persistence::{
-        GraphLimits, IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, ObjectFactoryRegistry, ObjectReader, ReadObject, WeakSlot, restore_arc,
-        restore_box, save_arc,
+        GraphLimits, IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, ObjectFactoryRegistry, IObjectReaderAbi, NcArcReadEntry, NcBoxReadEntry,
+        NcPersistenceConstructors, read_arc_for, read_box_for, WeakSlot, restore_arc, restore_box, save_arc,
     },
     serialization::{Format, Limits},
 };
@@ -55,7 +55,7 @@ impl IWeakAssignment for Inline {
 }
 
 /// Different payload shapes exercise the cursor within a counted sequence.
-#[derive(PersistField)]
+#[derive(Persisted)]
 enum Item {
     Empty,
     Id(NcGuid),
@@ -74,23 +74,25 @@ struct Root {
     tail: [u8; 2],
 }
 
-/// Instrument every reader, including those for the complete earlier definitions.
-macro_rules! count_reads {
-    ($ty:ty, $($field:ident),+) => {
-        impl ReadObject for $ty {
-            fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-                READS.set(READS.get() + 1);
-                let ($($field,)+) = Self::read_fields(reader)?;
-                Ok(Self { $($field,)+ })
-            }
+/// Count the native entry itself, including attempts that fail on the very
+/// first field. A successful rebuild hook would miss those attempts.
+macro_rules! counted_entry {
+    ($ty:ty, $row:ident, $storage:ident, $read:ident, $owner:ty) => {{
+        // SAFETY: the host supplies the reader and the writable result slot
+        // corresponding to this registered class and ownership policy.
+        unsafe extern "C" fn counted(source: ComRaw<IObjectReaderAbi>, out: *mut $owner) -> NcStatus {
+            READS.set(READS.get() + 1);
+            unsafe { $read::<$ty>(source, out) }
         }
-    };
+        $row {
+            type_info: $storage::<$ty>::type_info(),
+            saved_alias: NC_GUID_NIL,
+            input_schema: core::ptr::null(),
+            input_schema_len: 0,
+            read: Some(counted),
+        }
+    }};
 }
-count_reads!(Target, label);
-count_reads!(Other, label);
-count_reads!(Inline, label);
-count_reads!(Spare, label);
-count_reads!(Root, target, other, selected, inline, spare, items, tail);
 
 /// The four strings total six UTF-8 bytes. No individual string reaches five.
 const TEXT_BYTES: usize = "é".len() + "x".len() + "中".len();
@@ -99,11 +101,25 @@ const TEXT_BYTES: usize = "é".len() + "x".len() + "中".len();
 fn fixture() -> (ObjectFactoryRegistry, ComArc<IUnknown>) {
     let runtime = neocogi_com_host::initialize_runtime();
     let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
-    registry.register_arc::<Target>().unwrap();
-    registry.register_arc::<Other>().unwrap();
-    registry.register_arc::<Root>().unwrap();
-    registry.register_box::<Inline>().unwrap();
-    registry.register_box::<Spare>().unwrap();
+    let arcs = [
+        counted_entry!(Target, NcArcReadEntry, __ComSharedInner, read_arc_for, NcRawSharedOwner<IUnknown>),
+        counted_entry!(Other, NcArcReadEntry, __ComSharedInner, read_arc_for, NcRawSharedOwner<IUnknown>),
+        counted_entry!(Root, NcArcReadEntry, __ComSharedInner, read_arc_for, NcRawSharedOwner<IUnknown>),
+    ];
+    let boxes = [
+        counted_entry!(Inline, NcBoxReadEntry, __ComBoxedInner, read_box_for, ComRaw<IUnknown>),
+        counted_entry!(Spare, NcBoxReadEntry, __ComBoxedInner, read_box_for, ComRaw<IUnknown>),
+    ];
+    let provider = NcPersistenceConstructors {
+        size: size_of::<NcPersistenceConstructors>(),
+        plugin_id: guid_from_qualified_name("validate.Provider"),
+        arcs: arcs.as_ptr(),
+        arc_count: arcs.len(),
+        boxes: boxes.as_ptr(),
+        box_count: boxes.len(),
+    };
+    // SAFETY: import copies the rows. All callbacks and class tables are static.
+    unsafe { registry.import_static(&provider) }.unwrap();
     let target = ComArc::<IWeakAssignmentAbi>::new(Target { label: "é".into() });
     let root = Root {
         selected: WeakSlot::try_new(Some(target.try_downgrade().unwrap())).unwrap(),

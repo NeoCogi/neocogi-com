@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use neocogi_com_sdk::{ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputBuffer, __ComSharedInner, com_object, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter,
-    ReadObject, WeakSlot, read_arc_for, restore_arc,
+    Persisted, WeakSlot, read_arc_for, restore_arc,
     restore_arc_with_context, restore_box, save_arc, save_box, test_support::{ManualWriter, WriteFixture},
 };
 use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializationOutputAbi, ISerializerAbi, Limits, Serializer};
@@ -28,14 +28,14 @@ struct Leaf {
     context: Option<ComArc<INcBytesAbi>>,
 }
 
-#[com_object(persist = "proof.GraphRoot")]
+#[com_object(persist = "proof.GraphRoot", after_deserialize = count_construction)]
 struct Root {
     first: ComArc<IUnknown>,
     second: ComArc<IUnknown>,
     inline: ComBox<IUnknown>,
 }
 
-#[com_object(ownership = exclusive, persist = "proof.BoxedValue")]
+#[com_object(ownership = exclusive, persist = "proof.BoxedValue", after_deserialize = count_construction)]
 struct Boxed {
     gain: u16,
 }
@@ -77,9 +77,18 @@ fn nested_arc(owner: ComArc<IUnknown>) -> NestedArc {
     thirty_two(sixteen(eight(owner)))
 }
 
+/// Counts successful constructions in the independent graph fixture.
+fn count_construction<T>(_: &mut T) -> Result<(), NcStatus> {
+    CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+}
+
 macro_rules! persistence_facet {
-    ($($ty:ty $(=> $inspect_drop:expr)?),*) => {$(
+    ($($ty:ty $(=> $inspect_drop:expr, $read:expr)?),*) => {$(
         impl WriteFixture for $ty {
+                $(fn read_fixture(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+                    ($read)(reader)
+                })?
                 fn write_fixture(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
                     WRITES.fetch_add(1, Ordering::Relaxed);
                     match WRITE_FAULT.load(Ordering::Relaxed) {
@@ -121,44 +130,14 @@ persistence_facet!(
         if leaf.parent.get().is_some() {
             BOUND_WEAKS_AT_DROP.fetch_add(1, Ordering::Relaxed);
         }
+    }, |reader: &mut ObjectReader<'_>| {
+        let mut leaf = <Leaf as Persisted>::read(reader)?;
+        leaf.context = reader.construction_context()?;
+        count_construction(&mut leaf)?;
+        Ok(leaf)
     },
     Root, Boxed, EmptyLeaf, NestedRoot
 );
-
-impl ReadObject for Leaf {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (parent,) = Self::read_fields(reader)?;
-        let context = reader.construction_context()?;
-        CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed);
-        Ok(Self { parent, context })
-    }
-}
-impl ReadObject for Root {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (first, second, inline) = Self::read_fields(reader)?;
-        CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed);
-        Ok(Self { first, second, inline })
-    }
-}
-impl ReadObject for Boxed {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (gain,) = Self::read_fields(reader)?;
-        CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed);
-        Ok(Self { gain })
-    }
-}
-impl ReadObject for EmptyLeaf {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        Self::read_fields(reader)?;
-        Ok(Self {})
-    }
-}
-impl ReadObject for NestedRoot {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (first, nested, too_deep) = Self::read_fields(reader)?;
-        Ok(Self { first, nested, too_deep })
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Scenario {
@@ -500,7 +479,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
 /// count must fail before the array's declared arity is examined.
 #[test]
 fn fixed_array_checks_host_limit_before_typed_length() {
-    #[com_object(ownership = exclusive, persist = "proof.FixedArray", restore)]
+    #[com_object(ownership = exclusive, persist = "proof.FixedArray")]
     struct FixedArray {
         bytes: [u8; 2],
     }
@@ -549,13 +528,6 @@ mod string_scratch {
             if self.value.is_empty() {
                 EARLY_OWNER_DROPS.fetch_add(1, Ordering::Relaxed);
             }
-        }
-    }
-
-    impl ReadObject for ScratchString {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (value,) = Self::read_fields(reader)?;
-            Ok(Self { value })
         }
     }
 
@@ -684,12 +656,6 @@ mod class_catalog {
 
     macro_rules! empty_classes {
         ($($class:ty),+) => {$ (
-            impl ReadObject for $class {
-                fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-                    Self::read_fields(reader)?;
-                    Ok(Self {})
-                }
-            }
             impl Drop for $class {
                 fn drop(&mut self) {
                     VALUE_DROPS.set(VALUE_DROPS.get() + 1);
@@ -715,13 +681,6 @@ mod class_catalog {
     struct AliasRoot {
         erased: ComArc<IUnknown>,
         typed: ComArc<IWeakAssignmentAbi>,
-    }
-
-    impl ReadObject for AliasRoot {
-        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            let (erased, typed) = Self::read_fields(reader)?;
-            Ok(Self { erased, typed })
-        }
     }
 
     /// Registration fixtures describe alternate providers for the same saved
@@ -892,7 +851,7 @@ mod class_catalog {
             }
             Ok(())
         } else {
-            ArcWithFacet::read_fields(&mut ObjectReader::new(reader))
+            ObjectReader::new(reader).record(0, |_| Ok(()))
         }
     }
 

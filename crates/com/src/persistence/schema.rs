@@ -14,6 +14,12 @@ pub use suppliers::{check_suppliers, has_rust_values};
 #[cfg(feature = "alloc")]
 pub use validation::{RegisteredSchema, SchemaCase, SchemaField, SchemaIndex, SchemaRef, SchemaType};
 
+#[cfg(all(test, feature = "std", feature = "macros"))]
+std::thread_local! {
+    /// Count schema traversals independently of the number of live elements.
+    pub(super) static SUPPLIER_CHECKS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 /// Maximum number of named declarations visited for one persisted class.
 pub const MAX_SCHEMA_DEFINITIONS: usize = 256;
 /// Maximum number of bytes in one registered class description.

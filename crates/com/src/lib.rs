@@ -122,9 +122,9 @@ mod runtime_handle;
 pub use runtime_handle::RuntimeHandle;
 pub mod persistence;
 #[cfg(feature = "alloc")]
-pub use persistence::PersistField;
+pub use persistence::Persisted;
 #[cfg(all(feature = "alloc", feature = "macros"))]
-pub use neocogi_com_macros::PersistField;
+pub use neocogi_com_macros::Persisted;
 #[cfg(feature = "runtime")]
 mod runtime;
 

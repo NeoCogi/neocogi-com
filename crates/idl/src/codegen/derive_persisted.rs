@@ -2,16 +2,16 @@
 //! and let rustc resolve aliases, recursive types and application imports.
 
 use super::object_persistence::take_skip;
-use super::persist_field::{Case, Field, Stream};
+use super::persisted::{Case, Field, Stream, metadata};
 use super::util::{PrivateNames, sdk_crate_path, validate_no_generics};
 use proc_macro2::TokenStream;
-use quote::{quote, quote_spanned};
-use syn::{Data, DeriveInput, Error, Fields, LitStr, Member, Path, Result, ext::IdentExt, spanned::Spanned};
+use quote::quote;
+use syn::{Data, DeriveInput, Error, Fields, LitStr, Member, Path, Result, ext::IdentExt};
 
 /// Expands one concrete Rust struct or enum into its local schema and paired
 /// graph operations. The defining module has access to private members.
 pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
-    validate_no_generics(&input.generics, "PersistField derives")?;
+    validate_no_generics(&input.generics, "Persisted derives")?;
     let mut explicit = None;
     let mut sdk = None;
     for attr in &input.attrs {
@@ -35,7 +35,7 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
         } else if attr.path().is_ident("repr") {
             let repr = attr.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)?;
             if repr.iter().any(|item| item.path().is_ident("packed")) {
-                return Err(Error::new_spanned(attr, "PersistField requires aligned fields"));
+                return Err(Error::new_spanned(attr, "Persisted requires aligned fields"));
             }
         }
     }
@@ -59,7 +59,7 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
         }
         Data::Enum(data) => {
             if data.variants.is_empty() {
-                return Err(Error::new_spanned(name, "PersistField requires at least one variant"));
+                return Err(Error::new_spanned(name, "Persisted requires at least one variant"));
             }
             let mut cases = Vec::new();
             let mut descriptions = Vec::new();
@@ -107,7 +107,7 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
             let (write, read) = stream.variants(&cases);
             (quote!(#nc::idl_metadata::TypeShape::Enum(&[#(#descriptions,)*])), write, read)
         }
-        Data::Union(_) => return Err(Error::new_spanned(name, "PersistField cannot derive active fields of a union")),
+        Data::Union(_) => return Err(Error::new_spanned(name, "Persisted cannot derive active fields of a union")),
     };
 
     let id = if let Some(explicit) = explicit {
@@ -135,18 +135,18 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
             static #definition: #nc::idl_metadata::RustDefinition = #nc::idl_metadata::RustDefinition {
                 shape: <#name as #local>::#description,
             };
-            impl #nc::persistence::PersistField for #name {
+            impl #nc::persistence::Persisted for #name {
                 // SAFETY: the link points to the immutable generated static.
                 // Taking its address here does not evaluate nested definitions.
                 const TYPE: #nc::idl_metadata::ValueType = #nc::idl_metadata::ValueType::RustNamed(
                     unsafe { #nc::idl_metadata::RustNamed::from_static(#id, &raw const #definition) }
                 );
 
-                fn write_field(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
+                fn write(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
                     #write
                 }
 
-                fn read_field(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
+                fn read(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
                     #read
                 }
             }
@@ -154,7 +154,7 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
     })
 }
 
-/// Filter skipped members before emitting any PersistField requirement.
+/// Filter skipped members before emitting any Persisted requirement.
 fn members(fields: &mut Fields, names: &mut PrivateNames) -> Result<Vec<Field>> {
     fields
         .iter_mut()
@@ -182,15 +182,10 @@ fn record_pattern(fields: &[Field]) -> TokenStream {
     quote!({ #(#bindings,)* })
 }
 
-/// Refer directly to the member's associated constant. No generated where
-/// clauses force trait resolution to expand a recursive member indefinitely.
-fn metadata(fields: &[Field], nc: &Path) -> TokenStream {
-    let descriptions = fields.iter().filter(|field| field.binding.is_some()).map(|field| {
-        let label = field.label();
-        let ty = &field.ty;
-        quote_spanned! {ty.span()=> #nc::idl_metadata::FieldMetadata {
-            name: #label, ty: <#ty as #nc::persistence::PersistField>::TYPE,
-        }}
-    });
-    quote!(&[#(#descriptions,)*])
+#[test]
+fn reject_open_generic_value_without_a_concrete_identity() {
+    let input = syn::parse_quote!(
+        struct Wrapper<T>(T);
+    );
+    assert!(expand_derive(input).unwrap_err().to_string().contains("generic"));
 }

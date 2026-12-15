@@ -7,7 +7,8 @@ contract. Their codec framing follows the
 [serialization specification](../../docs/contracts/SERIALIZATION_FORMATS.md).
 
 A concrete `#[com_object]` struct declares its saved fields. The macro adds
-`IPersistable::write`, generates `read_fields`, and writes the saved type
+the paired `Persisted` implementation, exposes its writer through
+`IPersistable::write`, and writes the saved type
 GUID in the allocation's class metadata. `#[com_persist(skip)]` excludes fields
 the constructor initializes from live services, such as an observer.
 Unit structs write an empty record. Tuple fields use their zero-based Rust
@@ -36,7 +37,7 @@ use neocogi_com_sdk::persistence::{
 };
 use neocogi_com_sdk::serialization::Limits;
 
-#[com_object(persist = "app.Gain", restore)]
+#[com_object(persist = "app.Gain")]
 struct Gain {
     value: u16,
 }
@@ -51,13 +52,12 @@ let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits)?;
 assert_eq!(root.com_typeid(), restored.com_typeid());
 ```
 
-The `restore` option generates `ReadObject::read` from the saved fields
-and initializes skipped fields with `Default`. Add
-`after_deserialize = Self::rebuild` for a fallible cache update on the
-private value before allocation. For checks that must precede construction
-or non-default services, omit `restore` and implement `ReadObject` explicitly.
+The generated reader decodes each saved field and initializes skipped fields
+with `Default`. Add `after_deserialize = Self::rebuild` for a fallible cache
+update on the private value before allocation. A provider can attach a live
+service from `reader.construction_context()` after `reader.read_value::<T>()`.
 
-An inline Rust struct or enum can use `#[derive(PersistField)]` in its
+An inline Rust struct or enum can use `#[derive(Persisted)]` in its
 defining crate. Its metadata, writer and reader use the same fields. Use
 `WeakSlot<I>` for deferred assignment. Rust checks all nested types, even
 empty vectors or inactive variants. A missing implementation fails at build
@@ -65,8 +65,8 @@ time. Inline values need no object ID or registration. See the
 [SDK example](../com/README.md) and [construction rules](../../docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 
 For a boxed class use `ownership = exclusive`, `register_box`, `save_box`
-and `restore_box`. `ReadObject::read` invokes application construction after
-decoding the fields. A current or historical native constructor can also
+and `restore_box`. `Persisted::read` builds the private Rust value.
+A current or historical native constructor can also
 complete private setup that needs the allocated owner, such as installing a
 weak pointer to itself. A linked provider can import a native constructor table.
 A loaded provider can expose the optional `nc_get_persistence_constructors`
@@ -158,7 +158,7 @@ namespace from `NC_COM_GUID_NAMESPACE` and the ASCII bytes of
 in that namespace using UUIDv5. Both use the existing named-value tag.
 NCIDL values retain their signed definitions. The implementation verifies
 distinct local Rust declarations sharing a name, including their reachable
-definitions, when entering the generated writer or `read_fields`. Static
+definitions, on entry to the class writer or `ObjectReader::read_value`. Static
 addresses serve only to terminate local recursion.
 
 The saved type GUID is UUIDv5 in that nominal GUID over the 32 SHA-256 digest

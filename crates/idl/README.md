@@ -46,7 +46,7 @@ Standalone persistence expanders instead infer native field types from the actua
 Rust construction destination, preserving private types, Self and opaque macros
 without a separate type-resolution helper.
 
-The Rust `PersistField` derive and generated NCIDL values share typed record,
+The Rust `Persisted` derive and generated NCIDL values share typed record,
 tuple and variant stream operations. The derive references each field's
 associated type description, leaving aliases to rustc. It creates an unsigned
 local nominal link. NCIDL values retain the compiler's signed definition and

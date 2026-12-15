@@ -5,7 +5,7 @@ use neocogi_com_sdk::{
     ComArc, ComMut, ComObject, ComRaw, IUnknown, NC_OK, NcHostApi, NcObjectUnknownVTable, NcRawSharedBorrow, NcRawSharedOwner, NcStatus, SharedBorrow,
     __ComSharedInner, com_object,
     lifetime::NcObjectTypeInfo,
-    persistence::{GraphLimits, IObjectReaderAbi, NcReadArc, ObjectFactoryRegistry, ObjectReader, ReadObject, read_arc_for, save_arc},
+    persistence::{GraphLimits, IObjectReaderAbi, NcReadArc, ObjectFactoryRegistry, ObjectReader, read_arc_for, save_arc},
     serialization::ISerializationFormatAbi,
 };
 
@@ -14,13 +14,6 @@ use neocogi_com_sdk::{
 struct Node {
     value: u8,
     child: Option<ComArc<IUnknown>>,
-}
-
-impl ReadObject for Node {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (value, child) = Self::read_fields(reader)?;
-        Ok(Self { value, child })
-    }
 }
 
 /// An ordinary class with a valid Arc credit and a different native class identity.
@@ -33,13 +26,6 @@ struct Gain {
     gain: u16,
 }
 
-impl ReadObject for Gain {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (gain,) = Self::read_fields(reader)?;
-        Ok(Self { gain })
-    }
-}
-
 /// Converts the historical one-field record into the current two-field class.
 ///
 /// # Safety
@@ -48,7 +34,7 @@ unsafe extern "C" fn migrate_gain(source: ComRaw<IObjectReaderAbi>, out: *mut Nc
     let migrate = || {
         // SAFETY: The host supplies an exclusive reader for the historical shape.
         let source = unsafe { ComMut::try_from_raw(source) }?;
-        let old = Gain::read(&mut ObjectReader::new(source))?;
+        let old = ObjectReader::new(source).read_value::<Gain>()?;
         let value = u8::try_from(old.gain).map_err(|_| neocogi_com_sdk::NC_E_OUT_OF_RANGE)?;
         ComArc::<IUnknown>::try_new(Node { value, child: None })
     };

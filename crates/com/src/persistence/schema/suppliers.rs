@@ -2,13 +2,13 @@
 //! A second declaration of the same name can agree on all direct fields yet
 //! disagree about a nested declaration. Only NCIDL signs the entire closure.
 
-use super::{ClassSchema, MAX_SCHEMA_BYTES, MAX_SCHEMA_SUPPLIERS, MAX_SCHEMA_TYPE_DEPTH, Source, TypeShape, ValueType, normalize, same_shape};
+use super::{MAX_SCHEMA_BYTES, MAX_SCHEMA_SUPPLIERS, MAX_SCHEMA_TYPE_DEPTH, Source, TypeShape, ValueType, normalize, same_shape};
 use crate::{NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus, __alloc::vec::Vec, idl_metadata::FieldMetadata};
 
 /// A compile-time guard avoids allocation for classes using only SDK and NCIDL
 /// values. NCIDL declarations never depend on application Rust declarations.
 #[doc(hidden)]
-pub const fn has_rust_values(class: ClassSchema) -> bool {
+pub const fn has_rust_values(fields: &[FieldMetadata]) -> bool {
     /// Only follow inline wrappers. Nominal links break all recursive cycles.
     const fn contains(ty: ValueType) -> bool {
         match ty {
@@ -19,8 +19,8 @@ pub const fn has_rust_values(class: ClassSchema) -> bool {
         }
     }
     let mut index = 0;
-    while index < class.fields.len() {
-        if contains(class.fields[index].ty) {
+    while index < fields.len() {
+        if contains(fields[index].ty) {
             return true;
         }
         index += 1;
@@ -32,12 +32,14 @@ pub const fn has_rust_values(class: ClassSchema) -> bool {
 /// constant evaluation. Checking each against the first declaration with that
 /// ID establishes agreement with the canonical declaration chosen at compile time.
 #[doc(hidden)]
-pub fn check_suppliers(class: ClassSchema) -> Result<(), NcStatus> {
+pub fn check_suppliers(fields: &[FieldMetadata]) -> Result<(), NcStatus> {
+    #[cfg(all(test, feature = "std", feature = "macros"))]
+    super::SUPPLIER_CHECKS.set(super::SUPPLIER_CHECKS.get() + 1);
     let mut queue = Suppliers {
         sources: Vec::new(),
         work: MAX_SCHEMA_BYTES,
     };
-    queue.fields(class.fields)?;
+    queue.fields(fields)?;
     let mut next = 0;
     while next < queue.sources.len() {
         let shape = queue.sources[next].shape();

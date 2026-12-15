@@ -4,9 +4,11 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Field, Index, ItemStruct, Member, Meta, Path, Result, Token, ext::IdentExt, punctuated::Punctuated, spanned::Spanned};
 
+use super::args::ObjectPersistence;
+use super::persisted::{Field as MemberField, Stream, metadata};
 use super::util::PrivateNames;
 
-/// Supplies the class's saved descriptor and the ordinary Rust field helpers.
+/// Supplies the class descriptor, paired Rust implementation and native writer.
 pub(super) struct PersistedClass {
     /// The full slot-zero table for this class and schema.
     pub(super) table: TokenStream,
@@ -19,7 +21,7 @@ pub(super) struct PersistedClass {
 pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path, names: &mut PrivateNames) -> Result<PersistedClass> {
     let mut members = Vec::new();
     let mut initializers = Vec::new();
-    let mut saved_bindings = Vec::new();
+    let mut borrows = Vec::new();
     let mut conditional_tuple_field = None;
     for (index, field) in input.fields.iter_mut().enumerate() {
         let skip = take_skip(field)?;
@@ -39,40 +41,34 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
                 }
             }
         }
-        if args.restore {
-            let init = if skip {
-                let ty = &field.ty;
-                quote::quote_spanned!(ty.span()=> <#ty as ::core::default::Default>::default())
-            } else {
-                let binding = names.binding("__nc_saved_field");
-                saved_bindings.push(binding.clone());
-                quote!(#binding)
-            };
-            let conditions = field.attrs.iter().map(|a| cfg_condition(&a.meta)).collect::<Result<Vec<_>>>()?;
-            let conditions = conditions.into_iter().flatten();
-            let key = field.ident.as_ref().map(|name| quote!(#name:));
-            initializers.push(quote! { #(#[cfg(#conditions)])* #key #init });
-        }
-        if skip {
-            continue;
-        }
-        // Removing a tuple field would move every subsequent Rust position.
-        // A saved position must identify the same field in each build.
-        if let Some(span) = conditional_tuple_field {
-            return Err(syn::Error::new(
-                span,
-                "conditional tuple fields must follow all saved fields. Use named fields to interleave them.",
-            ));
-        }
-        let (member, name) = match &field.ident {
-            Some(ident) => (Member::Named(ident.clone()), ident.unraw().to_string()),
-            None => (Member::Unnamed(Index::from(index)), index.to_string()),
+        let ty = &field.ty;
+        let init = if skip {
+            quote::quote_spanned!(ty.span()=> <#ty as ::core::default::Default>::default())
+        } else {
+            // Removing a tuple field would shift all subsequent Rust positions.
+            if let Some(span) = conditional_tuple_field {
+                return Err(syn::Error::new(
+                    span,
+                    "conditional tuple fields must follow all saved fields. Use named fields to interleave them.",
+                ));
+            }
+            let member = field.ident.clone().map_or_else(|| Member::Unnamed(Index::from(index)), Member::Named);
+            let binding = names.binding("__nc_saved_field");
+            borrows.push(quote! { let #binding = &self.#member; });
+            members.push(MemberField {
+                member,
+                ty: quote!(#ty),
+                binding: Some(binding.clone()),
+            });
+            quote!(#binding)
         };
-        members.push((member, name, field.ty.clone()));
+        let conditions = field.attrs.iter().map(|a| cfg_condition(&a.meta)).collect::<Result<Vec<_>>>()?;
+        let conditions = conditions.into_iter().flatten();
+        let key = field.ident.as_ref().map(|name| quote!(#name:));
+        initializers.push(quote! { #(#[cfg(#conditions)])* #key #init });
     }
 
     let scope = &input.ident;
-    let count = members.len();
     let writer = names.binding("__nc_persist_writer");
     let reader = names.binding("__nc_persist_reader");
     let definition = names.fresh("__NcPersistedClassDefinition");
@@ -81,60 +77,34 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
     let size = names.fresh("__nc_persist_schema_size");
     let schema = names.fresh("__nc_persist_schema_bytes");
     let id = names.fresh("__nc_persist_type_id");
-    let types = members.iter().map(|(_, _, ty)| ty);
-    let metadata = members.iter().map(|(_, name, ty)| {
-        quote! { #nc::idl_metadata::FieldMetadata { name: #name, ty: <#ty as #nc::persistence::PersistField>::TYPE } }
-    });
-    let records = quote! { &[#(#metadata,)*] };
-    let class = if let super::args::ObjectPersistence::Named(name) = &args.persist {
-        quote! { #nc::persistence::schema::ClassSchema::record(#name, #records) }
-    } else {
-        let name = scope.unraw().to_string();
-        quote! {
-            #nc::persistence::schema::ClassSchema::rust_record(
-                ::core::concat!(::core::module_path!(), "::", #name),
-                #records,
-            )
+    let records = metadata(&members, nc);
+    let inline = names.fresh("__NC_INLINE_DEFINITION");
+    let (name, explicit, record) = match &args.persist {
+        ObjectPersistence::Named(name) => (quote!(#name), true, quote!(record)),
+        ObjectPersistence::Implicit => {
+            let name = scope.unraw().to_string();
+            (quote!(::core::concat!(::core::module_path!(), "::", #name)), false, quote!(rust_record))
         }
+        ObjectPersistence::Disabled => unreachable!("ordinary classes bypass persistence generation"),
     };
-    let reads = members.iter().map(|(_, name, ty)| {
-        quote! { #reader.required(#name, <#ty as #nc::persistence::PersistField>::read_field)? }
-    });
-    let writes = members.iter().map(|(member, name, ty)| {
-        quote! { #writer.field(#name, |#writer| <#ty as #nc::persistence::PersistField>::write_field(&self.#member, #writer))?; }
-    });
-    let verify = quote! {
-        if const { #nc::persistence::schema::has_rust_values(#root) } {
-            #nc::persistence::schema::check_suppliers(#root)?;
-        }
+    let construct = match &input.fields {
+        syn::Fields::Unit => quote!(Self),
+        syn::Fields::Named(_) => quote!(Self { #(#initializers,)* }),
+        syn::Fields::Unnamed(_) => quote!(Self(#(#initializers,)*)),
     };
-    let restore = args.restore.then(|| {
-        let construct = match &input.fields {
-            syn::Fields::Unit => quote!(Self),
-            syn::Fields::Named(_) => quote!(Self { #(#initializers,)* }),
-            syn::Fields::Unnamed(_) => quote!(Self(#(#initializers,)*)),
-        };
+    let (write, read) = Stream { nc, writer: &writer, reader: &reader }.record_with(&members, construct);
+    let read = if let Some(hook) = &args.after_deserialize {
         let value = names.binding("__nc_restored_value");
-        let finish = if let Some(hook) = &args.after_deserialize {
-            let callback = names.binding("__nc_rebuild");
-            quote! {
-                let mut #value = #construct;
-                let #callback: fn(&mut Self) -> ::core::result::Result<(), #nc::NcStatus> = #hook;
-                #callback(&mut #value)?;
-                ::core::result::Result::Ok(#value)
-            }
-        } else {
-            quote!(::core::result::Result::Ok(#construct))
-        };
+        let callback = names.binding("__nc_rebuild");
         quote! {
-            impl #nc::persistence::ReadObject for #scope {
-                fn read(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
-                    let (#(#saved_bindings,)*) = Self::read_fields(#reader)?;
-                    #finish
-                }
-            }
+            let mut #value = #read?;
+            let #callback: fn(&mut Self) -> ::core::result::Result<(), #nc::NcStatus> = #hook;
+            #callback(&mut #value)?;
+            ::core::result::Result::Ok(#value)
         }
-    });
+    } else {
+        read
+    };
     Ok(PersistedClass {
         table: quote! {
             &#nc::NcObjectUnknownVTable {
@@ -151,7 +121,7 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
                 const #root_member: #nc::persistence::schema::ClassSchema;
             }
             impl #definition for #scope {
-                const #root_member: #nc::persistence::schema::ClassSchema = #class;
+                const #root_member: #nc::persistence::schema::ClassSchema = #nc::persistence::schema::ClassSchema::#record(#name, #records);
             }
 
             // The bounded schema may require more steps than rustc's default
@@ -163,24 +133,36 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
             #[allow(long_running_const_eval, non_upper_case_globals)]
             const #id: #nc::TypeId = #nc::persistence::schema::saved_type_id(#root.nominal, &#schema);
 
-            impl #nc::persistence::IPersistable for #scope {
-                fn write(&self, #writer: #nc::ComMut<'_, #nc::persistence::IObjectWriterAbi>) -> ::core::result::Result<(), #nc::NcStatus> {
-                    #verify
-                    let mut #writer = #nc::persistence::ObjectWriter::new(#writer);
-                    #writer.object(#count, |#writer| {
-                        #(#writes)*
-                        ::core::result::Result::Ok(())
-                    })
+            // A bare Rust field has no COM owner. Its inline definition shares
+            // the root's fields and can be referenced through Vec<Self>.
+            #[allow(non_upper_case_globals)]
+            static #inline: #nc::idl_metadata::RustDefinition = #nc::idl_metadata::RustDefinition {
+                shape: #nc::idl_metadata::TypeShape::Struct(#root.fields),
+            };
+
+            impl #nc::persistence::Persisted for #scope {
+                // SAFETY: this permanent immutable definition and its nested
+                // links live in the binary that generated them.
+                const TYPE: #nc::idl_metadata::ValueType = #nc::idl_metadata::ValueType::RustNamed(unsafe {
+                    #nc::idl_metadata::RustNamed::from_static(#nc::persistence::schema::rust_value_id(#name, #explicit), &raw const #inline)
+                });
+
+                fn write(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
+                    #(#borrows)*
+                    #write
+                }
+
+                fn read(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
+                    #read
                 }
             }
 
-            #restore
-
-            impl #scope {
-                /// Reads every saved field before the caller constructs this class.
-                fn read_fields(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<(#(#types,)*), #nc::NcStatus> {
-                    #verify
-                    #reader.record(#count, |#reader| ::core::result::Result::Ok((#(#reads,)*)))
+            impl #nc::persistence::IPersistable for #scope {
+                fn write(&self, #writer: #nc::ComMut<'_, #nc::persistence::IObjectWriterAbi>) -> ::core::result::Result<(), #nc::NcStatus> {
+                    if const { #nc::persistence::schema::has_rust_values(#root.fields) } {
+                        #nc::persistence::schema::check_suppliers(#root.fields)?;
+                    }
+                    <Self as #nc::persistence::Persisted>::write(self, &mut #nc::persistence::ObjectWriter::new(#writer))
                 }
             }
         },

@@ -37,6 +37,19 @@ impl Field {
     }
 }
 
+/// Refer directly to the member's associated constant. No generated where
+/// clauses force trait resolution to expand a recursive member indefinitely.
+pub(super) fn metadata(fields: &[Field], nc: &Path) -> TokenStream {
+    let descriptions = fields.iter().filter(|field| field.binding.is_some()).map(|field| {
+        let label = field.label();
+        let ty = &field.ty;
+        quote_spanned! {ty.span()=> #nc::idl_metadata::FieldMetadata {
+            name: #label, ty: <#ty as #nc::persistence::Persisted>::TYPE,
+        }}
+    });
+    quote!(&[#(#descriptions,)*])
+}
+
 /// A pair of already-hygienic writer and reader bindings for a single impl.
 pub(crate) struct Stream<'a> {
     /// SDK path in the consuming crate.
@@ -48,30 +61,33 @@ pub(crate) struct Stream<'a> {
 }
 
 impl Stream<'_> {
-    /// Record keys and their required reads come from the same ordered list.
+    /// Construct an ordinary Rust or NCIDL record after all its saved members decode.
     pub fn record(&self, fields: &[Field], constructor: TokenStream) -> (TokenStream, TokenStream) {
-        let Self { nc, writer, reader } = self;
-        let count = fields.iter().filter(|field| field.binding.is_some()).count();
-        let writes = fields.iter().filter_map(|field| {
-            let binding = field.binding.as_ref()?;
-            let label = field.label();
-            let ty = &field.ty;
-            Some(quote! { #writer.field(#label, |#writer| <#ty as #nc::persistence::PersistField>::write_field(#binding, #writer))?; })
-        });
-        let reads = fields.iter().map(|field| {
+        let members = fields.iter().map(|field| {
             let member = &field.member;
-            let label = field.label();
-            let ty = &field.ty;
-            let init = if field.binding.is_some() {
-                quote! { #reader.required(#label, <#ty as #nc::persistence::PersistField>::read_field)? }
-            } else {
-                field.default_value()
-            };
+            let init = field.binding.as_ref().map_or_else(|| field.default_value(), |binding| quote!(#binding));
             quote! { #member: #init }
         });
+        self.record_with(fields, quote!(#constructor { #(#members,)* }))
+    }
+
+    /// Emit both operations from the same saved bindings. A COM class can supply
+    /// an initializer with conditional skipped fields without changing its record.
+    pub fn record_with(&self, fields: &[Field], construct: TokenStream) -> (TokenStream, TokenStream) {
+        let Self { nc, writer, reader } = self;
+        let mut writes = Vec::new();
+        let mut reads = Vec::new();
+        for field in fields {
+            let Some(binding) = &field.binding else { continue };
+            let label = field.label();
+            let ty = &field.ty;
+            writes.push(quote! { #writer.field(#label, |#writer| <#ty as #nc::persistence::Persisted>::write(#binding, #writer))?; });
+            reads.push(quote! { let #binding = #reader.required(#label, <#ty as #nc::persistence::Persisted>::read)?; });
+        }
+        let count = writes.len();
         (
             quote! { #writer.record(#count, |#writer| { #(#writes)* ::core::result::Result::Ok(()) }) },
-            quote! { #reader.record(#count, |#reader| ::core::result::Result::Ok(#constructor { #(#reads,)* })) },
+            quote! { #reader.record(#count, |#reader| { #(#reads)* ::core::result::Result::Ok(#construct) }) },
         )
     }
 
@@ -83,12 +99,12 @@ impl Stream<'_> {
         let writes = fields.iter().filter_map(|field| {
             let ty = &field.ty;
             let binding = field.binding.as_ref()?;
-            Some(quote! { #writer.element(|#writer| <#ty as #nc::persistence::PersistField>::write_field(#binding, #writer))?; })
+            Some(quote! { #writer.element(|#writer| <#ty as #nc::persistence::Persisted>::write(#binding, #writer))?; })
         });
         let reads = fields.iter().map(|field| {
             let ty = &field.ty;
             if field.binding.is_some() {
-                quote! { #reader.with_value(<#ty as #nc::persistence::PersistField>::read_field)? }
+                quote! { #reader.with_value(<#ty as #nc::persistence::Persisted>::read)? }
             } else {
                 field.default_value()
             }

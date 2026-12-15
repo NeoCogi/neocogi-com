@@ -1,5 +1,5 @@
 //! Missing persistence support must fail even for uninhabited field occurrences.
-use neocogi_com_sdk::{ComWeak, IUnknown, PersistField, com_object};
+use neocogi_com_sdk::{ComWeak, IUnknown, Persisted, com_object};
 
 struct Missing;
 type Alias = Vec<Option<Missing>>;
@@ -12,7 +12,7 @@ struct Owner {
     weak: ComWeak<IUnknown>,
 }
 
-#[derive(PersistField)]
+#[derive(Persisted)]
 enum Choice {
     Active,
     Inactive(Missing),
@@ -20,7 +20,7 @@ enum Choice {
 }
 
 struct NoDefault;
-#[com_object(restore)]
+#[com_object]
 struct Unfinished {
     #[com_persist(skip)]
     skipped: NoDefault,

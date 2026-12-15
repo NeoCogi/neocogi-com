@@ -1,18 +1,11 @@
 //! A private persisted class owned by an independently compiled fixture plugin.
 
 use neocogi_com_sdk::{ComArc, IUnknown, NC_E_POINTER, NC_GUID_NIL, NC_OK, NcStatus, RuntimeHandle, __ComSharedInner, com_object};
-use neocogi_com_sdk::persistence::{NcArcReadEntry, NcPersistenceConstructors, ObjectReader, ReadObject, read_arc_for};
+use neocogi_com_sdk::persistence::{NcArcReadEntry, NcPersistenceConstructors, read_arc_for};
 
 #[com_object(persist = "nc.tests.PrivatePeerValue")]
 struct PrivateValue {
     value: u16,
-}
-
-impl ReadObject for PrivateValue {
-    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        let (value,) = Self::read_fields(reader)?;
-        Ok(Self { value })
-    }
 }
 
 #[neocogi_com_sdk::plugin(name = "nc.tests.private-persistence-peer")]

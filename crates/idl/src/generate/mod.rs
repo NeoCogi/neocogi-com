@@ -15,7 +15,7 @@ mod lower;
 mod mapping;
 mod method_metadata;
 mod paths;
-mod persist_field;
+mod persisted;
 mod reachable_metadata;
 use crate::resolve::borrowed_enum;
 mod selection;
@@ -259,7 +259,7 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
                 abi.push_str(&format_rust(binding_proof(&rust_ident(&declaration.name)?, identity.rust_binding))?);
                 if crate::standard::runtime_module(module_name).is_some() {
                     implementation.push_str(&format_rust(generate_value_metadata(&generation, module, declaration, false)?)?);
-                    implementation.push_str(&persist_field::generate_field_support(&mut generation, module, declaration, identity)?);
+                    implementation.push_str(&persisted::generate_field_support(&mut generation, module, declaration, identity)?);
                 }
             }
             _ => {
@@ -811,7 +811,7 @@ fn generate_declaration<'a>(
     }?;
     output.push_str(&format_rust(binding_proof(&rust_ident(&declaration.name)?, identity.rust_binding))?);
     output.push_str(&format_rust(generate_value_metadata(graph, module, declaration, true)?)?);
-    output.push_str(&persist_field::generate_field_support(graph, module, declaration, identity)?);
+    output.push_str(&persisted::generate_field_support(graph, module, declaration, identity)?);
     Ok(output)
 }
 

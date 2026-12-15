@@ -114,9 +114,9 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     .unwrap();
     let rust = generate_rust(&g, "proof.weak").unwrap();
     assert!(rust.contains("__NcWeakField for SavedNode"));
-    assert!(!rust.contains("PersistField for SharedReferences"));
+    assert!(!rust.contains("Persisted for SharedReferences"));
     assert!(!rust.contains("__NcWeakField for SharedReferences"));
-    assert!(!rust.contains("PersistField for SharedTree"));
+    assert!(!rust.contains("Persisted for SharedTree"));
     assert!(!rust.contains("__NcWeakField for SharedTree"));
     fs::write(
         project.path().join("src/lib.rs"),

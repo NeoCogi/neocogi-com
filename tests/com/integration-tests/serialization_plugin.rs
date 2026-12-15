@@ -148,13 +148,6 @@ struct Persistent {
     values: [u8; 3],
 }
 
-impl neocogi_com_sdk::persistence::ReadObject for Persistent {
-    fn read(reader: &mut neocogi_com_sdk::persistence::ObjectReader<'_>) -> Result<Self, neocogi_com_sdk::NcStatus> {
-        let (values,) = Self::read_fields(reader)?;
-        Ok(Self { values })
-    }
-}
-
 /// The unpublished test owner already uses serde_json for Cargo messages. Use it
 /// as an independent syntax oracle over byte mutations, without linking it into
 /// either production crate. This corpus avoids intentional range/duplicate-key

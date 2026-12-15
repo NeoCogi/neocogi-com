@@ -60,9 +60,11 @@ Mutable interface methods require an exclusive borrow of the target. Shared impl
 
 ### Saved objects
 
-Each concrete `#[com_object]` implements `IPersistable::write` and generates
-`read_fields`. The macro supplies the `IPersistable` facet. Both generated
-operations use the declared Rust field types. Named fields keep their
+By default a concrete `#[com_object]` supplies `Persisted` and
+`IPersistable::write`. The COM method delegates to the Rust writer.
+One field list determines the schema and both stream operations.
+Use `persist = false` to disable both for a live resource.
+Named fields keep their
 names and tuple fields use their zero-based source positions as decimal names.
 A unit struct or an object with no saved fields writes an empty record. Mark
 runtime-only fields with `#[com_persist(skip)]`. A conditional field must be
@@ -77,7 +79,7 @@ distinct explicit names for same-named local declarations with different
 restore behavior. An open Rust generic keeps its ordinary COM identity. A
 persisted specialization is a named concrete COM struct.
 
-Derive `PersistField` on concrete Rust structs and enums nested in a saved
+Derive `Persisted` on concrete Rust structs and enums nested in a saved
 object. The derive emits both graph operations and a local value description.
 It uses the fields enabled by the current Rust configuration. Use
 `#[com_persist(name = "example.Size")]` for a stable explicit value name.
@@ -85,16 +87,15 @@ A type alias uses the underlying implementation. Give generic specializations
 concrete wrappers or implement the trait for the closed types. The compiler
 generates the corresponding implementations for supported NCIDL values.
 
-Use `#[com_object(restore)]` to generate `ReadObject` with skipped fields set
-to their defaults. This works for shared and boxed classes. An optional
+The reader initializes skipped fields with `Default`. An optional
 `after_deserialize = Self::rebuild` takes `&mut self` and returns
 `Result<(), NcStatus>`. It runs before allocation and weak binding on a
-private value already safe to drop. Use an explicit reader for other setup.
+private value already safe to drop. Preserve all saved fields in the hook.
 
-The application selects and registers constructors. `read_fields` returns the
-saved values as a tuple in declaration order. A constructor uses them to build
-the Rust value, initialize skipped fields, and finish any setup that needs the
-allocated owner before transferring it to the host.
+The application selects and registers constructors. For custom setup, a
+registered native callback can call `reader.read_value::<T>()`, attach a
+caller-provided service, and finish any setup that needs the allocated
+owner before transferring it to the host.
 
 ## Factory implementations and plugin roots
 
