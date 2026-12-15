@@ -253,8 +253,8 @@ fn inline_box(out: &mut ComMut<'_, ISerializerAbi>, type_index: u32, gain: u16) 
 }
 
 /// A foreign format can accept the caller's limits and open a more permissive session.
-#[com_object(neocogi_com_sdk::serialization::ISerializationFormat)]
-struct UnboundedFormat(#[com_persist(skip)] ComArc<ISerializationFormatAbi>);
+#[com_object(neocogi_com_sdk::serialization::ISerializationFormat, persist = false)]
+struct UnboundedFormat(ComArc<ISerializationFormatAbi>);
 
 impl ISerializationFormat for UnboundedFormat {
     fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {

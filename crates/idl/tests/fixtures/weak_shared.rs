@@ -36,17 +36,14 @@ mod tests {
     impl Shared for SharedObject {
         fn value(&self) -> Result<u32, NcStatus> { Ok(73) }
     }
-    #[com_object(Store, ownership = exclusive)]
+    #[com_object(Store, ownership = exclusive, persist = false)]
     /// Copies weak facts without owning their producers.
     struct StoreObject {
         /// The entire recursive value remains weak after acquisition.
-        #[com_persist(skip)]
         values: References,
         /// Shared producer's thread permission must survive lowering and transport.
-        #[com_persist(skip)]
         shared: ComWeak<SharedAbi>,
         /// A separate token transferred once by the output completion fixture.
-        #[com_persist(skip)]
         pending: Option<ComWeak<CounterAbi>>,
     }
     impl Store for StoreObject {

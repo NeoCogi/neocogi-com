@@ -4,24 +4,20 @@ use crate::ncb as binary;
 use neocogi_com_sdk::{ComBox, NcStatus, NC_E_INVALID_ARG, NcOutputWriter};
 
 /// Owns one NCB document session; finishing freezes its bytes for output queries.
-#[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics), ownership = exclusive)]
+#[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics), ownership = exclusive, persist = false)]
 pub struct NcbSerializer {
     /// Concrete codec state, accessed through the session's exclusive borrow.
-    #[com_persist(skip)]
     encoder: binary::Encoder<'static>,
     /// Optional application message copied only on a schema failure.
-    #[com_persist(skip)]
     message: Option<neocogi_com_sdk::__alloc::string::String>,
 }
 
 /// Owns immutable input and a mutable typed decoding cursor.
-#[neocogi_com_sdk::com_object(interfaces(IDeserializer, ISerializationDiagnostics), ownership = exclusive)]
+#[neocogi_com_sdk::com_object(interfaces(IDeserializer, ISerializationDiagnostics), ownership = exclusive, persist = false)]
 pub struct NcbDeserializer {
     /// Owned input remains valid through every call and is released with the object.
-    #[com_persist(skip)]
     source: Source,
     /// Optional application schema message, never a borrowed foreign string.
-    #[com_persist(skip)]
     message: Option<neocogi_com_sdk::__alloc::string::String>,
 }
 

@@ -15,6 +15,12 @@ positions as field names, including gaps left by skipped fields. A field
 that is conditional across Cargo builds must be skipped. Conditional tuple
 fields follow all saved fields so their positions stay stable.
 
+Use `#[com_object(persist = false)]` for live resources such as a channel
+endpoint or an active serializer. This disables both directions. The object
+keeps its ordinary COM identity and has no saved schema or `IPersistable`
+interface. Leave field annotations off these types. A unit class with
+automatic persistence still saves and reads an empty record.
+
 `persist = "app.Class"` gives the concrete class a saved name that survives
 moving or renaming the Rust type. An open Rust generic remains a live COM class.
 To save different specializations, give each a concrete COM struct with an

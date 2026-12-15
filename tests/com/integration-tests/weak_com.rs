@@ -327,12 +327,11 @@ fn typed_promotion_balances_owners_and_expiration() {
     assert!(weak.upgrade().unwrap().is_none());
 }
 
-#[com_object(IValue)]
+#[com_object(IValue, persist = false)]
 #[repr(align(128))]
 /// Overaligned payload ensures shared lifetime helpers respect the concrete allocation layout.
 struct AlignedValue {
     /// Domain behavior and destruction observations owned by this allocation.
-    #[com_persist(skip)]
     value: Value,
 }
 impl IValue for AlignedValue {

@@ -254,11 +254,10 @@ fn copied_child_borrow_retains_identity() {
     assert_eq!(moved.remove(), Ok(()));
 }
 
-#[com_object(IDerivedExclusiveChild, ownership = exclusive)]
+#[com_object(IDerivedExclusiveChild, ownership = exclusive, persist = false)]
 /// Stores one child reachable from either view of the same receiver.
 struct DerivedExclusiveChild {
     /// The borrow source's sole owned child.
-    #[com_persist(skip)]
     child: ComBox<IValueAbi>,
 }
 
@@ -680,10 +679,9 @@ impl ITransferCell for TransferCell {
     }
 }
 
-#[com_object(ISharedParent, ownership = exclusive)]
+#[com_object(ISharedParent, ownership = exclusive, persist = false)]
 /// The parent keeps the signed Shared owner while providing a Send-only view.
 struct SharedParent {
-    #[com_persist(skip)]
     child: ComBox<IValueAbi>,
 }
 
@@ -735,9 +733,9 @@ fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
     assert_eq!(next_drops.load(Ordering::SeqCst), 1);
 }
 
-#[com_object(ILocalLock, ownership = exclusive)]
+#[com_object(ILocalLock, ownership = exclusive, persist = false)]
 /// The owner keeps a non-Send lock guard on its acquiring thread.
-struct LocalLock(#[com_persist(skip)] std::sync::MutexGuard<'static, u32>);
+struct LocalLock(std::sync::MutexGuard<'static, u32>);
 
 impl ILocalLock for LocalLock {
     fn value(&self) -> Result<u32, NcStatus> {
@@ -764,10 +762,9 @@ fn boxed_transfer_and_sharing_follow_independent_implementation_evidence() {
     assert_eq!(*LOCK.try_lock().unwrap(), 19);
 }
 
-#[com_object(IGuardedCell)]
+#[com_object(IGuardedCell, persist = false)]
 /// The local implementation borrows the state that owns its replaceable child.
 struct GuardedCell {
-    #[com_persist(skip)]
     state: RefCell<GuardedState>,
 }
 
@@ -908,8 +905,8 @@ fn local_receiver_returns_a_borrow_of_an_independently_owned_facet() {
     assert!(weak.upgrade().unwrap().is_none());
 }
 
-#[com_object(IChildFacets)]
-struct ChildFacets(#[com_persist(skip)] ComBox<IValueAbi>);
+#[com_object(IChildFacets, persist = false)]
+struct ChildFacets(ComBox<IValueAbi>);
 impl IChildFacets for ChildFacets {
     fn shared_child(&self) -> Result<ComRef<'_, IValueAbi>, NcStatus> {
         Ok(self.0.as_com_ref())
@@ -1133,10 +1130,9 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
     assert_eq!(rust_option(parent.child_read().unwrap()).unwrap().value(), Ok(73));
 }
 
-#[com_object(ISiblings, ownership = exclusive)]
+#[com_object(ISiblings, ownership = exclusive, persist = false)]
 struct Siblings {
     relay: ComArc<ISharedRelayAbi>,
-    #[com_persist(skip)]
     value: ComBox<IValueAbi>,
 }
 
@@ -1211,11 +1207,9 @@ fn read_whole_guard(state: &GuardState) -> u32 {
     state.child.value().unwrap()
 }
 
-#[com_object(ISameAllocationBorrow)]
+#[com_object(ISameAllocationBorrow, persist = false)]
 struct SharedProjection {
-    #[com_persist(skip)]
     state: RefCell<GuardState>,
-    #[com_persist(skip)]
     signal: Arc<std::sync::Barrier>,
 }
 

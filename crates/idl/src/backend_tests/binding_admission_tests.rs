@@ -560,7 +560,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
                 Err(NC_E_BUSY)
             }
         }
-        #[com_object(Derived)] pub struct Probe(#[com_persist(skip)] std::rc::Rc<RefCell<ComArc<LoanAbi>>>);
+        #[com_object(Derived, persist = false)] pub struct Probe(std::rc::Rc<RefCell<ComArc<LoanAbi>>>);
         impl Base for Probe {
             fn tooltip<R>(&self, visible: bool, callback: impl for<'a> FnOnce(Result<ComOption<ComRef<'a, LoanAbi>>, NcStatus>) -> R) -> R {
                 match self.0.try_borrow() {

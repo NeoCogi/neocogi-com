@@ -169,9 +169,8 @@ enum JsonWrite {
     Failed,
 }
 /// Independent format storage with ordinary exclusive COM ownership.
-#[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput), ownership=exclusive)]
+#[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput), ownership=exclusive, persist = false)]
 struct JsonWriter {
-    #[com_persist(skip)]
     state: JsonWrite,
 }
 impl JsonWriter {
@@ -211,10 +210,9 @@ enum JsonRead {
     Failed,
 }
 /// The independently implemented decoder knows only JSON and the COM protocol.
-#[neocogi_com_sdk::com_object(IDeserializer, ownership=exclusive)]
+#[neocogi_com_sdk::com_object(IDeserializer, ownership=exclusive, persist = false)]
 struct JsonReader {
     /// Root and field-acquisition state.
-    #[com_persist(skip)]
     state: JsonRead,
     /// Zero outside a value, one at the root, two inside its scalar field.
     depth: u32,

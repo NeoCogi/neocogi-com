@@ -262,14 +262,12 @@ mod pair_inputs {
         PairInputsIAcceptPairWrapper as IAcceptPairWrapper, PairInputsIAcceptPair as IAcceptPair,
     };
 
-    #[com_object(IAcceptPair)]
+    #[com_object(IAcceptPair, persist = false)]
     /// Observes which borrow reached the typed implementation.
     struct Receiver {
         /// Pair supplied by the test's separate live borrow source.
-        #[com_persist(skip)]
         expected: ComRaw<IUnknown>,
         /// Calls that reached the implementation.
-        #[com_persist(skip)]
         calls: Rc<Cell<usize>>,
     }
     impl IAcceptPair for Receiver {

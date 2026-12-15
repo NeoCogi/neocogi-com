@@ -11,7 +11,7 @@
 use quote::quote;
 use syn::{ItemStruct, ext::IdentExt};
 
-use crate::codegen::args::{ObjectArgs, ObjectInterface, ObjectOwnership};
+use crate::codegen::args::{ObjectArgs, ObjectInterface, ObjectOwnership, ObjectPersistence};
 use crate::codegen::util::{PrivateNames, sdk_crate_path};
 
 /// Generates compact interface bindings, typed borrow adapters and legal constructors.
@@ -27,11 +27,12 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         )
         .to_compile_error();
     }
-    if generic && (args.persist.is_some() || args.restore) {
+    if generic && (matches!(args.persist, ObjectPersistence::Named(_)) || args.restore) {
         return syn::Error::new_spanned(&input.generics, "give the persisted specialization a named concrete COM struct").to_compile_error();
     }
+    let generate_persistence = !generic && !matches!(args.persist, ObjectPersistence::Disabled);
     let authored_roots = args.interfaces.len();
-    if !generic {
+    if generate_persistence {
         args.interfaces.push(ObjectInterface {
             abi_path: syn::parse_quote!(#nc::persistence::IPersistableAbi),
             vtable_for_path: syn::parse_quote!(#nc::persistence::IPersistableVtblFor),
@@ -40,7 +41,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
     let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
     let hook = &args.after_deserialize;
     let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* #hook });
-    let persisted = match (!generic)
+    let persisted = match generate_persistence
         .then(|| super::object_persistence::lower(&mut input, &args, &nc, &mut names))
         .transpose()
     {
@@ -73,8 +74,20 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
     // This expression contains contract types only, never implementation type
     // parameters. Fixed-size arrays therefore also work for generic Rust owners.
     let interface_count = quote! { #nc::__nc_count_object_interfaces(#interface_chains) };
-    let interface_count = if generic || authored_roots == 0 {
+    let interface_count = if authored_roots == 0 || (generic && matches!(args.persist, ObjectPersistence::Implicit)) {
         interface_count
+    } else if !generate_persistence {
+        // An authored interface could inherit IPersistable under another name.
+        // Adding its chain must contribute exactly one new IID.
+        let count = names.binding("__nc_object_interface_count");
+        quote! {{
+            let #count = #interface_count;
+            ::core::assert!(
+                #count + 1 == #nc::__nc_count_object_interfaces(&[#(#declared_chains,)* &#nc::persistence::IPersistableAbi::INTERFACE_CHAIN]),
+                "persist = false excludes IPersistable from the declared interfaces",
+            );
+            #count
+        }}
     } else {
         let authored = &declared_chains[..authored_roots];
         let count = names.binding("__nc_object_interface_count");

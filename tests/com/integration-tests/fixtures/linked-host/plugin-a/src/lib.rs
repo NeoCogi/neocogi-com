@@ -7,11 +7,10 @@ pub mod contracts {
 use neocogi_com_sdk::{ComArc, NC_E_NOT_FOUND, NcPluginDescriptor, NcStaticUtf8, NcStatus, RegisteredPlugin, RuntimeHandle, com_object, guid_from_qualified_name};
 /// Hard plugin identity; B must already be registered before A is loaded.
 const B_ID: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.tests.linked_host.b");
-#[com_object(contracts::ICounter)]
+#[com_object(contracts::ICounter, persist = false)]
 /// Service retains the registration for its hard dependency.
 struct Nested {
     /// Each method acquires B from the same catalog that admitted A.
-    #[com_persist(skip)]
     dependency: RegisteredPlugin,
 }
 impl contracts::ICounter for Nested {

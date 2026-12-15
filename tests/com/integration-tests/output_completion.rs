@@ -231,13 +231,12 @@ enum Forwarding {
     FreshRight,
 }
 
-#[com_object(IOneWay)]
+#[com_object(IOneWay, persist = false)]
 /// Real COM delegation provides the same raw wire slots and requires no scratch storage.
 struct Forwarded {
     /// Owning shared handle keeps only the implementation alive, not caller storage.
     source: ComArc<IOneWayAbi>,
     /// Controls the fixture's handling of the inner result and destinations.
-    #[com_persist(skip)]
     mode: Forwarding,
 }
 impl IOneWay for Forwarded {

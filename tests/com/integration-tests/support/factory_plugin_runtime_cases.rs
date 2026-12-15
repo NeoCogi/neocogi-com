@@ -18,15 +18,13 @@ use neocogi_com_sdk::NC_E_BUSY;
 use crate::example::{ExampleFactory, ExampleFactoryAbi, ExampleObject, ExampleObjectAbi, Extent, IMeasured};
 
 /// Private mutable implementation of the constructor-free IDL class.
-#[com_object(example::ExampleObject)]
+#[com_object(example::ExampleObject, persist = false)]
 struct ExampleObjectImplementation {
     /// Current dimensions returned by both callable projections.
     extent: Cell<Extent>,
     /// The constructor supplies the sole receiver, retained as private producer state.
-    #[com_persist(skip)]
     events: example::notifications::ExtentDelivery,
     /// Caption owned by the implementation, excluded from persistent dimensions.
-    #[com_persist(skip)]
     caption: RefCell<Option<ComArc<INcStringAbi>>>,
 }
 

@@ -86,7 +86,7 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
         quote! { #nc::idl_metadata::FieldMetadata { name: #name, ty: <#ty as #nc::persistence::PersistField>::TYPE } }
     });
     let records = quote! { &[#(#metadata,)*] };
-    let class = if let Some(name) = &args.persist {
+    let class = if let super::args::ObjectPersistence::Named(name) = &args.persist {
         quote! { #nc::persistence::schema::ClassSchema::record(#name, #records) }
     } else {
         let name = scope.unraw().to_string();

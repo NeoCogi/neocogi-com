@@ -2,11 +2,10 @@
 use neocogi_com_sdk::{ComArc, NcStatus, NcValueRef, NC_E_CLOSED};
 use neocogi_example_com_host::contracts::{ExtentNotification, IExtentObserver, IExtentObserverAbi};
 
-#[neocogi_com_sdk::com_object(neocogi_example_com_host::contracts::IExtentObserver)]
+#[neocogi_com_sdk::com_object(neocogi_example_com_host::contracts::IExtentObserver, persist = false)]
 /// Retains the sending endpoint, never the producer or application state.
 struct Observer {
     /// Owned facts survive source destruction.
-    #[com_persist(skip)]
     sender: std::sync::mpsc::Sender<ExtentNotification>,
 }
 impl IExtentObserver for Observer {

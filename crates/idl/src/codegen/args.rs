@@ -20,12 +20,22 @@ pub struct ObjectArgs {
     pub(crate) ownership: ObjectOwnership,
     /// Optional path overriding automatic `neocogi-com-sdk` crate discovery.
     pub(crate) runtime_crate: Option<Path>,
-    /// Explicit stable qualified name overriding the concrete Rust class path.
-    pub(crate) persist: Option<LitStr>,
+    /// Selects the saved class identity or an ordinary live object.
+    pub(crate) persist: ObjectPersistence,
     /// Authorizes an automatically constructed ReadObject implementation.
     pub(crate) restore: bool,
     /// Optional validation or cache rebuild on a complete private value.
     pub(crate) after_deserialize: Option<Path>,
+}
+
+/// Persistence selection for a concrete class. Generic declarations keep ordinary identity.
+pub(crate) enum ObjectPersistence {
+    /// The module path and struct identifier provide the name.
+    Implicit,
+    /// A stable qualified name survives moves between Rust modules.
+    Named(LitStr),
+    /// The object represents live state and supplies no saved schema or persistence interface.
+    Disabled,
 }
 
 /// Implementation-side lifetime policy; interface ABI and threading remain independent.
@@ -143,13 +153,21 @@ impl Parse for ObjectArgs {
                     return Err(syn::Error::new(keyword.span(), "duplicate persist = ..."));
                 }
                 input.parse::<Token![=]>()?;
-                let name: LitStr = input.parse()?;
-                let value = name.value();
-                neocogi_com::validate_qualified_name(&value).map_err(|error| syn::Error::new(name.span(), error))?;
-                if !value.contains('.') || value.contains([':', '-']) {
-                    return Err(syn::Error::new(name.span(), "persist requires a dot-separated namespace and class name"));
-                }
-                persist = Some(name);
+                persist = Some(if input.peek(syn::LitBool) {
+                    let flag: syn::LitBool = input.parse()?;
+                    if flag.value {
+                        return Err(syn::Error::new(flag.span(), "omit persist for automatic persistence or use persist = false"));
+                    }
+                    ObjectPersistence::Disabled
+                } else {
+                    let name: LitStr = input.parse()?;
+                    let value = name.value();
+                    neocogi_com::validate_qualified_name(&value).map_err(|error| syn::Error::new(name.span(), error))?;
+                    if !value.contains('.') || value.contains([':', '-']) {
+                        return Err(syn::Error::new(name.span(), "persist requires a dot-separated namespace and class name"));
+                    }
+                    ObjectPersistence::Named(name)
+                });
             } else if keyword == "neocogi_com" {
                 if runtime_crate.is_some() {
                     return Err(syn::Error::new(keyword.span(), "duplicate neocogi_com = ..."));
@@ -159,7 +177,7 @@ impl Parse for ObjectArgs {
             } else {
                 return Err(syn::Error::new(
                     keyword.span(),
-                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name, restore, after_deserialize = path, or neocogi_com = path",
+                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name or false, restore, after_deserialize = path, or neocogi_com = path",
                 ));
             }
 
@@ -184,6 +202,9 @@ impl Parse for ObjectArgs {
             interfaces.insert(0, primary);
         }
 
+        if matches!(persist, Some(ObjectPersistence::Disabled)) && (restore || after_deserialize.is_some()) {
+            return Err(input.error("persist = false cannot be combined with restore or after_deserialize"));
+        }
         if let Some(hook) = &after_deserialize {
             if !restore {
                 return Err(syn::Error::new_spanned(hook, "after_deserialize requires restore"));
@@ -193,7 +214,7 @@ impl Parse for ObjectArgs {
             interfaces,
             runtime_crate,
             ownership: ownership.unwrap_or(ObjectOwnership::Shared),
-            persist,
+            persist: persist.unwrap_or(ObjectPersistence::Implicit),
             restore,
             after_deserialize,
         })
@@ -214,12 +235,27 @@ impl ObjectInterface {
 fn persist_option_preserves_existing_primary_interface_spellings() {
     for path in ["persist", "persist::IFace"] {
         let arguments = syn::parse_str::<ObjectArgs>(path).unwrap();
-        assert!(arguments.persist.is_none());
+        assert!(matches!(arguments.persist, ObjectPersistence::Implicit));
         assert_eq!(arguments.interfaces.len(), 1);
     }
     let arguments = syn::parse_str::<ObjectArgs>("interfaces(), persist = \"example.Gain\"").unwrap();
-    assert_eq!(arguments.persist.unwrap().value(), "example.Gain");
+    assert!(matches!(arguments.persist, ObjectPersistence::Named(name) if name.value() == "example.Gain"));
     assert!(arguments.interfaces.is_empty());
+}
+
+#[test]
+fn disabled_persistence_excludes_saved_names_and_readers() {
+    let args = syn::parse_str::<ObjectArgs>("Service, persist = false").unwrap();
+    assert!(matches!(args.persist, ObjectPersistence::Disabled));
+    assert_eq!(args.interfaces.len(), 1);
+    for invalid in [
+        "persist = true",
+        r#"persist = "app.Service", persist = false"#,
+        "persist = false, restore",
+        "after_deserialize = Self::check, persist = false",
+    ] {
+        assert!(syn::parse_str::<ObjectArgs>(invalid).is_err(), "{invalid}");
+    }
 }
 
 /// Rejects explicit `IUnknown` and repeated authored interface paths.

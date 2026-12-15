@@ -76,7 +76,11 @@ pub fn derive_persist_field(item: TokenStream) -> TokenStream {
 /// The storage policy controls ownership and method admission. Each interface
 /// defines its own ABI signature and thread permissions.
 ///
-/// Concrete structs supply `IPersistable::write` and `read_fields` for their
+/// Use `persist = false` for a live resource such as a channel or codec session.
+/// This keeps ordinary class identity and omits both the persistence interface
+/// and the saved schema. Its fields need no persistence attributes or bounds.
+///
+/// By default concrete structs supply `IPersistable::write` and `read_fields` for their
 /// declared saved state. Named fields use their Rust names, tuple fields use
 /// their original decimal positions, and a unit struct writes an empty record.
 /// Mark runtime-only fields with `#[com_persist(skip)]`. Conditional tuple

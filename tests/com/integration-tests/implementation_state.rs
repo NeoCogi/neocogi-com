@@ -43,6 +43,42 @@ fn unit_class_identity_uses_module_and_struct_name() {
     assert_ne!(ComArc::<IUnknown>::new(DistinctToken).com_typeid(), id);
 }
 
+/// A live channel has neither a saved schema nor a persistence interface.
+/// An empty record remains a real persisted value even though it has no fields.
+#[test]
+fn live_objects_keep_their_interfaces_without_advertising_persistence() {
+    use neocogi_com_sdk::{ComObject, IUnknown, NC_E_NOINTERFACE, NcObjectUnknownVTable, persistence::IPersistableAbi};
+
+    #[com_object(ICounter, persist = false)]
+    struct Channel(std::sync::mpsc::Sender<u32>);
+    impl ICounter for Channel {
+        fn value(&self) -> Result<u32, NcStatus> {
+            Ok(0)
+        }
+
+        fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+            self.0.send(value).unwrap();
+            Ok(())
+        }
+    }
+
+    #[com_object]
+    struct Empty;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let channel = ComArc::<ICounterAbi>::new(Channel(tx));
+    channel.set_value(42).unwrap();
+    assert_eq!(rx.recv().unwrap(), 42);
+    let ordinary = NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Channel"));
+    assert_eq!(channel.com_typeid().guid, ordinary.type_id);
+    assert!(Channel::UNKNOWN_VTABLE.schema.is_null());
+    assert_eq!(Channel::UNKNOWN_VTABLE.schema_len, 0);
+    assert_eq!(channel.query::<IUnknown>().unwrap().query::<IPersistableAbi>().unwrap_err(), NC_E_NOINTERFACE);
+
+    assert_ne!(Empty::UNKNOWN_VTABLE.schema_len, 0);
+    assert!(ComArc::<IUnknown>::new(Empty).query::<IPersistableAbi>().is_ok());
+}
+
 #[com_object(interfaces(ICounter))]
 /// One shared owner may mutate the value through the same field used by COM.
 struct Counter {

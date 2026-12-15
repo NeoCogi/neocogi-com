@@ -258,8 +258,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         struct TransferImplementation;
         impl Transfer for TransferImplementation {}
 
-        #[com_object(interfaces(Share))]
-        struct ShareImplementation(#[com_persist(skip)] MutexGuard<'static, u32>);
+        #[com_object(interfaces(Share), persist = false)]
+        struct ShareImplementation(MutexGuard<'static, u32>);
         impl Share for ShareImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.0) } }
 
         #[com_object(LoanSlots)]

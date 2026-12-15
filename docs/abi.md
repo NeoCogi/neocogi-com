@@ -1461,6 +1461,12 @@ The host owns every copy of its registry and its traversal storage.
 `IObjectWriter` borrow. The class has a separate receiver-free reader.
 Both use call-scoped interfaces. NCIDL supplies the interfaces. In Rust,
 `#[com_object]` generates the concrete class's facet and field operations.
+A class declared with `persist = false` uses the ordinary class GUID, null
+schema and zero schema length. Its interface catalog excludes `IPersistable`.
+Use this for live resources such as codec sessions and notification channels.
+A persisted unit struct still has an empty record schema and exposes
+`IPersistable`. The field count never determines whether a class is persistent.
+
 The Rust `PersistField` derive adds local metadata and typed field operations
 for inline structs and enums. The class option `restore` generates a
 receiver-free reader. These Rust features preserve the existing COM interfaces

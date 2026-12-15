@@ -43,13 +43,10 @@ enum Refusal {
 type Calls = Rc<RefCell<Vec<Call>>>;
 
 /// Wraps the real NCB writer without sharing its storage with the SDK caller.
-#[com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics), ownership = exclusive)]
+#[com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics), ownership = exclusive, persist = false)]
 struct ObservedWriter {
-    #[com_persist(skip)]
     inner: ComBox<ISerializerAbi>,
-    #[com_persist(skip)]
     calls: Calls,
-    #[com_persist(skip)]
     refusal: Refusal,
 }
 
@@ -166,11 +163,9 @@ impl Drop for ObservedWriter {
 }
 
 /// Keeps the observation log alive after any individual writer is dropped.
-#[com_object(ISerializationFormat)]
+#[com_object(ISerializationFormat, persist = false)]
 struct ObservedFormat {
-    #[com_persist(skip)]
     calls: Calls,
-    #[com_persist(skip)]
     refusal: Refusal,
 }
 
