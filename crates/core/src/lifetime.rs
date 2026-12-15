@@ -90,6 +90,31 @@ impl NcSharedLifetimeState {
         unsafe { &*self.type_info }
     }
 
+    /// Simulate checked retain exhaustion on one private test allocation.
+    /// Restore its actual credit before the fixture drops its sole owner.
+    ///
+    /// # Safety
+    /// The caller holds the unique strong owner with no other users of the
+    /// allocation. The callback can borrow it for checked retains only. It
+    /// must keep that owner alive throughout and never release or clone it.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub unsafe fn with_exhausted_strong_count<R>(&self, exercise: impl FnOnce() -> R) -> R {
+        /// Restores the original count even if a fixture assertion unwinds.
+        struct Restore<'a>(&'a AtomicUsize);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                let previous = self.0.swap(1, Ordering::Relaxed);
+                assert_eq!(previous, isize::MAX as usize);
+            }
+        }
+        self.strong_count
+            .compare_exchange(1, isize::MAX as usize, Ordering::Relaxed, Ordering::Relaxed)
+            .expect("test needs exactly one owner");
+        let _restore = Restore(&self.strong_count);
+        exercise()
+    }
+
     /// Starts one shared owner and one implicit weak reference before publication.
     pub const fn new(type_info: &'static NcObjectTypeInfo) -> Self {
         Self {

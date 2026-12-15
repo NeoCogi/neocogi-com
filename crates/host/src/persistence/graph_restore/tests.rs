@@ -724,6 +724,137 @@ mod class_catalog {
         }
     }
 
+    /// Registration fixtures describe alternate providers for the same saved
+    /// class. A save must compare with live metadata before trying to retain.
+    #[test]
+    fn reordered_and_stale_catalogs_precede_retain_exhaustion() {
+        use neocogi_com::{
+            ComInterface, IUnknownVTable, NC_E_ABI_VERSION, NcAbiDigest, NcInterfaceId,
+            lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
+        };
+        use neocogi_com_sdk::persistence::IPersistableVtblFor;
+
+        const ORIGINAL: &NcObjectTypeInfo = __ComSharedInner::<ArcWithFacet>::type_info();
+        // SAFETY: The generated permanent catalog contains the standalone
+        // class, IWeakAssignment and IPersistable. Preserve the complete root.
+        const TABLES: &[*const IUnknownVTable] =
+            unsafe { core::slice::from_raw_parts(ORIGINAL.interfaces, ORIGINAL.interface_count) };
+        /// Keep the original class and cleanup functions, replacing only its signed catalog.
+        const fn proposal(tables: &'static [*const IUnknownVTable; 3]) -> NcObjectTypeInfo {
+            NcObjectTypeInfo {
+                destroy_value: ORIGINAL.destroy_value,
+                deallocate: ORIGINAL.deallocate,
+                interfaces: tables.as_ptr(),
+                interface_count: tables.len(),
+            }
+        }
+        const REVERSED: &[*const IUnknownVTable; 3] = &[TABLES[0], TABLES[2], TABLES[1]];
+        static REORDERED: NcObjectTypeInfo = proposal(REVERSED);
+        static OLD: NcInterfaceId = NcInterfaceId::new(
+            IWeakAssignmentAbi::INTERFACE_ID.iid,
+            NcAbiDigest::from_static(&[0; 32]),
+        );
+        const STALE_TABLE: &neocogi_com_sdk::persistence::IWeakAssignmentVTable =
+            &IWeakAssignmentVtblFor::<ArcWithFacet>::with_identity(&OLD);
+        const OLD_TABLES: &[*const IUnknownVTable; 3] = &[
+            TABLES[0],
+            ptr::from_ref(&IPersistableVtblFor::<ArcWithFacet>::VTABLE).cast(),
+            ptr::from_ref(STALE_TABLE).cast(),
+        ];
+        static STALE: NcObjectTypeInfo = proposal(OLD_TABLES);
+
+        // A historical provider that cannot construct the requested class
+        // never transfers an incompatible owner. Saving may not invoke it.
+        unsafe extern "C" fn reject(
+            _: ComRaw<IObjectReaderAbi>,
+            _: *mut NcRawSharedOwner<IUnknown>,
+        ) -> NcStatus {
+            NC_E_CLOSED
+        }
+        let runtime = crate::initialize_runtime();
+        let register = |info: &'static NcObjectTypeInfo| {
+            let row = NcArcReadEntry {
+                type_info: info,
+                saved_alias: NcGuid::nil(),
+                input_schema: ptr::null(),
+                input_schema_len: 0,
+                read: Some(reject),
+            };
+            let provider = NcPersistenceConstructors {
+                size: size_of::<NcPersistenceConstructors>(),
+                plugin_id: guid_from_qualified_name("proof.CatalogOrder"),
+                arcs: &row,
+                arc_count: 1,
+                boxes: ptr::null(),
+                box_count: 0,
+            };
+            let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+            // SAFETY: Only the row is borrowed until import returns. The
+            // callback and all referenced tables and identities are static.
+            unsafe { registry.import_static(&provider) }.unwrap();
+            registry
+        };
+        let reordered = register(&REORDERED);
+        let stale = register(&STALE);
+        let format = neocogi_com_serialization::ncb::format(Limits::default());
+        let owner = ComArc::<IUnknown>::new(ArcWithFacet {});
+        let save = |registry| save_arc(&format, registry, &owner, GraphLimits::default());
+        let bytes = save(&reordered).unwrap();
+        assert_eq!(save(&stale), Err(NC_E_ABI_VERSION));
+        // SAFETY: This thread holds the sole owner. The same checked save
+        // borrow cannot run a writer or acquire a credit at the count limit.
+        unsafe {
+            let header = &*owner.as_raw().object.cast::<NcSharedLifetimeState>();
+            header.with_exhausted_strong_count(|| {
+                assert_eq!(save(&reordered), Err(NC_E_OUT_OF_RANGE));
+                assert_eq!(save(&stale), Err(NC_E_ABI_VERSION));
+            });
+        }
+        assert_eq!(save(&reordered).unwrap(), bytes);
+    }
+
+    /// A live IPersistable view alone cannot justify a retain. The same
+    /// registration errors win both below and at the strong count limit.
+    #[test]
+    fn complete_catalog_admission_precedes_retain_exhaustion() {
+        use neocogi_com::lifetime::NcSharedLifetimeState;
+        let runtime = crate::initialize_runtime();
+        let mut full = ObjectFactoryRegistry::new(&runtime).unwrap();
+        full.register_arc::<ArcWithFacet>().unwrap();
+        let mut small = ObjectFactoryRegistry::new(&runtime).unwrap();
+        small.register_arc::<ArcWithoutFacet>().unwrap();
+        let format = neocogi_com_serialization::ncb::format(Limits::default());
+        for (owner, matched, different, error) in [
+            (
+                ComArc::<IUnknown>::new(ArcWithFacet {}),
+                &full,
+                &small,
+                NC_E_INVALID_ARG,
+            ),
+            (
+                ComArc::<IUnknown>::new(ArcWithoutFacet {}),
+                &small,
+                &full,
+                NC_E_NOINTERFACE,
+            ),
+        ] {
+            let save = |registry| save_arc(&format, registry, &owner, GraphLimits::default());
+            assert_eq!(save(different), Err(error));
+            let bytes = save(matched).unwrap();
+            // SAFETY: These fresh, thread-local shared allocations have one
+            // owner and no observers. Save borrows the root and checks retain
+            // before calling any writer. The real count is restored on return.
+            unsafe {
+                let header = &*owner.as_raw().object.cast::<NcSharedLifetimeState>();
+                header.with_exhausted_strong_count(|| {
+                    assert_eq!(save(different), Err(error));
+                    assert_eq!(save(matched), Err(NC_E_OUT_OF_RANGE));
+                });
+            }
+            assert_eq!(save(matched).unwrap(), bytes);
+        }
+    }
+
     #[test]
     fn save_requires_the_same_catalog_for_typed_and_erased_references() {
         let runtime = crate::initialize_runtime();

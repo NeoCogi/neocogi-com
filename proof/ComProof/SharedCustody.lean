@@ -191,50 +191,81 @@ structure SaveRootViews where
   owner : Wire.PresentPair
   dispatch : Wire.PresentPair
 
-/-- Constructor registration admits the host's fixed signed IPersistable
-member. The symbolic key indexes the registered class's catalog. -/
-structure PersistenceClass (identityAt : Nat → Option Wire.Identity) where
-  catalog : Wire.InterfaceTables identityAt
-  key : Nat
+/-- Ordered signed identities from one admitted registration. Registration
+has checked the class GUID, schema, slot zero and the required persistence
+member. Table addresses play no part in the subsequent comparison. -/
+structure PersistenceClass where
+  members : List Wire.Identity
+  unique : (members.map (·.iid)).Nodup
   persistable : Wire.Identity
-  registered : ∃ table, catalog.lookup key persistable = .ok table
+  registered : persistable ∈ members
 
-/-- The signed part of live class verification. Equivalent catalogs can have
-different table addresses. Class GUID and schema admission are separate premises. -/
-def PersistenceClass.matches (registration : PersistenceClass identityAt)
+/-- The first failing required member determines the error. Lookup uses
+the live allocation's tables, independently of their order and addresses. -/
+def checkRequired (live : Wire.InterfaceTables identityAt) (object : Nat) :
+    List Wire.Identity → Except Wire.Error Unit
+  | [] => .ok ()
+  | member :: rest =>
+    match live.lookup object member with
+    | .error error => .error error
+    | .ok _ => checkRequired live object rest
+
+/-- An admitted set of required lookups supplies a table for each member. -/
+theorem checkRequired.select {live : Wire.InterfaceTables identityAt}
+    {members : List Wire.Identity} (checked : checkRequired live object members = .ok ())
+    (member : signed ∈ members) : ∃ table, live.lookup object signed = .ok table := by
+  induction members with
+  | nil => simp at member
+  | cons first rest ih =>
+    cases located : live.lookup object first with
+    | error error => simp [checkRequired, located] at checked
+    | ok table =>
+      rcases List.mem_cons.mp member with eq | later
+      · exact ⟨table, eq.symm ▸ located⟩
+      · exact ih (by simpa [checkRequired, located] using checked) later
+
+/-- With one entry per IID, the native length equality after all required
+lookups succeed is equivalent to excluding every extra live member. -/
+def PersistenceClass.covers (registration : PersistenceClass)
     (live : Wire.InterfaceTables identityAt) (object : Nat) : Prop :=
-  ∀ iid, (registration.catalog.entry registration.key iid).map (·.digest) =
-    (live.entry object iid).map (·.digest)
+  ∀ iid, (live.entry object iid).isSome → iid ∈ registration.members.map (·.iid)
 
-/-- The live allocation supplies the registered persistence member even when
-its table lives at a different address from the registration's table. -/
-theorem PersistenceClass.select (registration : PersistenceClass identityAt)
+/-- Admission needs both the ordered signature checks and exact membership. -/
+def PersistenceClass.matches (registration : PersistenceClass)
+    (live : Wire.InterfaceTables identityAt) (object : Nat) : Prop :=
+  checkRequired live object registration.members = .ok () ∧ registration.covers live object
+
+/-- Required errors precede extra members. Native code -4 is NC_E_INVALID_ARG. -/
+inductive PersistenceClass.Refusal (registration : PersistenceClass)
+    (live : Wire.InterfaceTables identityAt) (object : Nat) : Wire.Error → Prop where
+  | required (failed : checkRequired live object registration.members = .error error) :
+      registration.Refusal live object error
+  | extra (checked : checkRequired live object registration.members = .ok ())
+      (unexpected : ¬ registration.covers live object) :
+      registration.Refusal live object (.native 4)
+
+/-- Every mismatch refuses before a retain, even when persistence lookup works. -/
+theorem PersistenceClass.refuse_mismatch {registration : PersistenceClass}
+    {live : Wire.InterfaceTables identityAt} (mismatch : ¬ registration.matches live object) :
+    ∃ error, registration.Refusal live object error := by
+  cases checked : checkRequired live object registration.members with
+  | error error => exact ⟨error, .required checked⟩
+  | ok => exact ⟨.native 4, .extra checked (fun covered => mismatch ⟨checked, covered⟩)⟩
+
+/-- Dispatch uses the current allocation's signed persistence member. -/
+theorem PersistenceClass.select (registration : PersistenceClass)
     (live : Wire.InterfaceTables identityAt) (source : Wire.PresentPair)
     (matched : registration.matches live source.objectWord) :
     ∃ dispatch, Wire.selectSharedView identityAt live registration.persistable source = .ok dispatch := by
-  obtain ⟨_, required⟩ := registration.registered
-  have signed := matched registration.persistable.iid
-  cases registeredEntry : registration.catalog.entry registration.key registration.persistable.iid with
-  | none => simp [Wire.InterfaceTables.lookup, registeredEntry] at required
-  | some expected =>
-    cases liveEntry : live.entry source.objectWord registration.persistable.iid with
-    | none => simp [registeredEntry, liveEntry] at signed
-    | some actual =>
-      have digests : expected.digest = actual.digest := by
-        simpa [registeredEntry, liveEntry] using signed
-      have exactDigest : expected.digest = registration.persistable.digest := by
-        by_cases sameDigest : expected.digest = registration.persistable.digest
-        · exact sameDigest
-        · simp [Wire.InterfaceTables.lookup, registeredEntry, sameDigest] at required
-      exact ⟨{ source with tableWord := actual.table },
-        by simp [Wire.selectSharedView, Wire.InterfaceTables.lookup, liveEntry, ← digests, exactDigest, Except.map]⟩
+  obtain ⟨table, found⟩ := checkRequired.select matched.1 registration.registered
+  exact ⟨{ source with tableWord := table }, by simp [Wire.selectSharedView, found, Except.map]⟩
 
 /-- Shared discovery first checks its entry limits and verifies the registered
-class against the live catalog. A missing or stale persistence member refuses
+class against the live catalog. A missing, stale or extra member refuses
 before retain. Graph and class admission are premises of custody. The host
 opens the serializer after discovery succeeds.
 The later dispatch uses the admitted member without another ownership credit. -/
-inductive SaveRoot (limit : Nat) (registration : PersistenceClass identityAt)
+inductive SaveRoot (limit : Nat) (registration : PersistenceClass)
     (live : Wire.InterfaceTables identityAt) (root : Shared.SharedBorrow identityAt Wire.iunknown)
     (limits : Shared.RootLimits) (before : World) :
     Except Wire.Error SaveRootViews → World → Prop where
@@ -243,7 +274,7 @@ inductive SaveRoot (limit : Nat) (registration : PersistenceClass identityAt)
       SaveRoot limit registration live root limits before (.error error) before
   | classRefused (held : 0 < (before root.pair.objectWord).owners)
       (gate : Shared.checkGraphRoot limits = .ok ())
-      (missingMember : Wire.selectSharedView identityAt live registration.persistable root.pair = .error error) :
+      (refused : registration.Refusal live root.pair.objectWord error) :
       SaveRoot limit registration live root limits before (.error error) before
   | exhausted (gate : Shared.checkGraphRoot limits = .ok ())
       (matched : registration.matches live root.pair.objectWord)
@@ -255,8 +286,20 @@ inductive SaveRoot (limit : Nat) (registration : PersistenceClass identityAt)
       (selected : Wire.selectSharedView identityAt live registration.persistable root.pair = .ok dispatch) :
       SaveRoot limit registration live root limits before (.ok ⟨root.pair, dispatch⟩) after
 
+/-- Once the entry gate passes, any catalog mismatch has a refusal
+transition even if a checked retain would also fail at this count. -/
+theorem SaveRoot.of_mismatch {before : World} {registration : PersistenceClass}
+    {live : Wire.InterfaceTables identityAt}
+    {root : Shared.SharedBorrow identityAt Wire.iunknown}
+    (held : 0 < (before root.pair.objectWord).owners)
+    (gate : Shared.checkGraphRoot limits = .ok ())
+    (mismatch : ¬ registration.matches live root.pair.objectWord) :
+    ∃ error, SaveRoot limit registration live root limits before (.error error) before := by
+  obtain ⟨error, refused⟩ := PersistenceClass.refuse_mismatch mismatch
+  exact ⟨error, .classRefused held gate refused⟩
+
 /-- A successful retain after class admission always has a dispatch view. -/
-theorem SaveRoot.of_retain {registration : PersistenceClass identityAt}
+theorem SaveRoot.of_retain {registration : PersistenceClass}
     {live : Wire.InterfaceTables identityAt}
     {root : Shared.SharedBorrow identityAt Wire.iunknown}
     (gate : Shared.checkGraphRoot limits = .ok ()) (matched : registration.matches live root.pair.objectWord)
@@ -268,7 +311,7 @@ theorem SaveRoot.of_retain {registration : PersistenceClass identityAt}
 /-- Successful dispatch preserves the source pair and uses the same object
 with the registered signature. One framed count step accounts for the retain. -/
 theorem SaveRoot.preserves_views {identityAt : Nat → Option Wire.Identity}
-    {registration : PersistenceClass identityAt}
+    {registration : PersistenceClass}
     {live : Wire.InterfaceTables identityAt}
     {root : Shared.SharedBorrow identityAt Wire.iunknown}
     (save : SaveRoot limit registration live root limits before (.ok views) after) :
@@ -289,7 +332,7 @@ theorem SaveRoot.retain_counts (save : SaveRoot limit registration live root lim
   have retain := save.preserves_views.2.2.2
   exact ⟨retain.retain_counts.1, retain.retain_counts.2, retain.frame⟩
 
-/-- Gate refusal, persistence-member refusal and checked count exhaustion keep
+/-- Gate refusal, catalog refusal and checked count exhaustion keep
 the entire count world unchanged. -/
 theorem SaveRoot.refusal_preserves_world (save : SaveRoot limit registration live root limits before (.error error) after) :
     after = before := by
@@ -1335,6 +1378,7 @@ private def implementationIdentityAt (table : Nat) : Option Wire.Identity :=
   | 10 | 20 => some identity
   | 11 => some ⟨2, 3⟩
   | 21 => some ⟨1, 3⟩
+  | 22 => some ⟨2, 4⟩
   | _ => none
 
 private def tables : Wire.InterfaceTables implementationIdentityAt where
@@ -1355,21 +1399,20 @@ private def field : Shared.SharedBorrow implementationIdentityAt identity := ⟨
 private def saveSource : Shared.SharedBorrow implementationIdentityAt Wire.iunknown :=
   ⟨⟨7, 19⟩, rfl⟩
 
-/-- The registered view comes from a different address than the live writer. -/
-private def saveClass : PersistenceClass implementationIdentityAt where
-  catalog := { tables with facets := fun object iid =>
-    match iid with
-    | 1 => if object = 7 then some ⟨2, 20, rfl⟩ else tables.facets object 1
-    | other => tables.facets object other }
-  key := 7
+/-- The registered non-root members appear in reverse order. The live
+allocation supplies the actual tables after admission. -/
+private def saveClass : PersistenceClass where
+  members := [Wire.iunknown, ⟨2, 3⟩, identity]
+  unique := by decide
   persistable := identity
-  registered := ⟨20, rfl⟩
+  registered := by simp
 
 private theorem save_class_matches : saveClass.matches tables 7 := by
+  refine ⟨rfl, ?_⟩
   intro iid
-  cases iid with
-  | zero => rfl
-  | succ iid => cases iid <;> rfl
+  match iid with
+  | 0 | 1 | 2 => exact fun _ => by decide
+  | n + 3 => exact fun present => by contradiction
 
 private def saveLimits : Shared.RootLimits := ⟨1, 1, 1, 4⟩
 
@@ -1390,11 +1433,42 @@ private def stalePersistence : Wire.InterfaceTables implementationIdentityAt :=
 
 example : SaveRoot 2 saveClass stalePersistence saveSource saveLimits (world 2)
     (.error .staleDigest) (world 2) :=
-  .classRefused (by decide) rfl rfl
+  .classRefused (by decide) rfl (.required rfl)
 
 example : SaveRoot 2 saveClass { tables with facets := fun _ _ => none } saveSource saveLimits (world 1)
     (.error .wrongIdentity) (world 1) :=
-  .classRefused (by decide) rfl rfl
+  .classRefused (by decide) rfl (.required rfl)
+
+/-- Missing and stale non-persistence members fail before both retention
+and checking for extra IIDs. The live writer itself is still callable. -/
+private def missingFacet : Wire.InterfaceTables implementationIdentityAt :=
+  { tables with facets := fun object iid => if iid = 2 then none else tables.facets object iid }
+
+private def staleFacet : Wire.InterfaceTables implementationIdentityAt :=
+  { tables with facets := fun object iid =>
+    match iid with
+    | 2 => some ⟨4, 22, rfl⟩
+    | other => tables.facets object other }
+
+/-- The registration omits one live member. All required lookups succeed. -/
+private def smallerClass : PersistenceClass where
+  members := [Wire.iunknown, identity]
+  unique := by decide
+  persistable := identity
+  registered := by simp
+
+private theorem extra_facet : ¬ smallerClass.covers tables 7 := by
+  intro covers
+  have unexpected := covers 2 rfl
+  exact (by decide : 2 ∉ smallerClass.members.map (·.iid)) unexpected
+
+/-- One free credit and a full count give the same three class errors. -/
+example (count : Nat) (held : 0 < (world count 7).owners) :
+    SaveRoot 2 saveClass missingFacet saveSource saveLimits (world count) (.error .wrongIdentity) (world count) ∧
+    SaveRoot 2 saveClass staleFacet saveSource saveLimits (world count) (.error .staleDigest) (world count) ∧
+    SaveRoot 2 smallerClass tables saveSource saveLimits (world count) (.error (.native 4)) (world count) :=
+  ⟨.classRefused held rfl (.required rfl), .classRefused held rfl (.required rfl),
+    .classRefused held rfl (.extra rfl extra_facet)⟩
 
 /-- A nonzero codec depth passes the entry gate even if native class framing
 will refuse it. This example exercises the gate alone. -/

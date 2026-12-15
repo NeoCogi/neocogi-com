@@ -212,11 +212,13 @@ module Wire =
     type InterfaceTables =
         private { IUnknown: Identity
                   IdentityAt: nativeint -> Identity option
-                  Allocations: Map<nativeint, TableAddress * Map<Guid, Identity * TableAddress>> }
+                  Allocations: Map<nativeint, (Identity * TableAddress) list> }
         member this.IUnknownIdentity = this.IUnknown
-        member this.IUnknownVtable control = fst this.Allocations[control]
+        member this.IUnknownVtable control = this.Allocations[control] |> List.head |> snd
+        /// Preserve registration order so the first failing required IID determines status.
+        member this.Members control = this.Allocations[control] |> List.map fst
         member this.Lookup control (requested: Identity) =
-            match Map.tryFind control this.Allocations |> Option.bind (snd >> Map.tryFind requested.Iid) with
+            match Map.tryFind control this.Allocations |> Option.bind (List.tryFind (fun (signed, _) -> signed.Iid = requested.Iid)) with
             | None -> Error WrongIdentity
             | Some (signed, _) when signed <> requested -> Error StaleDigest
             | Some (_, table) -> Ok table
@@ -225,14 +227,14 @@ module Wire =
         let entry address =
             if address = 0n then invalidArg "tables" "A vtable pointer must be non-null."
             match identityAt address with
-            | Some signed -> signed.Iid, (signed, TableAddress address)
+            | Some signed -> signed, TableAddress address
             | None -> invalidArg "tables" "Every vtable needs a signed interface identity."
         let index (control, addresses) =
             match List.map entry addresses with
-            | (_, (root, first)) :: _ as entries when root = iunknown ->
-                let indexed = Map.ofList entries
-                if indexed.Count <> entries.Length then invalidArg "tables" "Duplicate interface ID."
-                control, (first, indexed)
+            | (root, _) :: _ as entries when root = iunknown ->
+                if (entries |> List.distinctBy (fun (signed, _) -> signed.Iid)).Length <> entries.Length then
+                    invalidArg "tables" "Duplicate interface ID."
+                control, entries
             | _ -> invalidArg "tables" "Expected the implementation's IUnknown vtable at index zero."
         { IUnknown = iunknown; IdentityAt = identityAt; Allocations = allocations |> List.map index |> Map.ofList }
 
@@ -1195,28 +1197,41 @@ module SharedCustody =
                 stepAt limit control (Shared.Ordinary action) before
                 |> Option.map (fun retained -> Ok (), retained.After)
 
-    /// The host's fixed signed IPersistable member admitted from registration.
-    type PersistenceClass = private PersistenceClass of Wire.Identity
+    /// Registration stores just the signed identities in declared order.
+    /// Another implementation can use a different table for each identity.
+    type PersistenceClass = private PersistenceClass of Wire.Identity list * Wire.Identity
 
     let persistenceClass (registered: Wire.InterfaceTables) registeredKey persistence =
-        registered.Lookup registeredKey persistence |> Result.map (fun _ -> PersistenceClass persistence)
+        registered.Lookup registeredKey persistence
+        |> Result.map (fun _ -> PersistenceClass (registered.Members registeredKey, persistence))
 
-    /// The relevant live facet is verified before the checked retain. Class
-    /// identity, the other signed facets and format framing have their own checks.
-    let saveRoot limit (PersistenceClass persistence) (live: Wire.InterfaceTables) (root: Shared.SharedBorrow) limits before =
+    /// The first failed required lookup wins. Only an otherwise complete
+    /// catalog can fail the final count check with NC_E_INVALID_ARG (-4).
+    let private verifyCatalog (live: Wire.InterfaceTables) control required =
+        let rec check = function
+            | [] ->
+                if (live.Members control).Length = List.length required then Ok ()
+                else Error (Wire.Native 4u)
+            | signed :: rest -> live.Lookup control signed |> Result.bind (fun _ -> check rest)
+        check required
+
+    /// Compare all signed members before retaining the source. Only live
+    /// tables supply dispatch. The registered table addresses never escape.
+    let saveRoot limit (PersistenceClass (required, persistence)) (live: Wire.InterfaceTables) (root: Shared.SharedBorrow) limits before =
         let source = root.View
         if root.Signed <> live.IUnknownIdentity then None
         else
             withOwner source before (fun () ->
-                match Shared.checkGraphRoot limits with
+                let admission =
+                    Shared.checkGraphRoot limits
+                    |> Result.bind (fun () -> verifyCatalog live source.ObjectWord required)
+                    |> Result.bind (fun () -> Wire.selectSharedView live.Lookup persistence source)
+                match admission with
                 | Error error -> Some (Error error, before)
-                | Ok () ->
-                    match Wire.selectSharedView live.Lookup persistence source with
-                    | Error error -> Some (Error error, before)
-                    | Ok dispatch ->
-                        checkedRetain limit Strong source.ObjectWord before
-                        |> Option.map (fun (retained, after) ->
-                            (retained |> Result.map (fun () -> source, dispatch)), after))
+                | Ok dispatch ->
+                    checkedRetain limit Strong source.ObjectWord before
+                    |> Option.map (fun (retained, after) ->
+                        (retained |> Result.map (fun () -> source, dispatch)), after))
 
     /// WeakAcquisition needs an actual explicit source token for both checked outcomes.
     /// The preflight only runs while that token is held. Expired values can still retain.
@@ -2550,6 +2565,8 @@ module SharedExamples =
         | 11n | 14n -> Some facetAIdentity
         | 12n -> Some facetBIdentity
         | 15n -> Some (identity facetAIdentity.Iid 5uy)
+        | 16n -> Some (identity facetBIdentity.Iid 5uy)
+        | 17n -> Some (identity (Guid.Parse "00000000-0000-0000-0000-000000000017") 7uy)
         | _ -> None
 
     let private knownControl control = control = 7n || control = 8n
@@ -2723,14 +2740,26 @@ module SharedExamples =
                      { limits with ObjectDepth = 0I }; { limits with CodecDepth = 0I }] do
             require "all four entry bounds precede catalog selection and acquisition"
                 (save staleLive root zero full = Some (Error Wire.BudgetOutOfRange, full))
+        let reordered = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 12n; 11n])]
+        let missingOther = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 11n])]
+        let staleOther = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 11n; 16n])]
+        let extra = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 12n; 11n; 17n])]
+        let missingAndStale = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 16n; 17n])]
+        let otherFirst = Wire.interfaceTables identityAt rootIdentity [(90n, [13n; 12n; 14n])]
+        let reversed = persistenceClass otherFirst 90n persistence |> ok
         for before in [world; full] do
-            require "missing or stale live persistence membership refuses before retention"
-                (save missing root limits before = Some (Error Wire.WrongIdentity, before)
-                 && save staleLive root limits before = Some (Error Wire.StaleDigest, before))
-        require "an admitted live class can still exhaust the checked retain"
-            (save tables root limits full = Some (Error Wire.RetainExhausted, full))
-        require "save keeps the exact owner pair and uses the live persistence table"
-            (save tables root limits world = Some (Ok (alternateRoot, pair 7n 11n), full))
+            for live, expected in [missing, Wire.WrongIdentity; staleLive, Wire.StaleDigest
+                                   missingOther, Wire.WrongIdentity; staleOther, Wire.StaleDigest
+                                   extra, Wire.Native 4u; missingAndStale, Wire.WrongIdentity] do
+                require "checking the complete catalog precedes retain exhaustion"
+                    (save live root limits before = Some (Error expected, before))
+            require "the first required error follows registration order"
+                (saveRoot 2I reversed missingAndStale root limits before = Some (Error Wire.StaleDigest, before))
+        for live in [tables; reordered] do
+            require "an admitted live class can still exhaust the checked retain"
+                (save live root limits full = Some (Error Wire.RetainExhausted, full))
+            require "save keeps the original owner pair and selects the live persistence table"
+                (save live root limits world = Some (Ok (alternateRoot, pair 7n 11n), full))
 
     let private checkWeak () =
         // Rust with one live ComArc.
