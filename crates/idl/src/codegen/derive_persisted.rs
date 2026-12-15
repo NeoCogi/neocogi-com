@@ -49,13 +49,8 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
         Data::Struct(record) => {
             let fields = members(&mut record.fields, &mut names)?;
             let descriptions = metadata(&fields, nc);
-            let pattern = record_pattern(&fields);
-            let (write, read) = stream.record(&fields, quote!(Self));
-            (
-                quote!(#nc::idl_metadata::TypeShape::Struct(#descriptions)),
-                quote! { let Self #pattern = self; #write },
-                read,
-            )
+            let (write, read) = stream.record(&fields, None);
+            (quote!(#nc::idl_metadata::TypeShape::Struct(#descriptions)), write, read)
         }
         Data::Enum(data) => {
             if data.variants.is_empty() {
@@ -81,8 +76,8 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
                     ),
                     Fields::Named(_) => {
                         let pattern = record_pattern(&fields);
-                        let (write, read) = stream.record(&fields, quote!(Self::#case));
-                        (quote!(Named), quote!(Self::#case #pattern), write, quote!(#reader.with_value(|#reader| #read)))
+                        let (write, read) = stream.record(&fields, Some(case));
+                        (quote!(Named), quote!(Self::#case #pattern), write, read)
                     }
                     Fields::Unnamed(_) => {
                         let bindings = fields.iter().map(Field::pattern);
@@ -172,7 +167,7 @@ fn members(fields: &mut Fields, names: &mut PrivateNames) -> Result<Vec<Field>> 
         .collect()
 }
 
-/// Use struct patterns also for tuple structs so skipped positions remain fixed.
+/// Destructure a named variant while ignoring skipped fields.
 fn record_pattern(fields: &[Field]) -> TokenStream {
     let bindings = fields.iter().map(|field| {
         let name = &field.member;

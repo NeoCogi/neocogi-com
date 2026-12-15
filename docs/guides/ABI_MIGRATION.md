@@ -50,8 +50,9 @@ Remove the `restore` flag and any `ReadObject` implementation. Replace
 `write_record(count)` followed by `write_field(name, &value)`. For sequences
 use `write_sequence(count)` followed by one `write_value(&element)` per
 element. Each implementation is responsible for writing exactly one value.
-In provider callbacks
-use `reader.read_value::<T>()` to obtain the complete private value, then
+In a custom reader use `read_record(count)` followed by `read_field(name)`.
+Use `read_element()` to read a single nested sequence element or payload.
+In provider callbacks use `reader.read_value::<T>()` to obtain the complete private value, then
 attach any caller-provided services. Use `after_deserialize` for cache setup.
 Keep `persist = "app.Class"` for stable class names across Rust refactors.
 Regenerate Rust bindings and register the constructor using

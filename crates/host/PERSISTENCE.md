@@ -248,6 +248,13 @@ satisfy a sequence's declared length of two while violating that rule.
 The host checks the total counts and the placement of record field names.
 It cannot observe the boundaries of the individual Rust calls.
 
+On restore, `reader.read_record(1)?` checks the count before
+`reader.read_field("value")?` decodes the required field. Rust infers the
+field type from its use in the constructor. The reader checks complete
+consumption of each field and sequence element. An enum payload containing
+a record or a sequence occupies one nested value, even when empty.
+The first failed read prevents all subsequent field constructors from running.
+
 In an object body, `Option<T>` and `ComOption<T>` share the graph's tagged representation.
 `None` is variant 0 with no payload. `Some` is variant 1 with one payload that
 uses the graph representation of `T`, including when `T` is another option.

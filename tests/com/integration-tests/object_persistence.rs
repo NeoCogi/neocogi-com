@@ -94,12 +94,11 @@ mod graph_option_codec {
         }
 
         fn read_fixture(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            reader.record(2, |reader| {
-                // The format has already resolved the physical order. The
-                // constructor consumes validated fields in declaration order.
-                let option = reader.required("option", ObjectReader::read_value)?;
-                let sequence = reader.required("sequence", ObjectReader::read_value)?;
-                Ok(Self { option, sequence })
+            // The format has resolved physical order before construction.
+            reader.read_record(2)?;
+            Ok(Self {
+                option: reader.read_field("option")?,
+                sequence: reader.read_field("sequence")?,
             })
         }
     }

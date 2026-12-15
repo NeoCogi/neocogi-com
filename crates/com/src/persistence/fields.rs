@@ -79,10 +79,10 @@ impl<T: Persisted> Persisted for Option<T> {
     }
 
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        if reader.variant(ComOption::<T>::__NC_CASES)? == ComOptionTag::None as u32 {
+        if reader.read_variant(ComOption::<T>::__NC_CASES)? == ComOptionTag::None as u32 {
             Ok(None)
         } else {
-            reader.with_value(<T as Persisted>::read).map(Some)
+            reader.read_element().map(Some)
         }
     }
 }
@@ -97,9 +97,9 @@ impl<T: Persisted, E: Persisted> Persisted for Result<T, E> {
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         const OK: u32 = ComResultTag::Ok as u32;
         const ERR: u32 = ComResultTag::Err as u32;
-        match reader.variant(ComResult::<T, E>::__NC_CASES)? {
-            OK => reader.with_value(<T as Persisted>::read).map(Ok),
-            ERR => reader.with_value(<E as Persisted>::read).map(Err),
+        match reader.read_variant(ComResult::<T, E>::__NC_CASES)? {
+            OK => reader.read_element().map(Ok),
+            ERR => reader.read_element().map(Err),
             _ => Err(crate::NC_E_INVALID_TAG),
         }
     }
@@ -176,7 +176,7 @@ impl<T: Persisted> Persisted for Vec<T> {
     }
 
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        reader.read_vec(<T as Persisted>::read)
+        reader.read_vec()
     }
 }
 
@@ -191,7 +191,7 @@ impl<T: Persisted, const N: usize> Persisted for [T; N] {
     }
 
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        reader.read_array(<T as Persisted>::read)
+        reader.read_array()
     }
 }
 

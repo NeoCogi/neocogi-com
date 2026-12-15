@@ -871,7 +871,7 @@ mod class_catalog {
             }
             Ok(())
         } else {
-            ObjectReader::new(reader).record(0, |_| Ok(()))
+            ObjectReader::new(reader).read_record(0)
         }
     }
 

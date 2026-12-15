@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Rust object persistence now uses direct `write_record`, `write_field`,
+  `read_record` and `read_field` calls. Regenerate Rust bindings and rebuild
+  consumers. Custom `Persisted` writers must emit one complete value per
+  call. The host still checks aggregate counts. The C ABI and saved
+  representation are unchanged.
+
 - **ABI v4 WIP** validates the whole document before constructing objects.
   Reader registration takes a row pointer with optional historical schema
   bytes. Both reader row layouts change. All four graph calls pass the

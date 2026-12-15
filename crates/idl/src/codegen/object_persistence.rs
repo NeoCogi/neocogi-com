@@ -21,7 +21,6 @@ pub(super) struct PersistedClass {
 pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path, names: &mut PrivateNames) -> Result<PersistedClass> {
     let mut members = Vec::new();
     let mut initializers = Vec::new();
-    let mut borrows = Vec::new();
     let mut conditional_tuple_field = None;
     for (index, field) in input.fields.iter_mut().enumerate() {
         let skip = take_skip(field)?;
@@ -54,7 +53,6 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
             }
             let member = field.ident.clone().map_or_else(|| Member::Unnamed(Index::from(index)), Member::Named);
             let binding = names.binding("__nc_saved_field");
-            borrows.push(quote! { let #binding = &self.#member; });
             members.push(MemberField {
                 member,
                 ty: quote!(#ty),
@@ -92,18 +90,18 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
         syn::Fields::Named(_) => quote!(Self { #(#initializers,)* }),
         syn::Fields::Unnamed(_) => quote!(Self(#(#initializers,)*)),
     };
-    let (write, read) = Stream { nc, writer: &writer, reader: &reader }.record_with(&members, construct);
+    let (write, read_fields) = Stream { nc, writer: &writer, reader: &reader }.record_fields(&members, false);
     let read = if let Some(hook) = &args.after_deserialize {
         let value = names.binding("__nc_restored_value");
         let callback = names.binding("__nc_rebuild");
         quote! {
-            let mut #value = #read?;
+            let mut #value = #construct;
             let #callback: fn(&mut Self) -> ::core::result::Result<(), #nc::NcStatus> = #hook;
             #callback(&mut #value)?;
             ::core::result::Result::Ok(#value)
         }
     } else {
-        read
+        quote! { ::core::result::Result::Ok(#construct) }
     };
     Ok(PersistedClass {
         table: quote! {
@@ -148,11 +146,11 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
                 });
 
                 fn write(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
-                    #(#borrows)*
                     #write
                 }
 
                 fn read(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
+                    #read_fields
                     #read
                 }
             }

@@ -58,7 +58,8 @@ pub(super) fn generate_field_support(
     let (shape, write, read) = match &declaration.kind {
         DeclarationKind::Struct(record) => {
             let fields = named_fields(graph, module, &record.fields, projected)?;
-            let (write, read) = record_body(&fields, quote! { Self }, &nc, &mut bindings);
+            let names = bindings.members(fields.len());
+            let (write, read) = record_members(&fields, &names, None, &nc, &bindings);
             let members = record.fields.iter().zip(&fields).map(|(source, (name, ty))| {
                 let docs = origin_docs(&source.docs, &source.span);
                 quote! { #docs pub #name: #ty }
@@ -166,23 +167,8 @@ fn named_fields(
         .collect()
 }
 
-/// Builds a complete record privately, dropping already constructed fields if
-/// reading a later field fails. The record size is checked before any field read.
-fn record_body(fields: &[(Ident, TokenStream)], constructor: TokenStream, nc: &syn::Path, scope: &mut Bindings) -> (TokenStream, TokenStream) {
-    let names = fields.iter().map(|(name, _)| name).collect::<Vec<_>>();
-    let bindings = scope.members(fields.len());
-    let (write, read) = record_members(fields, &bindings, constructor.clone(), nc, scope);
-    (quote! { let #constructor { #(#names: #bindings,)* } = self; #write }, read)
-}
-
 /// Shares exact record operations between struct bodies and record variants.
-fn record_members(
-    fields: &[(Ident, TokenStream)],
-    bindings: &[Ident],
-    constructor: TokenStream,
-    nc: &syn::Path,
-    scope: &Bindings,
-) -> (TokenStream, TokenStream) {
+fn record_members(fields: &[(Ident, TokenStream)], bindings: &[Ident], case: Option<&Ident>, nc: &syn::Path, scope: &Bindings) -> (TokenStream, TokenStream) {
     let members = fields
         .iter()
         .zip(bindings)
@@ -197,7 +183,7 @@ fn record_members(
         writer: &scope.writer,
         reader: &scope.reader,
     }
-    .record(&members, constructor)
+    .record(&members, case)
 }
 
 /// Lowers tagged enums to the format's authenticated ordinal and name. Unit
@@ -236,12 +222,12 @@ fn enum_body(
                     quote! { #docs #name: #ty }
                 });
                 let bindings = scope.members(fields.len());
-                let (write, read) = record_members(&fields, &bindings, quote! { Self::#case }, nc, scope);
+                let (write, read) = record_members(&fields, &bindings, Some(&case), nc, scope);
                 (
                     quote! { #case { #(#members,)* } },
                     quote! { Self::#case { #(#names: #bindings,)* } },
                     write,
-                    quote! { #reader.with_value(|#reader| #read) },
+                    read,
                 )
             }
             VariantFields::Tuple(fields) => {
