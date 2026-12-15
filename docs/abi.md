@@ -1466,6 +1466,12 @@ Application construction registers a receiver-free reader. See the
 
 ### Class constructor admission
 
+The host validates the reachable definitions in each canonical schema.
+A cycle of inline fields would require infinite storage. Reject it with
+`NC_E_INVALID_ARG` even if the cycle occurs inside an unused variant.
+A sequence stores its elements indirectly and breaks an inline cycle.
+Every reachable definition must still be present exactly once.
+
 The ABI v4 persistence table also includes `register_arc`, `register_box`
 and `import_static`. The first two slots take the exclusive context pointer,
 the concrete `const NcObjectTypeInfo *`, a `NcGuid` load alias and the

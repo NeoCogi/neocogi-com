@@ -2,6 +2,7 @@
 
 use super::{DOMAIN, MAX_SCHEMA_BYTES, MAX_SCHEMA_DEFINITIONS, MAX_SCHEMA_TYPE_DEPTH, saved_type_id};
 use crate::__alloc::vec::Vec;
+use crate::idl_metadata::{ScalarType, VariantPayload};
 use crate::{NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_GUID_NIL, NcGuid, NcStatus, TypeId};
 
 /// A borrowed canonical schema whose types were verified before registration.
@@ -46,7 +47,7 @@ impl<'a> RegisteredSchema<'a> {
             if index == 0 && !start.starts_with(&[0x01]) {
                 return Err(NC_E_INVALID_ARG);
             }
-            cursor.shape(true, |_| Ok(()))?;
+            cursor.shape(&mut Scan::Admission)?;
             *definition = Definition {
                 id,
                 shape: &start[..start.len() - cursor.next.len()],
@@ -57,6 +58,36 @@ impl<'a> RegisteredSchema<'a> {
         }
         check_reachability(definitions)?;
         Ok(Self { bytes, nominal })
+    }
+
+    /// Builds the decoding index once for all values using this admitted schema.
+    ///
+    /// Only this immutable, previously validated byte slice can reach the
+    /// indexing pass. Counts used to reserve field and case storage have
+    /// already been checked against the complete encoded declarations.
+    pub fn index(&self) -> Result<SchemaIndex<'a>, NcStatus> {
+        let mut cursor = Cursor { next: self.bytes };
+        cursor.take(DOMAIN.len())?;
+        let count = cursor.count()?;
+        let mut definitions = Vec::new();
+        definitions.try_reserve_exact(count - 1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        let mut jumps = Vec::new();
+        let mut scan = Scan::Index(&mut jumps);
+        cursor.guid()?;
+        let Shape::Record(root) = cursor.shape(&mut scan)? else {
+            return Err(NC_E_INVALID_ARG);
+        };
+        for _ in 1..count {
+            definitions.push((cursor.guid()?, cursor.shape(&mut scan)?));
+        }
+        // Result arms can be nested. The innermost arm ends first.
+        jumps.sort_unstable_by_key(|(start, _)| start.0);
+        Ok(SchemaIndex {
+            bytes: self.bytes,
+            root,
+            definitions,
+            jumps,
+        })
     }
 
     /// Returns the exact admitted bytes retained by the provider.
@@ -70,33 +101,202 @@ impl<'a> RegisteredSchema<'a> {
     }
 }
 
+/// A field type position relative to the end of its own schema.
+/// Only pass it to the index from which it was obtained.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SchemaRef(u32);
+
+/// One member of a record or case payload in declaration order.
+#[derive(Clone, Copy, Debug)]
+pub struct SchemaField<'a> {
+    /// Authored UTF-8 name, or the empty string for a tuple payload.
+    pub name: &'a str,
+    /// Type of the complete member, including any wrappers.
+    pub ty: SchemaRef,
+}
+
+/// A tagged case whose ordinal is its position in the case slice.
+#[derive(Debug)]
+pub struct SchemaCase<'a> {
+    /// Authored case name used by named formats.
+    pub name: &'a str,
+    /// Distinguishes unit, tuple and named payloads even when empty.
+    pub payload: VariantPayload,
+    /// Members of this case in declaration order.
+    pub fields: Vec<SchemaField<'a>>,
+}
+
+/// Decoding shape for one logical value. Aggregate slices borrow the index.
+/// Names and interface digests borrow the original admitted schema.
+#[derive(Clone, Copy, Debug)]
+pub enum SchemaType<'i, 'a> {
+    /// Unit with no contents.
+    Unit,
+    /// Primitive or the underlying integer of a numeric enum or flags.
+    Scalar(ScalarType),
+    /// UTF-8 string.
+    Text,
+    /// Named record, including an empty record.
+    Record(&'i [SchemaField<'a>]),
+    /// Tagged sum in ordinal order.
+    Enum(&'i [SchemaCase<'a>]),
+    /// Counted sequence of the given element type.
+    Sequence(SchemaRef),
+    /// Sequence with an exact declared length.
+    Array(SchemaRef, u32),
+    /// Graph None or Some with the given payload.
+    Option(SchemaRef),
+    /// Graph Ok and Err payloads in declaration order.
+    Result(SchemaRef, SchemaRef),
+    /// Owning shared reference with its required IID and digest.
+    Arc(NcGuid, &'a [u8; 32]),
+    /// Non-owning shared reference with its required IID and digest.
+    Weak(NcGuid, &'a [u8; 32]),
+    /// Inline exclusive object with its required IID and digest.
+    Box(NcGuid, &'a [u8; 32]),
+}
+
+/// A finite index over one immutable schema. No wrapper or recursive
+/// reference expands a named definition. Storage is bounded by the schema.
+pub struct SchemaIndex<'a> {
+    /// Pinned backing for the type descriptors.
+    bytes: &'a [u8],
+    /// Saved fields of the class itself.
+    root: Vec<SchemaField<'a>>,
+    /// Each named type appears once, sorted by canonical UUID bytes.
+    definitions: Vec<(NcGuid, Shape<'a>)>,
+    /// Only Result needs a jump past a variable-width first argument.
+    jumps: Vec<(SchemaRef, SchemaRef)>,
+}
+
+impl<'a> SchemaIndex<'a> {
+    /// Returns all required saved fields in declaration order.
+    pub fn root(&self) -> &[SchemaField<'a>] {
+        &self.root
+    }
+
+    /// Resolves one descriptor without expanding its children.
+    pub fn resolve(&self, ty: SchemaRef) -> Result<SchemaType<'_, 'a>, NcStatus> {
+        let offset = self.bytes.len().checked_sub(ty.0 as usize).ok_or(NC_E_INVALID_ARG)?;
+        let mut cursor = Cursor { next: &self.bytes[offset..] };
+        Ok(match cursor.head()? {
+            Head::Unit => SchemaType::Unit,
+            Head::Text => SchemaType::Text,
+            Head::Scalar(code) => SchemaType::Scalar(code),
+            Head::Named(id) => {
+                let pos = self
+                    .definitions
+                    .binary_search_by_key(&id.to_uuid_bytes(), |(guid, _)| guid.to_uuid_bytes())
+                    .map_err(|_| NC_E_INVALID_ARG)?;
+                match &self.definitions[pos].1 {
+                    Shape::Record(fields) => SchemaType::Record(fields),
+                    Shape::Enum(cases) => SchemaType::Enum(cases),
+                    Shape::Numeric(ty) => SchemaType::Scalar(*ty),
+                }
+            }
+            Head::Sequence => SchemaType::Sequence(cursor.position()),
+            Head::Array(len) => SchemaType::Array(cursor.position(), len),
+            Head::Option => SchemaType::Option(cursor.position()),
+            Head::Result => {
+                let pos = self.jumps.binary_search_by_key(&ty.0, |(start, _)| start.0).map_err(|_| NC_E_INVALID_ARG)?;
+                SchemaType::Result(cursor.position(), self.jumps[pos].1)
+            }
+            Head::Arc(iid, digest) => SchemaType::Arc(iid, digest),
+            Head::Weak(iid, digest) => SchemaType::Weak(iid, digest),
+            Head::Box(iid, digest) => SchemaType::Box(iid, digest),
+        })
+    }
+}
+
+/// Indexed members of one nominal definition.
+enum Shape<'a> {
+    /// The class record or an inline struct.
+    Record(Vec<SchemaField<'a>>),
+    /// Tagged cases with their own payloads.
+    Enum(Vec<SchemaCase<'a>>),
+    /// Integer storage of a numeric enum or flags.
+    Numeric(ScalarType),
+}
+
+/// A pass of the shared parser. Only the last pass retains field information.
+enum Scan<'s> {
+    /// Validate syntax and uniqueness before trusting any counts.
+    Admission,
+    /// Visit a named reference and whether its layout is inline.
+    References(&'s mut dyn FnMut(NcGuid, bool) -> Result<(), NcStatus>),
+    /// Collect the index and jumps to the second argument of each Result.
+    Index(&'s mut Vec<(SchemaRef, SchemaRef)>),
+}
+
 /// One table entry and the independently bounded slice of its encoded shape.
 #[derive(Clone, Copy)]
 struct Definition<'a> {
+    /// Class or named value identity.
     id: NcGuid,
+    /// Complete shape bytes without the nominal GUID.
     shape: &'a [u8],
 }
 
-/// Replays reachable descriptions once from the root with bounded storage.
+/// Visits immediate references, resolving each to a declaration in this schema.
+fn references(definitions: &[Definition<'_>], source: usize, mut visit: impl FnMut(usize, bool)) -> Result<(), NcStatus> {
+    let mut cursor = Cursor { next: definitions[source].shape };
+    cursor.shape(&mut Scan::References(&mut |id, inline| {
+        let target = definitions[1..]
+            .binary_search_by_key(&id.to_uuid_bytes(), |definition| definition.id.to_uuid_bytes())
+            .map_err(|_| NC_E_INVALID_ARG)?
+            + 1;
+        visit(target, inline);
+        Ok(())
+    }))?;
+    Ok(())
+}
+
+/// Reachability includes sequences, while layout dependencies stop at them.
+/// Two linear walks reuse the same bounded queue, avoiding recursive expansion.
 fn check_reachability(definitions: &[Definition<'_>]) -> Result<(), NcStatus> {
     let mut pending = [0usize; MAX_SCHEMA_DEFINITIONS + 1];
     let mut found = [false; MAX_SCHEMA_DEFINITIONS + 1];
+    let mut incoming = [0usize; MAX_SCHEMA_DEFINITIONS + 1];
     found[0] = true;
     let mut tail = 1;
     let mut head = 0;
     while head < tail {
-        let mut cursor = Cursor { next: definitions[pending[head]].shape };
-        cursor.shape(false, |id| {
-            let target = definitions[1..]
-                .binary_search_by_key(&id.to_uuid_bytes(), |definition| definition.id.to_uuid_bytes())
-                .map_err(|_| NC_E_INVALID_ARG)?
-                + 1;
+        references(definitions, pending[head], |target, inline| {
             if !found[target] {
                 found[target] = true;
                 pending[tail] = target;
                 tail += 1;
             }
-            Ok(())
+            // The number of inline references cannot exceed the admitted schema byte count.
+            if inline {
+                incoming[target] += 1;
+            }
+        })?;
+        head += 1;
+    }
+    if tail != definitions.len() {
+        return Err(NC_E_INVALID_ARG);
+    }
+
+    // Remove declarations with no remaining inline predecessor. A cycle
+    // leaves at least one declaration ineligible, even behind a sequence.
+    tail = 0;
+    for (index, &count) in incoming[..definitions.len()].iter().enumerate() {
+        if count == 0 {
+            pending[tail] = index;
+            tail += 1;
+        }
+    }
+    head = 0;
+    while head < tail {
+        references(definitions, pending[head], |target, inline| {
+            if inline {
+                incoming[target] -= 1;
+                if incoming[target] == 0 {
+                    pending[tail] = target;
+                    tail += 1;
+                }
+            }
         })?;
         head += 1;
     }
@@ -134,6 +334,32 @@ impl<'a> Names<'a> {
         }
         Ok(())
     }
+}
+
+/// One type descriptor before resolving nominal links or parsing child types.
+enum Head<'a> {
+    /// Unit without a payload.
+    Unit,
+    /// UTF-8 string.
+    Text,
+    /// Built-in scalar.
+    Scalar(ScalarType),
+    /// Nominal reference resolved against the current schema.
+    Named(NcGuid),
+    /// Indirect element type follows.
+    Sequence,
+    /// Inline element type follows this length.
+    Array(u32),
+    /// Inline optional payload follows.
+    Option,
+    /// Two inline payload types follow.
+    Result,
+    /// Exact signed interface on a shared field.
+    Arc(NcGuid, &'a [u8; 32]),
+    /// Exact signed interface on a weak field.
+    Weak(NcGuid, &'a [u8; 32]),
+    /// Exact signed interface on an exclusive field.
+    Box(NcGuid, &'a [u8; 32]),
 }
 
 /// Checked cursor over a canonical byte slice, never an unvalidated pointer.
@@ -178,17 +404,33 @@ impl<'a> Cursor<'a> {
         core::str::from_utf8(self.take(count)?).map_err(|_| NC_E_INVALID_ARG)
     }
 
-    /// Validates one aggregate and invokes the visitor for each nominal field.
-    fn shape(&mut self, check_names: bool, mut visit: impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let mut names = Names::new(check_names);
-        match self.tag()? {
-            0x01 => self.fields(true, check_names, &mut visit)?,
+    /// A type offset is bounded by MAX_SCHEMA_BYTES, even on 64-bit hosts.
+    fn position(&self) -> SchemaRef {
+        SchemaRef(self.next.len() as u32)
+    }
+
+    /// Validates an aggregate and collects its members only during indexing.
+    fn shape(&mut self, scan: &mut Scan<'_>) -> Result<Shape<'a>, NcStatus> {
+        let mut names = Names::new(matches!(scan, Scan::Admission));
+        let shape = match self.tag()? {
+            0x01 => Shape::Record(self.fields(true, scan)?),
             variant @ (0x02 | 0x04) => {
                 let width = self.tag()?;
                 let signed = self.tag()?;
-                if !matches!(width, 8 | 16 | 32 | 64) || signed > 1 || (variant == 0x04 && signed != 0) {
+                if variant == 0x04 && signed != 0 {
                     return Err(NC_E_INVALID_ARG);
                 }
+                let storage = match (width, signed) {
+                    (8, 0) => ScalarType::U8,
+                    (16, 0) => ScalarType::U16,
+                    (32, 0) => ScalarType::U32,
+                    (64, 0) => ScalarType::U64,
+                    (8, 1) => ScalarType::I8,
+                    (16, 1) => ScalarType::I16,
+                    (32, 1) => ScalarType::I32,
+                    (64, 1) => ScalarType::I64,
+                    _ => return Err(NC_E_INVALID_ARG),
+                };
                 let count = self.count()?;
                 for _ in 0..count {
                     names.add(self.name()?)?;
@@ -204,61 +446,113 @@ impl<'a> Cursor<'a> {
                         return Err(NC_E_INVALID_ARG);
                     }
                 }
+                Shape::Numeric(storage)
             }
             0x03 => {
                 let count = self.count()?;
+                let mut cases = Vec::new();
+                if matches!(scan, Scan::Index(_)) {
+                    cases.try_reserve_exact(count).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                }
                 for index in 0..count {
                     if self.count()? != index {
                         return Err(NC_E_INVALID_ARG);
                     }
-                    names.add(self.name()?)?;
-                    match self.tag()? {
-                        0 => {}
-                        1 => self.fields(false, check_names, &mut visit)?,
-                        2 => self.fields(true, check_names, &mut visit)?,
+                    let name = self.name()?;
+                    names.add(name)?;
+                    let (payload, fields) = match self.tag()? {
+                        0 => (VariantPayload::Unit, Vec::new()),
+                        1 => (VariantPayload::Tuple, self.fields(false, scan)?),
+                        2 => (VariantPayload::Named, self.fields(true, scan)?),
                         _ => return Err(NC_E_INVALID_ARG),
+                    };
+                    if matches!(scan, Scan::Index(_)) {
+                        cases.push(SchemaCase { name, payload, fields });
                     }
                 }
+                Shape::Enum(cases)
             }
             _ => return Err(NC_E_INVALID_ARG),
-        }
-        names.finish()
+        };
+        names.finish()?;
+        Ok(shape)
     }
 
-    /// Checks all declared field positions of a record or tuple payload.
-    fn fields(&mut self, has_names: bool, check_names: bool, visit: &mut impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let mut names = Names::new(check_names);
+    /// Reads a record or tuple, preserving its declaration order.
+    fn fields(&mut self, has_names: bool, scan: &mut Scan<'_>) -> Result<Vec<SchemaField<'a>>, NcStatus> {
+        let mut names = Names::new(matches!(scan, Scan::Admission));
         let count = self.count()?;
-        for _ in 0..count {
-            if has_names {
-                names.add(self.name()?)?;
-            }
-            self.field_type(1, visit)?;
+        let mut fields = Vec::new();
+        if matches!(scan, Scan::Index(_)) {
+            fields.try_reserve_exact(count).map_err(|_| NC_E_OUT_OF_MEMORY)?;
         }
-        names.finish()
+        for _ in 0..count {
+            let name = if has_names {
+                let name = self.name()?;
+                names.add(name)?;
+                name
+            } else {
+                ""
+            };
+            if matches!(scan, Scan::Index(_)) {
+                fields.push(SchemaField { name, ty: self.position() });
+            }
+            self.field_type(1, true, scan)?;
+        }
+        names.finish()?;
+        Ok(fields)
+    }
+
+    /// Decodes exactly one type tag and its fixed-width arguments. Both
+    /// admission and indexed queries use this mapping.
+    fn head(&mut self) -> Result<Head<'a>, NcStatus> {
+        Ok(match self.tag()? {
+            0x10 => Head::Unit,
+            0x11 => Head::Scalar(super::decode_scalar(self.tag()?).ok_or(NC_E_INVALID_ARG)?),
+            0x12 => Head::Text,
+            0x13 => Head::Named(self.guid()?),
+            0x14 => Head::Sequence,
+            0x15 => Head::Array(u32::from_be_bytes(self.fixed()?)),
+            tag @ 0x16..=0x18 => {
+                let iid = self.guid()?;
+                if iid == NC_GUID_NIL {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                let digest = self.take(32)?.try_into().expect("checked digest width");
+                match tag {
+                    0x16 => Head::Arc(iid, digest),
+                    0x17 => Head::Weak(iid, digest),
+                    _ => Head::Box(iid, digest),
+                }
+            }
+            0x19 => Head::Option,
+            0x1a => Head::Result,
+            _ => return Err(NC_E_INVALID_ARG),
+        })
     }
 
     /// Reads one structural field. Only a Result's pending error arm needs
-    /// another stack frame. Each expanded occurrence consumes a byte.
-    fn field_type(&mut self, mut depth: usize, visit: &mut impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    /// another stack frame. Sequence indirection applies only to its subtree.
+    fn field_type(&mut self, mut depth: usize, mut inline: bool, scan: &mut Scan<'_>) -> Result<(), NcStatus> {
         while depth <= MAX_SCHEMA_TYPE_DEPTH {
-            match self.tag()? {
-                0x10 | 0x12 => return Ok(()),
-                0x11 if self.tag()? <= 0x0c => return Ok(()),
-                0x13 => return visit(self.guid()?),
-                0x14 | 0x19 => {}
-                0x1a => self.field_type(depth + 1, visit)?,
-                0x15 => {
-                    self.count()?;
-                }
-                0x16..=0x18 => {
-                    if self.guid()? == NC_GUID_NIL {
-                        return Err(NC_E_INVALID_ARG);
+            let start = self.position();
+            match self.head()? {
+                Head::Named(id) => {
+                    if let Scan::References(visit) = scan {
+                        visit(id, inline)?;
                     }
-                    self.take(32)?;
                     return Ok(());
                 }
-                _ => return Err(NC_E_INVALID_ARG),
+                Head::Sequence => inline = false,
+                Head::Option | Head::Array(_) => {}
+                Head::Result => {
+                    self.field_type(depth + 1, inline, scan)?;
+                    if let Scan::Index(jumps) = scan {
+                        jumps.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                        jumps.push((start, self.position()));
+                    }
+                }
+                Head::Unit | Head::Text | Head::Scalar(_) | Head::Arc(..) | Head::Weak(..) | Head::Box(..) => return Ok(()),
             }
             depth += 1;
         }
@@ -309,15 +603,21 @@ mod tests {
 
     #[test]
     fn result_schema_visits_both_payload_definitions() {
-        const ROOT: ClassSchema = ClassSchema::record("example.Outcome", &[FieldMetadata {
-            name: "outcome",
-            ty: ValueType::Result(&ValueType::Scalar(ScalarType::U32), &ValueType::Named(LINK)),
-        }]);
+        const ROOT: ClassSchema = ClassSchema::record(
+            "example.Outcome",
+            &[FieldMetadata {
+                name: "outcome",
+                ty: ValueType::Result(&ValueType::Scalar(ScalarType::U32), &ValueType::Named(LINK)),
+            }],
+        );
         const BYTES: [u8; schema_len(ROOT)] = encode_schema(ROOT);
-        const REVERSED: ClassSchema = ClassSchema::record("example.Outcome", &[FieldMetadata {
-            name: "outcome",
-            ty: ValueType::Result(&ValueType::Named(LINK), &ValueType::Scalar(ScalarType::U32)),
-        }]);
+        const REVERSED: ClassSchema = ClassSchema::record(
+            "example.Outcome",
+            &[FieldMetadata {
+                name: "outcome",
+                ty: ValueType::Result(&ValueType::Named(LINK), &ValueType::Scalar(ScalarType::U32)),
+            }],
+        );
         const REVERSED_BYTES: [u8; schema_len(REVERSED)] = encode_schema(REVERSED);
 
         let field = DOMAIN.len() + 4 + 16 + 1 + 4 + 4 + "outcome".len();
@@ -358,6 +658,206 @@ mod tests {
         let mut root_duplicated = BYTES;
         root_duplicated[named_definition..named_definition + 16].copy_from_slice(&ROOT.nominal.to_uuid_bytes());
         assert!(!validate(&root_duplicated));
+    }
+
+    /// Admit test bytes using their actual fingerprint so shape errors are observable.
+    fn index(bytes: &[u8], nominal: NcGuid) -> SchemaIndex<'_> {
+        RegisteredSchema::validate(bytes, saved_type_id(nominal, bytes)).unwrap().index().unwrap()
+    }
+
+    #[test]
+    fn index_borrows_schema_text_and_signed_references() {
+        use crate::idl_metadata::InterfaceIdentity;
+        const INTERFACE: InterfaceIdentity = InterfaceIdentity { iid: NODE_ID, abi_signature: &SIGNATURE };
+        const ROOT: ClassSchema = ClassSchema::record(
+            "example.Links",
+            &[
+                FieldMetadata {
+                    name: "owner",
+                    ty: ValueType::Object(INTERFACE),
+                },
+                FieldMetadata {
+                    name: "observer",
+                    ty: ValueType::WeakObject(INTERFACE),
+                },
+                FieldMetadata {
+                    name: "child",
+                    ty: ValueType::BoxedObject(INTERFACE),
+                },
+            ],
+        );
+        let bytes = encode_schema::<{ schema_len(ROOT) }>(ROOT);
+        let schema = index(&bytes, ROOT.nominal);
+        let fields = schema.root();
+        assert_eq!(fields.len(), 3);
+        assert_eq!(fields[0].name, "owner");
+        assert!(bytes.as_ptr_range().contains(&fields[0].name.as_ptr()));
+        let SchemaType::Arc(id, signature) = schema.resolve(fields[0].ty).unwrap() else {
+            panic!()
+        };
+        assert_eq!((id, signature), (NODE_ID, &SIGNATURE));
+        assert!(bytes.as_ptr_range().contains(&signature.as_ptr()));
+        assert!(matches!(schema.resolve(fields[1].ty), Ok(SchemaType::Weak(iid, digest)) if iid == id && digest == signature));
+        assert!(matches!(schema.resolve(fields[2].ty), Ok(SchemaType::Box(iid, digest)) if iid == id && digest == signature));
+    }
+
+    #[test]
+    fn nested_results_jump_to_their_own_error_arms_and_reuse_recursive_definitions() {
+        const ROOT: ClassSchema = ClassSchema::record(
+            "example.Nested",
+            &[FieldMetadata {
+                name: "nested",
+                ty: ValueType::Result(
+                    &ValueType::Result(&ValueType::Array(&ValueType::Unit, 0), &ValueType::Text),
+                    &ValueType::Option(&ValueType::Named(LINK)),
+                ),
+            }],
+        );
+        const BYTES: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+        let schema = index(&BYTES, ROOT.nominal);
+        let SchemaType::Result(first, second) = schema.resolve(schema.root()[0].ty).unwrap() else {
+            panic!()
+        };
+        let SchemaType::Result(ok, err) = schema.resolve(first).unwrap() else {
+            panic!()
+        };
+        let SchemaType::Array(element, 0) = schema.resolve(ok).unwrap() else {
+            panic!()
+        };
+        assert!(matches!(schema.resolve(element), Ok(SchemaType::Unit)));
+        assert!(matches!(schema.resolve(err), Ok(SchemaType::Text)));
+        let SchemaType::Option(some) = schema.resolve(second).unwrap() else {
+            panic!()
+        };
+        let SchemaType::Record(fields) = schema.resolve(some).unwrap() else {
+            panic!()
+        };
+        assert_eq!(fields[0].name, "children");
+        let SchemaType::Sequence(child) = schema.resolve(fields[0].ty).unwrap() else {
+            panic!()
+        };
+        let SchemaType::Record(recursive) = schema.resolve(child).unwrap() else {
+            panic!()
+        };
+        assert!(core::ptr::eq(fields, recursive));
+    }
+
+    #[test]
+    fn inline_cycle_in_result_error_arm_is_rejected_even_when_reached_through_a_sequence() {
+        const ROOT: ClassSchema = ClassSchema::record(
+            "example.Cycle",
+            &[FieldMetadata {
+                name: "nodes",
+                ty: ValueType::Sequence(&ValueType::Named(LINK)),
+            }],
+        );
+        const BYTES: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+        // The last field is Vec<Node>. Change it to Result<Vec<Node>, Node>
+        // so that the first arm's indirection does not mask the second edge.
+        let (prefix, children) = BYTES.split_at(BYTES.len() - 18);
+        let mut bytes = prefix.to_vec();
+        bytes.push(0x1a);
+        bytes.extend_from_slice(children);
+        bytes.extend_from_slice(&children[1..]);
+        let validate = |bytes: &[u8]| RegisteredSchema::validate(bytes, saved_type_id(ROOT.nominal, bytes)).err();
+        assert_eq!(validate(&bytes), Some(NC_E_INVALID_ARG));
+        bytes.insert(bytes.len() - 17, 0x14);
+        assert_eq!(validate(&bytes), None);
+        bytes[BYTES.len() + 1] = 0x19;
+        assert_eq!(validate(&bytes), Some(NC_E_INVALID_ARG));
+    }
+
+    #[test]
+    fn case_index_preserves_payload_kinds_and_declaration_order() {
+        const MEMBER: FieldMetadata = FieldMetadata {
+            name: "count",
+            ty: ValueType::Scalar(ScalarType::U32),
+        };
+        static EVENT: TypeMetadata = TypeMetadata {
+            id: NODE_ID,
+            abi_signature: &SIGNATURE,
+            qualified_name: "example.Event",
+            rust_type: "example::Event",
+            shape: TypeShape::Enum(&[
+                VariantMetadata {
+                    name: "First",
+                    tag: 0,
+                    payload: VariantPayload::Unit,
+                    fields: &[],
+                },
+                VariantMetadata {
+                    name: "Second",
+                    tag: 1,
+                    payload: VariantPayload::Tuple,
+                    fields: &[],
+                },
+                VariantMetadata {
+                    name: "Third",
+                    tag: 2,
+                    payload: VariantPayload::Named,
+                    fields: &[],
+                },
+                VariantMetadata {
+                    name: "Fourth",
+                    tag: 3,
+                    payload: VariantPayload::Tuple,
+                    fields: &[MEMBER],
+                },
+                VariantMetadata {
+                    name: "Fifth",
+                    tag: 4,
+                    payload: VariantPayload::Named,
+                    fields: &[MEMBER],
+                },
+            ]),
+            inline_schema: None,
+        };
+        static FIELDS: [FieldMetadata; 1] = [FieldMetadata {
+            name: "event",
+            // SAFETY: The fixture supplies one matching definition and digest.
+            ty: ValueType::Named(unsafe { NamedValue::__generated(NODE_ID, &SIGNATURE, &EVENT) }),
+        }];
+        const ROOT: ClassSchema = ClassSchema::record("example.EventHolder", &FIELDS);
+        const BYTES: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+        let schema = index(&BYTES, ROOT.nominal);
+        let SchemaType::Enum(cases) = schema.resolve(schema.root()[0].ty).unwrap() else {
+            panic!()
+        };
+        assert_eq!(cases.len(), 5);
+        assert_eq!(cases[0].payload, VariantPayload::Unit);
+        assert_eq!(cases[1].payload, VariantPayload::Tuple);
+        assert_eq!(cases[2].payload, VariantPayload::Named);
+        assert!(cases[..3].iter().all(|case| case.fields.is_empty()));
+        assert_eq!(cases[3].fields[0].name, "");
+        assert_eq!(cases[4].name, "Fifth");
+        assert_eq!(cases[4].fields[0].name, "count");
+        assert!(matches!(schema.resolve(cases[4].fields[0].ty), Ok(SchemaType::Scalar(ScalarType::U32))));
+    }
+
+    #[test]
+    fn numeric_and_flag_definitions_use_the_declared_integer_width() {
+        const ROOT: ClassSchema = ClassSchema::record(
+            "example.Numbers",
+            &[FieldMetadata {
+                name: "number",
+                ty: ValueType::Named(LINK),
+            }],
+        );
+        const BYTES: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+        // Keep the nominal reference and replace its record with a numeric definition.
+        let mut bytes = BYTES[..BYTES.len() - (1 + 4 + 4 + "children".len() + 18)].to_vec();
+        let shape = bytes.len();
+        bytes.extend_from_slice(&[0x02, 16, 1, 0, 0, 0, 0]);
+        let signed = index(&bytes, ROOT.nominal);
+        assert!(matches!(signed.resolve(signed.root()[0].ty), Ok(SchemaType::Scalar(ScalarType::I16))));
+        bytes[shape..shape + 3].copy_from_slice(&[0x04, 64, 0]);
+        let flags = index(&bytes, ROOT.nominal);
+        assert!(matches!(flags.resolve(flags.root()[0].ty), Ok(SchemaType::Scalar(ScalarType::U64))));
+        bytes[shape + 2] = 1;
+        assert_eq!(
+            RegisteredSchema::validate(&bytes, saved_type_id(ROOT.nominal, &bytes)).err(),
+            Some(NC_E_INVALID_ARG)
+        );
     }
 
     #[test]

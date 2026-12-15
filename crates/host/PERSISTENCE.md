@@ -152,7 +152,17 @@ within their record, enum or named payload.
 Admission allows up to 1 MiB of schema bytes, 256 named definitions plus the
 root and 64 levels of inline type descriptors. It rejects an incomplete or
 unreachable named definition, reserved or unknown tags, malformed fields and
-trailing bytes. Shape tag `0x05` is reserved.
+trailing bytes. A sequence such as `Vec<Node>` can refer back to the
+containing definition. A cycle through only records, enum payloads,
+arrays, options and results would require an infinite inline layout.
+Registration rejects such cycles with `NC_E_INVALID_ARG`.
+
+The host can index an admitted schema once per file row. Field types point
+into the checked bytes, named references resolve to their definitions,
+and Result stores the position of its second type. This lets a reader use
+the same index for every occurrence without expanding recursive definitions.
+
+Shape tag `0x05` is reserved.
 
 The schema compiler caps expansion and equality checks of structural Result
 payloads at 1,048,576 type occurrences each. Repeated references to the same

@@ -7,7 +7,7 @@ use neocogi_com::{__nc_abi_digest, guid_from_name};
 #[cfg(feature = "alloc")]
 mod validation;
 #[cfg(feature = "alloc")]
-pub use validation::RegisteredSchema;
+pub use validation::{RegisteredSchema, SchemaCase, SchemaField, SchemaIndex, SchemaRef, SchemaType};
 
 /// Maximum number of named declarations visited for one persisted class.
 pub const MAX_SCHEMA_DEFINITIONS: usize = 256;
@@ -436,24 +436,26 @@ const fn write_type<const N: usize>(out: &mut Bytes<N>, mut ty: ValueType) {
     }
 }
 
-/// File schema scalar codes are fixed independently of the Rust enum layout.
-const fn scalar_tag(scalar: ScalarType) -> u8 {
-    match scalar {
-        ScalarType::Bool => 0,
-        ScalarType::I8 => 1,
-        ScalarType::I16 => 2,
-        ScalarType::I32 => 3,
-        ScalarType::I64 => 4,
-        ScalarType::U8 => 5,
-        ScalarType::U16 => 6,
-        ScalarType::U32 => 7,
-        ScalarType::U64 => 8,
-        ScalarType::F32 => 9,
-        ScalarType::F64 => 10,
-        ScalarType::Guid => 11,
-        ScalarType::Status => 12,
-    }
+/// Keep both directions of the saved scalar code independent of Rust layout.
+macro_rules! scalar_codes {
+    ($($name:ident = $code:literal),+ $(,)?) => {
+        /// An added scalar must have an explicit saved code.
+        const fn scalar_tag(scalar: ScalarType) -> u8 {
+            match scalar { $(ScalarType::$name => $code,)+ }
+        }
+
+        /// Reject reserved codes when admitting or decoding native schemas.
+        #[cfg(feature = "alloc")]
+        fn decode_scalar(code: u8) -> Option<ScalarType> {
+            match code { $($code => Some(ScalarType::$name),)+ _ => None }
+        }
+    };
 }
+
+scalar_codes!(
+    Bool = 0, I8 = 1, I16 = 2, I32 = 3, I64 = 4, U8 = 5, U16 = 6, U32 = 7, U64 = 8,
+    F32 = 9, F64 = 10, Guid = 11, Status = 12,
+);
 
 const fn guid_cmp(left: NcGuid, right: NcGuid) -> i8 {
     let left = left.to_uuid_bytes();
