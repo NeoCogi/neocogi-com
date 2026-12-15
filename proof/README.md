@@ -295,7 +295,13 @@ has the slot-zero guarantee even when its value has expired. Other weak views
 use signed lookup. These imports borrow the caller's existing custody. The
 fixture helpers for aggregate transports exercise their own checked paths.
 
-Restore lends each constructor a scoped reader. An owning shared field
+The [validation pass](../crates/host/src/persistence/graph_restore/validate.rs)
+checks every record and completes the format before construction. The
+[restore tests](../tests/com/integration-tests/two_phase_restore.rs) check
+that malformed documents run zero application constructors. This is an
+executable property outside the custody model.
+[Reconstruction](../crates/host/src/persistence/graph_restore/rebuild.rs)
+lends each constructor a scoped reader. An owning shared field
 retrieves an earlier definition and takes one credit. After a successful native
 constructor callback, the host checks the raw owner pair and declared custody,
 then checks its registered class before keeping the owner privately. The host

@@ -12,9 +12,8 @@ use crate::{
     serialization::{ISerializationFormatAbi, ISerializationOutputAbi, Limits as FormatLimits},
 };
 use crate::{
-    IUnknown, NcGuid, NcPluginApi, NcPluginRegistration, NcStatus,
-    lifetime::NcObjectTypeInfo,
-    persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox},
+    IUnknown, NcPluginApi, NcPluginRegistration, NcStatus,
+    persistence::{NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors},
 };
 
 /// Opaque, runtime-owned constructor registry; callers may only pass its pointer back.
@@ -46,6 +45,8 @@ pub struct NcPersistenceLimits {
     pub references: usize,
     /// Maximum weak assignments retained during graph restore.
     pub pending_weaks: usize,
+    /// Maximum decoded UTF-8 bytes across all text values in one pass.
+    pub decoded_text_bytes: usize,
 }
 
 impl NcPersistenceLimits {
@@ -61,6 +62,7 @@ impl NcPersistenceLimits {
             types: graph.types,
             references: graph.references,
             pending_weaks: graph.pending_weaks,
+            decoded_text_bytes: graph.decoded_text_bytes,
         }
     }
 
@@ -82,6 +84,7 @@ impl NcPersistenceLimits {
             object_depth: self.object_depth,
             references: self.references,
             pending_weaks: self.pending_weaks,
+            decoded_text_bytes: self.decoded_text_bytes,
         }
     }
 }
@@ -104,11 +107,11 @@ pub struct NcPersistenceApi {
     /// Frees the caller's constructor context in its own runtime.
     /// Null is accepted; non-null must be exclusively owned with no active calls.
     pub destroy_context: unsafe extern "C" fn(context: *mut NcPersistenceContext),
-    /// Registers one shared class reader. Registration borrows its exact type info
-    /// and callback for the registry's lifetime. A different nonnil GUID is load-only.
-    pub register_arc: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcObjectTypeInfo, NcGuid, Option<NcReadArc>) -> NcStatus,
+    /// Reads one shared row during the call. Its type information, schema
+    /// backing and callback remain usable for the registry's lifetime.
+    pub register_arc: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcArcReadEntry) -> NcStatus,
     /// Registers one exclusive class reader under the same admission contract.
-    pub register_box: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcObjectTypeInfo, NcGuid, Option<NcReadBox>) -> NcStatus,
+    pub register_box: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcBoxReadEntry) -> NcStatus,
     /// Admits a linked provider's full static table atomically. The caller supplies
     /// readable table storage, exact native type info and permanent callback code.
     pub import_static: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcPersistenceConstructors) -> NcStatus,
@@ -160,4 +163,41 @@ pub struct NcPersistenceApi {
         NcPersistenceLimits,
         *mut ComRaw<ISerializationOutputAbi>,
     ) -> NcStatus,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::mem::{offset_of, size_of};
+
+    #[test]
+    fn registration_rows_and_limits_match_the_native_call_layout() {
+        let word = size_of::<usize>();
+        let guid = size_of::<crate::NcGuid>();
+        for (size, schema, len, read) in [
+            (
+                size_of::<NcArcReadEntry>(),
+                offset_of!(NcArcReadEntry, input_schema),
+                offset_of!(NcArcReadEntry, input_schema_len),
+                offset_of!(NcArcReadEntry, read),
+            ),
+            (
+                size_of::<NcBoxReadEntry>(),
+                offset_of!(NcBoxReadEntry, input_schema),
+                offset_of!(NcBoxReadEntry, input_schema_len),
+                offset_of!(NcBoxReadEntry, read),
+            ),
+        ] {
+            assert_eq!((size, schema, len, read), (guid + 4 * word, guid + word, guid + 2 * word, guid + 3 * word));
+        }
+        assert_eq!(size_of::<NcPersistenceLimits>(), 10 * word);
+        assert_eq!(offset_of!(NcPersistenceLimits, decoded_text_bytes), 9 * word);
+        let mut graph = GraphLimits::default();
+        assert_eq!(graph.decoded_text_bytes, 16 * 1024 * 1024);
+        graph.decoded_text_bytes = 97;
+        let limits = NcPersistenceLimits::for_graph(FormatLimits::default(), graph);
+        assert_eq!(limits.decoded_text_bytes, 97);
+        assert_eq!(limits.graph().decoded_text_bytes, 97);
+        assert_eq!(limits.codec().bytes, FormatLimits::default().bytes);
+    }
 }

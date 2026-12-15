@@ -5,8 +5,8 @@ use std::{
     mem, slice,
 };
 use neocogi_com_sdk::{
-    IUnknown, NcGuid, NcObjectUnknownVTable, NcStatus, lifetime::NcObjectTypeInfo, TypeId, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_NOT_FOUND,
-    NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_GUID_NIL,
+    IUnknown, NcGuid, NcObjectUnknownVTable, NcStatus, lifetime::NcObjectTypeInfo, TypeId, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_NOINTERFACE,
+    NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_GUID_NIL,
 };
 use neocogi_com_sdk::persistence::{
     IPersistableAbi, NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors, NcReadArc, NcReadBox,
@@ -21,6 +21,8 @@ pub(super) struct RegisteredObjectType {
     pub(super) type_info: &'static NcObjectTypeInfo,
     /// The saved GUID installed in newly constructed owners.
     pub(super) current_type: TypeId,
+    /// Validated input shape selected by the file GUID, possibly historical.
+    pub(crate) input_schema: RegisteredSchema<'static>,
     /// The selected callback and its transfer policy.
     pub(super) constructor: RegisteredFactory,
 }
@@ -32,6 +34,15 @@ pub(crate) enum RegisteredFactory {
     Arc(NcReadArc),
     /// Callback transfers the unique boxed owner.
     Box(NcReadBox),
+}
+
+/// A call-scoped registration row. Choosing a variant fixes the result slot
+/// and its ownership contract before inspecting any supplied class metadata.
+enum Row<'a> {
+    /// The reader must return a shared owner.
+    Arc(&'a NcArcReadEntry),
+    /// The reader must return one exclusive owner.
+    Box(&'a NcBoxReadEntry),
 }
 
 /// Native entries admitted for this operation context, including load-only aliases.
@@ -55,12 +66,33 @@ impl ConstructorRegistry {
         Ok(entry)
     }
 
-    /// Registers exactly one checked constructor and preserves a prior entry on failure.
+    /// Admits one shared row through the same validator as a native batch.
     ///
     /// # Safety
-    /// The provider guarantees the permanent native type information and callback.
-    pub(crate) unsafe fn register(&mut self, type_info: *const NcObjectTypeInfo, alias: NcGuid, constructor: RegisteredFactory) -> Result<(), NcStatus> {
-        let (key, entry) = unsafe { validate(type_info, alias, constructor) }?;
+    /// The row is readable for this call. Its metadata and code stay live
+    /// throughout the registration, including any historical schema.
+    pub(crate) unsafe fn register_arc(&mut self, row: *const NcArcReadEntry) -> Result<(), NcStatus> {
+        // SAFETY: The producer supplies the readable row and its permanent dependencies.
+        unsafe { self.register(Row::Arc(&checked_slice(row, 1)?[0])) }
+    }
+
+    /// Admits one exclusive row through the same validator as a native batch.
+    ///
+    /// # Safety
+    /// The row is readable for this call. Its metadata and code stay live
+    /// throughout the registration, including any historical schema.
+    pub(crate) unsafe fn register_box(&mut self, row: *const NcBoxReadEntry) -> Result<(), NcStatus> {
+        // SAFETY: The producer supplies the readable row and its permanent dependencies.
+        unsafe { self.register(Row::Box(&checked_slice(row, 1)?[0])) }
+    }
+
+    /// Publishes one checked registration while preserving any prior entry on failure.
+    ///
+    /// # Safety
+    /// All class and schema backing and the callback obey the row's lifetime contract.
+    unsafe fn register(&mut self, row: Row<'_>) -> Result<(), NcStatus> {
+        // SAFETY: The registration caller supplies the row's retained backing.
+        let (key, entry) = unsafe { validate(row) }?;
         if self.entries.contains_key(&key) {
             return Err(NC_E_INVALID_ARG);
         }
@@ -89,16 +121,9 @@ impl ConstructorRegistry {
         let count = arcs.len().checked_add(boxes.len()).ok_or(NC_E_OUT_OF_RANGE)?;
         let mut pending = HashMap::new();
         pending.try_reserve(count).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-        for NcArcReadEntry { type_info, saved_alias, read } in arcs.iter().copied() {
-            let constructor = RegisteredFactory::Arc(read.ok_or(NC_E_POINTER)?);
-            let (key, entry) = unsafe { validate(type_info, saved_alias, constructor) }?;
-            if self.entries.contains_key(&key) || pending.insert(key, entry).is_some() {
-                return Err(NC_E_INVALID_ARG);
-            }
-        }
-        for NcBoxReadEntry { type_info, saved_alias, read } in boxes.iter().copied() {
-            let constructor = RegisteredFactory::Box(read.ok_or(NC_E_POINTER)?);
-            let (key, entry) = unsafe { validate(type_info, saved_alias, constructor) }?;
+        for row in arcs.iter().map(Row::Arc).chain(boxes.iter().map(Row::Box)) {
+            // SAFETY: Imported rows promise the same backing lifetime as direct registration.
+            let (key, entry) = unsafe { validate(row) }?;
             if self.entries.contains_key(&key) || pending.insert(key, entry).is_some() {
                 return Err(NC_E_INVALID_ARG);
             }
@@ -110,6 +135,25 @@ impl ConstructorRegistry {
 }
 
 impl RegisteredObjectType {
+    /// Checks a reference in the input document against the exact interface
+    /// the selected reader must supply, before constructing the target.
+    pub(crate) fn require_interface(&self, iid: NcGuid, digest: &[u8; 32]) -> Result<(), NcStatus> {
+        // SAFETY: Admission checked the immutable table array and each signed identity.
+        let tables = unsafe { slice::from_raw_parts(self.type_info.interfaces, self.type_info.interface_count) };
+        for &table in tables {
+            // SAFETY: Registration keeps the catalog and signature bytes readable.
+            let identity = unsafe { &*(*table).interface_id };
+            if identity.iid == iid {
+                return if unsafe { identity.abi_signature.as_digest() } == Some(digest) {
+                    Ok(())
+                } else {
+                    Err(NC_E_ABI_VERSION)
+                };
+            }
+        }
+        Err(NC_E_NOINTERFACE)
+    }
+
     /// Checks the allocating class against this reader's admitted current class.
     /// Expected signed facets are checked in registration order before extras.
     /// Separate implementations may publish equivalent catalogs at different addresses.
@@ -161,11 +205,29 @@ unsafe fn checked_slice<'a, T>(data: *const T, count: usize) -> Result<&'a [T], 
     Ok(unsafe { slice::from_raw_parts(data, count) })
 }
 
-/// Checks the class's standalone IUnknown, persistence facet and compiled schema.
+/// Validates the current class and chooses the schema used to read the file.
+/// The current class remains authoritative for all returned owners.
 ///
 /// # Safety
-/// A present type info pointer and its tables obey the native owned object contract.
-unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructor: RegisteredFactory) -> Result<(TypeId, RegisteredObjectType), NcStatus> {
+/// The provider backs readable native class metadata and any nonempty
+/// historical schema with immutable storage for the registered lifetime.
+unsafe fn validate(row: Row<'_>) -> Result<(TypeId, RegisteredObjectType), NcStatus> {
+    let (type_info, alias, input, length, constructor) = match row {
+        Row::Arc(row) => (
+            row.type_info,
+            row.saved_alias,
+            row.input_schema,
+            row.input_schema_len,
+            RegisteredFactory::Arc(row.read.ok_or(NC_E_POINTER)?),
+        ),
+        Row::Box(row) => (
+            row.type_info,
+            row.saved_alias,
+            row.input_schema,
+            row.input_schema_len,
+            RegisteredFactory::Box(row.read.ok_or(NC_E_POINTER)?),
+        ),
+    };
     // SAFETY: the provider keeps the exact immutable owned object metadata live.
     let type_info = &unsafe { checked_slice(type_info, 1) }?[0];
     let tables = unsafe { checked_slice(type_info.interfaces, type_info.interface_count) }?;
@@ -198,7 +260,7 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
     }
     let bytes = unsafe { checked_slice(table.schema, table.schema_len) }?;
     let current_type = TypeId { guid: table.type_id };
-    RegisteredSchema::validate(bytes, current_type)?;
+    let current_schema = RegisteredSchema::validate(bytes, current_type)?;
     let key = if alias == NC_GUID_NIL {
         current_type
     } else if alias == current_type.guid {
@@ -206,9 +268,28 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
     } else {
         TypeId { guid: alias }
     };
+    // Omitting the schema explicitly promises the current field shape, even
+    // for a load-only alias. Changed historical shapes must match their own GUID.
+    let input_schema = if length == 0 {
+        if !input.is_null() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        current_schema
+    } else {
+        if alias == NC_GUID_NIL {
+            return Err(NC_E_INVALID_ARG);
+        }
+        if length > MAX_SCHEMA_BYTES {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        // SAFETY: The provider keeps the checked historical bytes live like the class table.
+        let historical = unsafe { checked_slice(input, length) }?;
+        RegisteredSchema::validate(historical, key)?
+    };
     Ok((
         key,
         RegisteredObjectType {
+            input_schema,
             type_info,
             current_type,
             constructor,
@@ -219,10 +300,9 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
 #[cfg(all(test, not(miri)))]
 mod tests {
     use super::*;
-    use neocogi_com_sdk::{NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
+    use neocogi_com_sdk::{ComObject, NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
     use neocogi_com_sdk::persistence::{
-        IPersistable, IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, ObjectReader, ReadObject, read_arc_for,
-        read_box_for,
+        IPersistable, IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, ObjectReader, ReadObject, read_arc_for, read_box_for,
     };
 
     #[com_object(persist = "proof.RegistryRoot")]
@@ -254,6 +334,17 @@ mod tests {
     }
     implement_assignment!(ArcChild, BoxChild);
 
+    /// Builds a row backed by generated permanent class tables.
+    fn arc_row(info: *const NcObjectTypeInfo, alias: NcGuid) -> NcArcReadEntry {
+        NcArcReadEntry {
+            type_info: info,
+            saved_alias: alias,
+            input_schema: core::ptr::null(),
+            input_schema_len: 0,
+            read: Some(read_arc_for::<ArcChild>),
+        }
+    }
+
     #[test]
     fn exact_catalog_matches_by_value_and_checks_required_facets_before_extras() {
         use neocogi_com_sdk::{IUnknownVTable, NC_E_NOINTERFACE, guid_from_qualified_name};
@@ -261,7 +352,7 @@ mod tests {
         let original = __ComSharedInner::<ArcChild>::type_info();
         let mut registry = ConstructorRegistry::default();
         // SAFETY: The generated descriptor and reader remain live for registration and use.
-        unsafe { registry.register(original, NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<ArcChild>)) }.unwrap();
+        unsafe { registry.register_arc(&arc_row(original, NC_GUID_NIL)) }.unwrap();
         let entry = registry.current(ArcChild::com_typeid(), false).unwrap();
         // SAFETY: The generated class publishes a nonempty array of exact tables.
         let tables = unsafe { slice::from_raw_parts(original.interfaces, original.interface_count) };
@@ -270,6 +361,11 @@ mod tests {
         let assignment = unsafe { __nc_find_interface(tables, &IWeakAssignmentAbi::INTERFACE_ID) }.unwrap();
         static STALE: NcInterfaceId = NcInterfaceId::new(IWeakAssignmentAbi::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0; 32]));
         static EXTRA: NcInterfaceId = NcInterfaceId::new(guid_from_qualified_name("proof.ExtraCatalogFacet"), NcAbiDigest::from_static(&[1; 32]));
+        // SAFETY: Generated identity holds the exact static assignment digest.
+        let digest = unsafe { IWeakAssignmentAbi::INTERFACE_ID.abi_signature.as_digest() }.unwrap();
+        assert_eq!(entry.require_interface(IWeakAssignmentAbi::INTERFACE_ID.iid, digest), Ok(()));
+        assert_eq!(entry.require_interface(STALE.iid, &[0; 32]), Err(NC_E_ABI_VERSION));
+        assert_eq!(entry.require_interface(EXTRA.iid, digest), Err(NC_E_NOINTERFACE));
         let stale = IWeakAssignmentVtblFor::<ArcChild>::with_identity(&STALE);
         let extra = IUnknownVTable { interface_id: &EXTRA };
         let verify = |tables: &[*const IUnknownVTable]| {
@@ -300,17 +396,94 @@ mod tests {
     fn a_load_alias_selects_its_reader_but_cannot_admit_a_live_class() {
         let mut registry = ConstructorRegistry::default();
         let class = ArcChild::com_typeid();
-        let alias = TypeId { guid: neocogi_com::guid_from_qualified_name("proof.HistoricalLeaf") };
+        let alias = TypeId {
+            guid: neocogi_com::guid_from_qualified_name("proof.HistoricalLeaf"),
+        };
         // SAFETY: The generated table and reader stay live through both registrations.
         unsafe {
             let info = __ComSharedInner::<ArcChild>::type_info();
-            registry.register(info, NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<ArcChild>)).unwrap();
-            registry.register(info, alias.guid, RegisteredFactory::Arc(read_arc_for::<ArcChild>)).unwrap();
+            registry.register_arc(&arc_row(info, NC_GUID_NIL)).unwrap();
+            registry.register_arc(&arc_row(info, alias.guid)).unwrap();
         }
         assert!(registry.current(class, false).is_ok());
         assert!(matches!(registry.current(class, true), Err(NC_E_INVALID_ARG)));
         assert!(matches!(registry.current(alias, false), Err(NC_E_INVALID_ARG)));
-        assert_eq!(registry.lookup(alias).unwrap().current_type, class);
+        let historical = registry.lookup(alias).unwrap();
+        assert_eq!(historical.current_type, class);
+        assert_eq!(historical.input_schema.bytes(), registry.lookup(class).unwrap().input_schema.bytes());
+    }
+
+    #[test]
+    fn historical_schema_is_checked_before_any_registration_is_published() {
+        let mut registry = ConstructorRegistry::default();
+        let old = Root::UNKNOWN_VTABLE;
+        let current = ArcChild::UNKNOWN_VTABLE;
+        let valid = NcArcReadEntry {
+            input_schema: old.schema,
+            input_schema_len: old.schema_len,
+            ..arc_row(__ComSharedInner::<ArcChild>::type_info(), old.type_id)
+        };
+        let null = core::ptr::null();
+        for (row, status) in [
+            (NcArcReadEntry { saved_alias: NC_GUID_NIL, ..valid }, NC_E_INVALID_ARG),
+            (NcArcReadEntry { saved_alias: current.type_id, ..valid }, NC_E_INVALID_ARG),
+            (NcArcReadEntry { input_schema: null, ..valid }, NC_E_POINTER),
+            (NcArcReadEntry { input_schema_len: 0, ..valid }, NC_E_INVALID_ARG),
+            (NcArcReadEntry { input_schema_len: 1, ..valid }, NC_E_INVALID_ARG),
+            (
+                NcArcReadEntry {
+                    input_schema: current.schema,
+                    input_schema_len: current.schema_len,
+                    ..valid
+                },
+                NC_E_INVALID_ARG,
+            ),
+            (
+                NcArcReadEntry {
+                    input_schema_len: MAX_SCHEMA_BYTES + 1,
+                    ..valid
+                },
+                NC_E_OUT_OF_RANGE,
+            ),
+            (NcArcReadEntry { read: None, ..valid }, NC_E_POINTER),
+        ] {
+            // SAFETY: The generated schemas are permanent. Lengths beyond the
+            // admission limit are rejected before borrowing the proposed slice.
+            assert_eq!(unsafe { registry.register_arc(&row) }, Err(status));
+            assert!(registry.entries.is_empty());
+        }
+        // SAFETY: Both schemas and the reader have static backing.
+        unsafe { registry.register_arc(&valid) }.unwrap();
+        let entry = registry.lookup(Root::com_typeid()).unwrap();
+        assert_eq!(entry.current_type, ArcChild::com_typeid());
+        assert_eq!(entry.input_schema.bytes().as_ptr(), old.schema);
+        assert_eq!(entry.input_schema.bytes().len(), old.schema_len);
+        assert!(matches!(registry.current(Root::com_typeid(), false), Err(NC_E_INVALID_ARG)));
+        // SAFETY: The same live backing is valid for this duplicate proposal.
+        assert_eq!(unsafe { registry.register_arc(&valid) }, Err(NC_E_INVALID_ARG));
+    }
+
+    #[test]
+    fn boxed_migration_retains_the_old_schema_and_current_catalog() {
+        let old = Root::UNKNOWN_VTABLE;
+        let row = NcBoxReadEntry {
+            type_info: __ComBoxedInner::<BoxChild>::type_info(),
+            saved_alias: old.type_id,
+            input_schema: old.schema,
+            input_schema_len: old.schema_len,
+            read: Some(read_box_for::<BoxChild>),
+        };
+        let mut registry = ConstructorRegistry::default();
+        // SAFETY: The row is temporary and all referenced storage is static.
+        unsafe { registry.register_box(&row) }.unwrap();
+        let entry = registry.lookup(Root::com_typeid()).unwrap();
+        assert_eq!(entry.current_type, BoxChild::com_typeid());
+        assert_eq!(entry.input_schema.bytes().as_ptr(), old.schema);
+        assert!(matches!(entry.constructor, RegisteredFactory::Box(_)));
+        // SAFETY: Generated identities always refer to immutable static digests.
+        let identity = IWeakAssignmentAbi::INTERFACE_ID;
+        let digest = unsafe { identity.abi_signature.as_digest() }.unwrap();
+        assert_eq!(entry.require_interface(identity.iid, digest), Ok(()));
     }
 
     #[test]
@@ -318,14 +491,12 @@ mod tests {
         let runtime = crate::initialize_runtime();
         let mut registry = neocogi_com_sdk::persistence::ObjectFactoryRegistry::new(&runtime).unwrap();
         let plugin = neocogi_com::guid_from_qualified_name("proof.LinkedProvider");
-        let arc = NcArcReadEntry {
-            type_info: __ComSharedInner::<ArcChild>::type_info(),
-            saved_alias: NC_GUID_NIL,
-            read: Some(read_arc_for::<ArcChild>),
-        };
+        let arc = arc_row(__ComSharedInner::<ArcChild>::type_info(), NC_GUID_NIL);
         let mut boxed = NcBoxReadEntry {
             type_info: __ComBoxedInner::<BoxChild>::type_info(),
             saved_alias: NC_GUID_NIL,
+            input_schema: core::ptr::null(),
+            input_schema_len: 0,
             read: None,
         };
         // SAFETY: the table and arrays are readable during admission, and the callbacks
@@ -378,7 +549,7 @@ mod tests {
         // SAFETY: The surrounding native records are valid and readable. The
         // required digest's impossible extent is rejected before reading bytes.
         assert!(matches!(
-            unsafe { validate(&invalid_digest, NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<ArcChild>)) },
+            unsafe { validate(Row::Arc(&arc_row(&invalid_digest, NC_GUID_NIL))) },
             Err(NC_E_OUT_OF_RANGE)
         ));
 
@@ -397,7 +568,7 @@ mod tests {
             let mut registry = ConstructorRegistry::default();
             // SAFETY: the supplied prefixes and array are readable through validation,
             // which rejects their invalid IID before committing any borrowed metadata.
-            let result = unsafe { registry.register(&bad, NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<ArcChild>)) };
+            let result = unsafe { registry.register_arc(&arc_row(&bad, NC_GUID_NIL)) };
             assert_eq!(result, Err(NC_E_INVALID_ARG));
             assert!(registry.entries.is_empty());
         }

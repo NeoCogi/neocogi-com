@@ -52,6 +52,21 @@ The graph document starts with its type GUID table and requires the graph
 reader. Existing files with earlier application envelopes require a reader for
 their original schema.
 
+**🟥 ABI v4 WIP change** Native `register_arc` and `register_box` take a
+context and a pointer to the corresponding `NcArcReadEntry` or
+`NcBoxReadEntry`. Both rows now include `input_schema` and
+`input_schema_len` before the callback. Supply null and zero for the
+current shape, including aliases with identical fields. For a changed
+historical shape supply immutable canonical bytes whose saved GUID matches
+the alias. Keep those bytes alive with the class metadata and callback.
+The row itself only needs to remain readable through registration.
+
+Append `size_t decoded_text_bytes` to `NcPersistenceLimits` in native callers.
+The SDK default is 16 MiB per pass. All four graph calls pass this structure
+by value. Regenerate affected bindings and rebuild the host, all plugins,
+implementations, native fixtures and generated consumers together from the
+same revision. See [constructor admission](../abi.md#class-constructor-admission).
+
 Both serialization session `fail` slots take the originating `Status` before the
 text buffer. A format implementation records that
 status with the first failure and keeps it for subsequent operations.

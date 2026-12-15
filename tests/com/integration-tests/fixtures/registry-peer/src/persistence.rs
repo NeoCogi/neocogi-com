@@ -23,6 +23,8 @@ fn acquire(_runtime: RuntimeHandle) -> Result<ComArc<IUnknown>, NcStatus> {
 static ARCS: [NcArcReadEntry; 1] = [NcArcReadEntry {
     type_info: __ComSharedInner::<PrivateValue>::type_info(),
     saved_alias: NC_GUID_NIL,
+    input_schema: core::ptr::null(),
+    input_schema_len: 0,
     read: Some(read_arc_for::<PrivateValue>),
 }];
 

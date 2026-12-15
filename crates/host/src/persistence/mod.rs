@@ -6,7 +6,7 @@ mod graph_paths;
 mod graph_restore;
 mod graph_save;
 
-pub(crate) use constructor_registry::{ConstructorRegistry, RegisteredFactory};
+pub(crate) use constructor_registry::ConstructorRegistry;
 pub(crate) use graph_limits::GraphBudget;
 pub(crate) use graph_restore::{RestoredRoot, restore};
 pub(crate) use graph_save::{SaveRoot, save};

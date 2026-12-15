@@ -127,15 +127,10 @@ mod graph_option_codec {
     impl ReadObject for Independent {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             reader.record(2, |reader| {
-                let (option, sequence) = if REVERSE_FIELDS.get() {
-                    let sequence = reader.required("sequence", ObjectReader::read_value)?;
-                    let option = reader.required("option", ObjectReader::read_value)?;
-                    (option, sequence)
-                } else {
-                    let option = reader.required("option", ObjectReader::read_value)?;
-                    let sequence = reader.required("sequence", ObjectReader::read_value)?;
-                    (option, sequence)
-                };
+                // The format has already resolved the physical order. The
+                // constructor consumes validated fields in declaration order.
+                let option = reader.required("option", ObjectReader::read_value)?;
+                let sequence = reader.required("sequence", ObjectReader::read_value)?;
                 Ok(Self { option, sequence })
             })
         }
@@ -431,6 +426,8 @@ fn historical_type_id_selects_only_its_registered_reader() {
     let row = NcArcReadEntry {
         type_info: __ComSharedInner::<Value>::type_info(),
         saved_alias: alias,
+        input_schema: core::ptr::null(),
+        input_schema_len: 0,
         read: Some(read_old),
     };
     let provider = NcPersistenceConstructors {

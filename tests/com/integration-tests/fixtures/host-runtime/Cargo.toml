@@ -11,7 +11,7 @@ autotests = false
 neocogi-com-host = { path = "../../../../../crates/host" }
 neocogi-com-sdk = { path = "../../../../../crates/com", features = ["runtime", "test-support"] }
 # This standalone composition explicitly registers its selected static implementation.
-neocogi-com-serialization = { path = "../../../../../crates/serialization", default-features = false, features = ["std", "plugin"] }
+neocogi-com-serialization = { path = "../../../../../crates/serialization", default-features = false, features = ["std", "plugin", "json"] }
 
 [[test]]
 name = "factory_plugin_runtime"

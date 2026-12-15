@@ -308,6 +308,8 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
     let alias = NcArcReadEntry {
         type_info: __ComSharedInner::<ManualWriter<Leaf, false>>::type_info(),
         saved_alias: LEAF_ALIAS,
+        input_schema: core::ptr::null(),
+        input_schema_len: 0,
         read: Some(read_arc_for::<ManualWriter<Leaf, false>>),
     };
     let provider = NcPersistenceConstructors {
@@ -389,21 +391,21 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             ..GraphLimits::default()
         };
         assert_eq!(restore_arc::<IUnknown>(&codec, &registry, &good, shallow).err(), Some(NC_E_OUT_OF_RANGE));
-        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1);
-        assert_eq!(DROPS.load(Ordering::Relaxed), 1);
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(DROPS.load(Ordering::Relaxed), 0);
 
         CONSTRUCTIONS.store(0, Ordering::Relaxed);
         DROPS.store(0, Ordering::Relaxed);
         let queued_root = Document { scenario: Scenario::BoxedRootWithExtra }.encode(&codec).unwrap();
         let limit = GraphLimits { objects: 3, ..GraphLimits::default() };
         assert_eq!(restore_box::<IUnknown>(&codec, &registry, &queued_root, limit).err(), Some(NC_E_OUT_OF_RANGE));
-        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1);
-        assert_eq!(DROPS.load(Ordering::Relaxed), 1);
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(DROPS.load(Ordering::Relaxed), 0);
 
         for (scenario, status, created) in [
             (Scenario::UnknownType, NC_E_NOT_FOUND, 0),
             (Scenario::ForwardArc, NC_E_INVALID_ARG, 0),
-            (Scenario::MissingWeak, NC_E_INVALID_ARG, 3),
+            (Scenario::MissingWeak, NC_E_INVALID_ARG, 0),
         ] {
             CONSTRUCTIONS.store(0, Ordering::Relaxed);
             DROPS.store(0, Ordering::Relaxed);
@@ -428,8 +430,8 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             restore_arc::<IUnknown>(&codec, &extended, &unused, GraphLimits::default()).err(),
             Some(NC_E_INVALID_ARG)
         );
-        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 3, "unused rows are detected after construction");
-        assert_eq!(DROPS.load(Ordering::Relaxed), 3, "rejection releases the private graph");
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0, "unused rows are detected before construction");
+        assert_eq!(DROPS.load(Ordering::Relaxed), 0, "no application owner was built");
         assert_eq!(BOUND_WEAKS_AT_DROP.load(Ordering::Relaxed), 0, "rejection precedes weak assignment");
 
         let alias = Document { scenario: Scenario::Alias { list_current: false } }.encode(&codec).unwrap();
@@ -491,6 +493,41 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             Some(NC_E_OUT_OF_RANGE)
         );
         assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0);
+    }
+}
+
+/// The format accepts more elements than the host does. An excessive
+/// count must fail before the array's declared arity is examined.
+#[test]
+fn fixed_array_checks_host_limit_before_typed_length() {
+    #[com_object(ownership = exclusive, persist = "proof.FixedArray", restore)]
+    struct FixedArray {
+        bytes: [u8; 2],
+    }
+    let mut registry = ObjectFactoryRegistry::new(&crate::initialize_runtime()).unwrap();
+    registry.register_box::<FixedArray>().unwrap();
+    for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+        let codec = Format::new(ComArc::new(UnboundedFormat(factory)), Limits { elements: 16, ..Limits::default() });
+        for (count, error) in [(2, None), (16, Some(NC_E_INVALID_ARG)), (17, Some(NC_E_OUT_OF_RANGE))] {
+            let bytes = encode_document(&codec, |out| {
+                out.write_sequence(3)?;
+                Serializer::new(out.as_com_mut()).write(&[FixedArray::com_typeid().guid])?;
+                out.write_sequence(0)?;
+                out.write_variant(2, text("InlineBox"), true)?;
+                out.write_record(2)?;
+                out.field(text("type_index"))?;
+                out.serialize_u32(0)?;
+                out.field(text("fields"))?;
+                out.write_record(1)?;
+                out.field(text("bytes"))?;
+                out.write_sequence(count)?;
+                for _ in 0..count {
+                    out.serialize_u8(0)?;
+                }
+                Ok(())
+            }).unwrap();
+            assert_eq!(restore_box::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).err(), error);
+        }
     }
 }
 
@@ -573,7 +610,15 @@ mod string_scratch {
         let registry = |constructor| {
             let mut registry = ConstructorRegistry::default();
             // SAFETY: The class type information and native constructor code remain live and immutable.
-            unsafe { registry.register(__ComSharedInner::<ScratchString>::type_info(), NcGuid::nil(), RegisteredFactory::Arc(constructor)) }.unwrap();
+            unsafe {
+                registry.register_arc(&NcArcReadEntry {
+                    type_info: __ComSharedInner::<ScratchString>::type_info(),
+                    saved_alias: NcGuid::nil(),
+                    input_schema: core::ptr::null(),
+                    input_schema_len: 0,
+                    read: Some(constructor),
+                })
+            }.unwrap();
             registry
         };
         let enough = registry(read::<SCRATCH>);
@@ -780,11 +825,23 @@ mod class_catalog {
         // SAFETY: These callbacks and descriptors are linked for the context's lifetime.
         unsafe {
             assert_eq!(
-                (api.register_arc)(context.1, __ComSharedInner::<ArcWithFacet>::type_info(), NcGuid::nil(), Some(read_arc_fixture)),
+                (api.register_arc)(context.1, &neocogi_com_sdk::persistence::NcArcReadEntry {
+                    type_info: __ComSharedInner::<ArcWithFacet>::type_info(),
+                    saved_alias: NcGuid::nil(),
+                    input_schema: ptr::null(),
+                    input_schema_len: 0,
+                    read: Some(read_arc_fixture),
+                }),
                 NC_OK
             );
             assert_eq!(
-                (api.register_box)(context.1, __ComBoxedInner::<BoxWithFacet>::type_info(), NcGuid::nil(), Some(read_box_fixture)),
+                (api.register_box)(context.1, &neocogi_com_sdk::persistence::NcBoxReadEntry {
+                    type_info: __ComBoxedInner::<BoxWithFacet>::type_info(),
+                    saved_alias: NcGuid::nil(),
+                    input_schema: ptr::null(),
+                    input_schema_len: 0,
+                    read: Some(read_box_fixture),
+                }),
                 NC_OK
             );
         }

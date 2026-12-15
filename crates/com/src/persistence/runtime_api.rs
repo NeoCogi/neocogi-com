@@ -7,7 +7,7 @@ use core::{
 use std::vec::Vec;
 use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
 use crate::{ComArc, IUnknown, NcStatus, RegisteredPlugin, RuntimeHandle, NC_E_POINTER};
-use super::{IPersistable, NcPersistenceConstructors, ReadObject, read_arc_for, read_box_for};
+use super::{IPersistable, NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors, ReadObject, read_arc_for, read_box_for};
 use super::GraphLimits;
 use crate::{
     BoxBorrow, ComBox, ComInterface, ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, __NcSupportedBy,
@@ -32,17 +32,29 @@ pub struct ObjectFactoryRegistry {
 impl ObjectFactoryRegistry {
     /// Registers the current schema and receiver-free constructor of a shared class.
     pub fn register_arc<T: ReadObject + IPersistable + crate::ComObject + crate::__NcSharedConstructor>(&mut self) -> Result<(), NcStatus> {
-        let info = crate::__ComSharedInner::<T>::type_info();
+        let row = NcArcReadEntry {
+            type_info: crate::__ComSharedInner::<T>::type_info(),
+            saved_alias: crate::NC_GUID_NIL,
+            input_schema: ptr::null(),
+            input_schema_len: 0,
+            read: Some(read_arc_for::<T>),
+        };
         // SAFETY: the generated storage and reader have the same shared construction contract.
-        let status = unsafe { (self.api.register_arc)(self.context.as_ptr(), info, crate::NC_GUID_NIL, Some(read_arc_for::<T>)) };
+        let status = unsafe { (self.api.register_arc)(self.context.as_ptr(), &row) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }
 
     /// Registers the current schema and receiver-free constructor of a boxed class.
     pub fn register_box<T: ReadObject + IPersistable + crate::ComObject + crate::__NcBoxConstructor>(&mut self) -> Result<(), NcStatus> {
-        let info = crate::__ComBoxedInner::<T>::type_info();
+        let row = NcBoxReadEntry {
+            type_info: crate::__ComBoxedInner::<T>::type_info(),
+            saved_alias: crate::NC_GUID_NIL,
+            input_schema: ptr::null(),
+            input_schema_len: 0,
+            read: Some(read_box_for::<T>),
+        };
         // SAFETY: the generated storage and reader have the same boxed construction contract.
-        let status = unsafe { (self.api.register_box)(self.context.as_ptr(), info, crate::NC_GUID_NIL, Some(read_box_for::<T>)) };
+        let status = unsafe { (self.api.register_box)(self.context.as_ptr(), &row) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }
 
@@ -50,7 +62,7 @@ impl ObjectFactoryRegistry {
     ///
     /// # Safety
     /// The table and its arrays describe real class type info and callback code.
-    /// The provider keeps read, cleanup, and metadata storage live as required
+    /// The provider keeps read, cleanup, schema and metadata storage live as required
     /// by the native registry contract.
     pub unsafe fn import_static(&mut self, provider: *const NcPersistenceConstructors) -> Result<(), NcStatus> {
         let status = unsafe { (self.api.import_static)(self.context.as_ptr(), provider) };

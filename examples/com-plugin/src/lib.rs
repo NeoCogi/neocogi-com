@@ -229,6 +229,8 @@ pub fn persistence_constructors() -> &'static NcPersistenceConstructors {
     static ARCS: [NcArcReadEntry; 1] = [NcArcReadEntry {
         type_info: neocogi_com_sdk::__ComSharedInner::<DynamicExampleObject>::type_info(),
         saved_alias: NC_GUID_NIL,
+        input_schema: core::ptr::null(),
+        input_schema_len: 0,
         read: Some(read_extent),
     }];
     static TABLE: NcPersistenceConstructors = NcPersistenceConstructors {

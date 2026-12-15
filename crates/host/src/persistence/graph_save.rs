@@ -652,12 +652,9 @@ impl Writer<'_, '_, '_, '_> {
     }
 
     /// Validates a text argument. Only string values have a host byte bound.
-    fn checked_text(value: NcCopyFromBufferOffset<'_, u8>, max_bytes: Option<usize>) -> Result<(), NcStatus> {
+    fn checked_text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         if value.offset() != 0 {
             return Err(NC_E_INVALID_ARG);
-        }
-        if max_bytes.is_some_and(|maximum| value.as_slice().len() > maximum) {
-            return Err(NC_E_OUT_OF_RANGE);
         }
         core::str::from_utf8(value.as_slice()).map(|_| ()).map_err(|_| NC_E_INVALID_ARG)
     }
@@ -694,13 +691,14 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
 
     fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            Self::checked_text(value, Some(this.save.budget.codec.bytes))?;
+            this.save.budget.text(value.as_slice().len())?;
+            Self::checked_text(value)?;
             this.value(|this| this.save.relay(|codec| codec.serialize_string(value)))
         })
     }
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            Self::checked_text(name, None)?;
+            Self::checked_text(name)?;
             this.shape.field()?;
             this.save.relay(|codec| codec.field(name))
         })
@@ -736,7 +734,7 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
     }
     fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            Self::checked_text(name, None)?;
+            Self::checked_text(name)?;
             this.aggregate(Kind::Ordered, u64::from(has_payload), |this| this.save.relay(|codec| codec.write_variant(index, name, has_payload)))
         })
     }

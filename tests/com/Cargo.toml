@@ -201,3 +201,8 @@ required-features = ["runtime", "macros", "std"]
 name = "linked_host"
 path = "integration-tests/linked_host.rs"
 required-features = ["runtime"]
+
+[[test]]
+name = "two_phase_restore"
+path = "integration-tests/two_phase_restore.rs"
+required-features = ["runtime"]

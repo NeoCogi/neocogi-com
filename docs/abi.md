@@ -1476,9 +1476,9 @@ A sequence stores its elements indirectly and breaks an inline cycle.
 Every reachable definition must still be present exactly once.
 
 The ABI v4 persistence table also includes `register_arc`, `register_box`
-and `import_static`. The first two slots take the exclusive context pointer,
-the concrete `const NcObjectTypeInfo *`, a `NcGuid` load alias and the
-corresponding receiver-free callback. Success from `NcReadArc` initializes one
+and `import_static`. The first two slots take an exclusive context pointer
+and a pointer to one immutable row of the corresponding kind. Both use
+the same validation rules as table import. Success from `NcReadArc` initializes one
 shared-owner output. Success from `NcReadBox` initializes one boxed-owner
 output. Both callbacks receive the exact mutable `IObjectReader` pair. The
 native class table describes the owner the callback will construct.
@@ -1508,12 +1508,16 @@ typedef NcStatus (*NcReadBox)(NcRawInterface reader, NcRawInterface *out);
 typedef struct {
     const NcObjectTypeInfo *type_info;
     NcGuid saved_alias;
+    const uint8_t *input_schema;
+    size_t input_schema_len;
     NcReadArc read;
 } NcArcReadEntry;
 
 typedef struct {
     const NcObjectTypeInfo *type_info;
     NcGuid saved_alias;
+    const uint8_t *input_schema;
+    size_t input_schema_len;
     NcReadBox read;
 } NcBoxReadEntry;
 
@@ -1525,6 +1529,9 @@ typedef struct {
     const NcBoxReadEntry *boxes;
     size_t box_count;
 } NcPersistenceConstructors;
+
+typedef NcStatus (*NcRegisterArc)(NcPersistenceContext *, const NcArcReadEntry *);
+typedef NcStatus (*NcRegisterBox)(NcPersistenceContext *, const NcBoxReadEntry *);
 ```
 
 The linked import slot receives the exclusive context and a readable sized
@@ -1532,6 +1539,23 @@ provider table. The table and row arrays stay readable through the call. The
 type info, class tables, schema bytes and callable code stay usable throughout
 their registered lifetimes. A null row array is allowed for zero rows. A nil
 alias registers the class's current saved GUID. A different alias is load-only.
+The input schema describes the record to decode. The current class table
+describes the owner returned by the reader. The two may differ for a
+historical input. The following combinations are allowed.
+
+| `saved_alias` | `input_schema` and `input_schema_len` | Meaning |
+| --- | --- | --- |
+| Nil | Null and zero | Current class, using its canonical schema. |
+| Distinct nonnil GUID | Null and zero | Load-only alias with the current field shape. |
+| Distinct nonnil GUID | Nonnull and nonzero | Load-only migration. Validate the canonical historical bytes against the alias GUID. |
+
+An alias equal to the current GUID, a nonnull empty schema or a current
+row with separate input bytes returns `NC_E_INVALID_ARG`. Historical bytes
+must remain immutable and readable for the lifetime of registration.
+A migration preserves owning relationships, weak assignments, required
+signed interfaces and admitted destruction bounds. Row pointers themselves
+are borrowed only for the call.
+
 Admission checks every row before publishing any entry. Missing required
 pointers return `NC_E_POINTER`. Unreadable declared extents are outside the
 producer contract, and size or signed-contract mismatches return
@@ -1612,13 +1636,6 @@ through the codec's allocation operations. Failure leaves the slot untouched.
 A later copy or file write reports its own status. The Rust convenience API
 copies the completed bytes once into a caller-owned vector.
 
-```c
-typedef NcStatus (*NcSaveArc)(const NcPersistenceContext *, NcRawSharedBorrow format,
-    NcRawSharedBorrow root, NcPersistenceLimits, NcRawInterface *out);
-typedef NcStatus (*NcSaveBox)(const NcPersistenceContext *, NcRawSharedBorrow format,
-    NcRawBoxedBorrow root, NcPersistenceLimits, NcRawInterface *out);
-```
-
 `restore_arc` and `restore_box` take a shared context borrow, the exact
 shared borrow of the caller's selected `ISerializationFormat`, an optional
 exact Local `IUnknown` construction capability and the input byte slice.
@@ -1627,23 +1644,53 @@ context slot are null for absence. A complete present pair retains its caller
 credit through the call. The result slot is writable for the corresponding
 raw owner and stays untouched on failure.
 
-The graph limits extend the codec and object limits with saved type count,
-reference occurrence count and pending weak assignment count. Graph restore
-reads exactly three document members in order, the canonical type GUID list,
-the shared definitions and the root. The type list must contain exactly the
-concrete classes used by the shared definitions and inline boxes, including
-the root. The registry may contain additional classes. Restore resolves a
-registered reader for every listed GUID before running any constructor.
-It checks that every listed GUID was used before assigning deferred weak
-references or returning the root. Each shared definition can acquire only
-earlier definitions, and a shared root selects the last definition. The reader
-constructs a boxed field at its location. Each provider preserves the decoded
-owning fields, keeps the restored graph and its weak assignments private,
-and creates strong links between restored objects through the declared fields.
-The graph path limits cover the ownership and aggregates represented in the
-stream. The host binds deferred weak fields after the codec and owning
-references have been accepted. A failure releases the private output and
-every temporary owner acquired by the session.
+All four save and restore slots take the following record **by value**.
+The final word bounds total UTF-8 payload bytes independently of encoded
+size. Its default in Rust is 16 MiB. Each save pass and the validation
+pass apply that bound separately. A single string must also fit `bytes`.
+Field and variant names are metadata and do not count as string payloads.
+
+```c
+typedef struct {
+    size_t bytes, elements, value_depth, values;
+    size_t objects, object_depth, types, references, pending_weaks;
+    size_t decoded_text_bytes;
+} NcPersistenceLimits;
+
+typedef NcStatus (*NcSaveArc)(const NcPersistenceContext *, NcRawSharedBorrow format,
+    NcRawSharedBorrow root, NcPersistenceLimits, NcRawInterface *out);
+typedef NcStatus (*NcSaveBox)(const NcPersistenceContext *, NcRawSharedBorrow format,
+    NcRawBoxedBorrow root, NcPersistenceLimits, NcRawInterface *out);
+typedef NcStatus (*NcRestoreArc)(const NcPersistenceContext *, NcRawSharedBorrow format,
+    NcRawSharedBorrow context, const uint8_t *input, size_t len,
+    NcPersistenceLimits, NcRawSharedOwner *out);
+typedef NcStatus (*NcRestoreBox)(const NcPersistenceContext *, NcRawSharedBorrow format,
+    NcRawSharedBorrow context, const uint8_t *input, size_t len,
+    NcPersistenceLimits, NcRawInterface *out);
+```
+
+**Validate.** The host opens one source and reads exactly the class table,
+shared definitions and root. It resolves every file row and its input
+schema. It checks field shapes, signed reference requirements, ownership,
+reachability, resource limits and exact class membership. Every file row
+must be used by a shared definition or inline box including the root.
+Additional registered readers are allowed. Strong references must select
+earlier definitions and a shared root selects the final definition. Weak
+references can target any strongly reachable definition. All input scopes
+and codec `finish()` must succeed before the first application constructor.
+The host releases the codec before construction.
+
+**Rebuild.** The host supplies the validated record to each registered
+reader in file order. A scoped reader consumes the exact input schema in
+declaration order, regardless of the physical order supported by the
+format. It constructs a box at its field and returns a credit on an earlier
+owner for each Arc. A provider must consume the entire record exactly once,
+use the declared types, preserve all owning references and keep the graph
+private. The host checks each returned owner against the current signed
+class and binds deferred weak fields after all owners are complete. Failure
+drops the private graph and leaves the output untouched. A valid document
+can still fail application checks, allocation, owner admission or weak
+assignment. The host cannot roll back application side effects.
 
 ### Diagnostic messengers
 

@@ -22,8 +22,8 @@ macro_rules! unavailable {
 unavailable!(inspect(path: *const u8, len: usize, callback: Option<NcInspectPluginDescriptorCallback>, data: *mut c_void));
 unavailable!(messenger(info: *const NcDebugMessengerCreateInfo, out: *mut u64));
 unavailable!(context(out: *mut *mut NcPersistenceContext));
-unavailable!(register_arc(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadArc>));
-unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadBox>));
+unavailable!(register_arc(context: *mut NcPersistenceContext, row: *const persistence::NcArcReadEntry));
+unavailable!(register_box(context: *mut NcPersistenceContext, row: *const persistence::NcBoxReadEntry));
 unavailable!(register_plugin(context: *mut NcPersistenceContext, issuer: *const NcPluginApi, registration: NcPluginRegistration));
 unavailable!(import_static(context: *mut NcPersistenceContext, provider: *const persistence::NcPersistenceConstructors));
 unavailable!(

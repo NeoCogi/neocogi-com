@@ -33,6 +33,12 @@ pub struct NcArcReadEntry {
     pub type_info: *const crate::lifetime::NcObjectTypeInfo,
     /// Nil registers the class's current GUID. A different GUID is load-only.
     pub saved_alias: crate::NcGuid,
+    /// Immutable historical schema for a changed input shape. For a load-only
+    /// alias this must hash to `saved_alias`. Null selects the current shape.
+    /// Keep the backing bytes live for the full registration lifetime.
+    pub input_schema: *const u8,
+    /// Byte count of the historical schema, zero exactly when the pointer is null.
+    pub input_schema_len: usize,
     /// Required native callback. Success transfers one complete strong owner.
     pub read: Option<NcReadArc>,
 }
@@ -48,6 +54,12 @@ pub struct NcBoxReadEntry {
     pub type_info: *const crate::lifetime::NcObjectTypeInfo,
     /// Nil registers the class's current GUID. A different GUID is load-only.
     pub saved_alias: crate::NcGuid,
+    /// Immutable historical schema for a changed input shape. For a load-only
+    /// alias this must hash to `saved_alias`. Null selects the current shape.
+    /// Keep the backing bytes live for the full registration lifetime.
+    pub input_schema: *const u8,
+    /// Byte count of the historical schema, zero exactly when the pointer is null.
+    pub input_schema_len: usize,
     /// Required native callback. Success transfers the complete unique owner.
     pub read: Option<NcReadBox>,
 }
@@ -96,10 +108,20 @@ pub struct GraphLimits {
     pub references: usize,
     /// Maximum deferred assignments retained during construction.
     pub pending_weaks: usize,
+    /// Maximum total UTF-8 bytes in text values per save pass or restore.
+    /// This bounds decoded text even when a format compresses its input.
+    pub decoded_text_bytes: usize,
 }
 
 impl Default for GraphLimits {
     fn default() -> Self {
-        Self { types: 1024, objects: 65_536, object_depth: 48, references: 262_144, pending_weaks: 65_536 }
+        Self {
+            types: 1024,
+            objects: 65_536,
+            object_depth: 48,
+            references: 262_144,
+            pending_weaks: 65_536,
+            decoded_text_bytes: 16 * 1024 * 1024,
+        }
     }
 }

@@ -6,17 +6,14 @@
 
 use core::{alloc::Layout, mem, ptr, slice};
 use neocogi_com::{
-    IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPluginApi, NcPluginRegistration, NcStatus, NC_E_INVALID_ARG,
-    NC_E_NOT_FOUND, NC_E_POINTER, NC_E_OUT_OF_MEMORY, NC_OK,
+    IUnknown, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPluginApi, NcPluginRegistration, NcStatus, NC_E_INVALID_ARG, NC_E_NOT_FOUND,
+    NC_E_POINTER, NC_E_OUT_OF_MEMORY, NC_OK,
 };
-use neocogi_com::{
-    lifetime::NcObjectTypeInfo,
-    persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox},
-};
+use neocogi_com::persistence::{NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors};
 use neocogi_com::{BoxBorrow, ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, NC_E_OUT_OF_RANGE, persistence::IPersistableAbi};
 use neocogi_com_sdk::serialization::{ISerializationFormatAbi, ISerializationOutputAbi};
 use crate::{plugin_registry::PluginOrigin, state::RuntimeState};
-use crate::persistence::{ConstructorRegistry, GraphBudget, RegisteredFactory, RestoredRoot, SaveRoot, restore, save};
+use crate::persistence::{ConstructorRegistry, GraphBudget, RestoredRoot, SaveRoot, restore, save};
 
 /// Immutable operation table; a getter provides it for the runtime's entire lifetime.
 pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
@@ -207,32 +204,27 @@ unsafe fn restore_graph(
 /// Admits one shared reader from linked code.
 ///
 /// # Safety
-/// The context and provider satisfy the lifetime contract of this native slot.
-unsafe extern "C" fn register_arc(context: *mut NcPersistenceContext, info: *const NcObjectTypeInfo, alias: NcGuid, read: Option<NcReadArc>) -> NcStatus {
-    let Some(read) = read else { return NC_E_POINTER };
-    unsafe { register_class(context, info, alias, RegisteredFactory::Arc(read)) }
-}
-
-/// Admits one boxed reader from linked code.
-///
-/// # Safety
-/// The context and provider satisfy the lifetime contract of this native slot.
-unsafe extern "C" fn register_box(context: *mut NcPersistenceContext, info: *const NcObjectTypeInfo, alias: NcGuid, read: Option<NcReadBox>) -> NcStatus {
-    let Some(read) = read else { return NC_E_POINTER };
-    unsafe { register_class(context, info, alias, RegisteredFactory::Box(read)) }
-}
-
-/// Borrows the context exclusively through one class admission.
-///
-/// # Safety
-/// A present context belongs to this table and the provider keeps its inputs live.
-unsafe fn register_class(context: *mut NcPersistenceContext, info: *const NcObjectTypeInfo, alias: NcGuid, constructor: RegisteredFactory) -> NcStatus {
+/// The caller holds exclusive context access and supplies a readable row
+/// whose metadata, schema and callback stay live while registered.
+unsafe extern "C" fn register_arc(context: *mut NcPersistenceContext, row: *const NcArcReadEntry) -> NcStatus {
     if context.is_null() || !context.cast::<ConstructorRegistry>().is_aligned() {
         return NC_E_POINTER;
     }
-    // SAFETY: the native call promises an exact exclusive borrow for this operation.
-    let registry = unsafe { &mut *context.cast::<ConstructorRegistry>() };
-    unsafe { registry.register(info, alias, constructor) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
+    // SAFETY: The caller grants exclusive access and the row contract above.
+    unsafe { (*context.cast::<ConstructorRegistry>()).register_arc(row) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
+}
+
+/// Admits one boxed reader under the same lifetime contract as a shared row.
+///
+/// # Safety
+/// The caller holds exclusive context access and supplies a readable row
+/// whose metadata, schema and callback stay live while registered.
+unsafe extern "C" fn register_box(context: *mut NcPersistenceContext, row: *const NcBoxReadEntry) -> NcStatus {
+    if context.is_null() || !context.cast::<ConstructorRegistry>().is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: The caller grants exclusive access and the row contract above.
+    unsafe { (*context.cast::<ConstructorRegistry>()).register_box(row) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
 }
 
 /// Admits the linked provider's complete table before publishing any entry.

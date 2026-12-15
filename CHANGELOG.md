@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- **ABI v4 WIP** validates the whole document before constructing objects.
+  Reader registration takes a row pointer with optional historical schema
+  bytes. Both reader row layouts change. All four graph calls pass the
+  expanded limits record with a decoded text byte bound. Regenerate affected
+  consumers and rebuild the host, implementations and plugins together.
+
 - Derive `PersistField` for ordinary Rust records and enums inside COM
   classes. Use `#[com_object(restore)]` for generated construction and
   `after_deserialize` for optional cache initialization. Existing NCIDL

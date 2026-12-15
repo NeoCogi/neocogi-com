@@ -12,6 +12,8 @@ pub(crate) struct GraphBudget {
     objects: usize,
     references: usize,
     pending_weaks: usize,
+    /// Total logical UTF-8 payload across every object and field in this pass.
+    text_bytes: usize,
     values: usize,
     providers: usize,
     active_depth: usize,
@@ -29,6 +31,7 @@ impl GraphBudget {
             objects: 0,
             references: 0,
             pending_weaks: 0,
+            text_bytes: 0,
             values: 0,
             providers: 0,
             active_depth: 0,
@@ -84,6 +87,15 @@ impl GraphBudget {
     }
     pub(super) fn weak(&mut self) -> Result<(), NcStatus> {
         charge(&mut self.pending_weaks, self.limits.pending_weaks)
+    }
+    /// Bound decoded storage independently of compact format framing. Names
+    /// come from the class schema and do not count as application text.
+    pub(super) fn text(&mut self, len: usize) -> Result<(), NcStatus> {
+        if len > self.codec.bytes || len > self.limits.decoded_text_bytes - self.text_bytes {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        self.text_bytes += len;
+        Ok(())
     }
     pub(super) fn value(&mut self) -> Result<(), NcStatus> {
         self.reserve_values(1)

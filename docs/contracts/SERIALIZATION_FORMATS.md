@@ -132,7 +132,12 @@ failed entry does not advance that cursor. The first diagnostic stays immutable.
 
 Each format's serializer and deserializer define how record fields are written
 and selected. During graph output and input, the host passes field operations to
-the selected format. The host checks graph structure and the order of shared
+the selected format. During restore the host requests fields in schema
+order, and the format resolves those requests against its own encoding.
+After the format has consumed the document and finished, application
+constructors read the validated fields in declaration order. This includes
+objects read from JSON whose encoded keys were in a different order.
+The host checks graph structure and the order of shared
 object definitions according to the [graph contract](../../crates/host/PERSISTENCE.md#object-order-and-ownership).
 
 - JSON identifies object members by name. `{"first":12,"second":34}` and

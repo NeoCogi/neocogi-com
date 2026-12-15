@@ -68,7 +68,11 @@ function described in the [native ABI](../../docs/abi.md#class-constructor-admis
 Import is explicit and is atomic for the complete table. Each registration
 key selects one constructor and ownership policy. A load-only alias can select
 an older schema's reader that constructs the current class. It does not join
-the saved type table for new files.
+the saved type table for new files. A changed input shape requires the old
+canonical schema bytes in `input_schema` and `input_schema_len`. A same-shape
+alias uses null and zero. Registration validates supplied bytes against
+the historical GUID. The reader consumes those old fields and must return
+the current class and its exact signed interfaces.
 
 ## Document representation
 
@@ -275,27 +279,36 @@ save stops before calling that child's provider. If a later shared child
 call fails, save returns that failure. Inline box failures propagate through
 the field operation in the active writer.
 
-Restore requires a registered reader for every type table row before invoking
-any reader. The registry may contain additional classes. Restore constructs
-each shared definition in file order. An Arc field retrieves one strong
-credit for an earlier definition and a box is constructed at its field.
-Every shared definition must be used by an owning field or the root; a
-shared root selects the last definition. Rust and native constructors
-preserve the decoded owning fields and keep the restored graph and its
-weak assignments private until the host returns success. The decoded
-owning fields establish the strong links between restored objects. The host
-leaves the already-entered body value after the constructor returns. The codec
-rejects an unconsumed field at that boundary while the owner is still private.
-The host checks the raw output's shape and exact interface before checking the
-adopted owner's class identity and signed catalog. Backing and cleanup follow
-the constructor's declared ownership contract. A `WeakSlot<I>` is empty
-during construction. The reader queues the slot for assignment to its decoded
-target. Before assigning weak fields or publishing the root, the host checks
-that the codec accepted the document and that every type table row was used
-by a shared definition or inline box, including the root. An optional Local COM
-capability passed through
-`restore_arc_with_context` or `restore_box_with_context` allows all readers
-to acquire the same application service.
+## Validation and reconstruction
+
+Restore decodes the selected format once. Before calling any application
+reader the host checks every file class and its registered input schema,
+decodes all fields and calls the format's `finish()`. The registry may
+contain extra classes. Every listed row must occur in a definition or a
+box, including a boxed root. A historical alias accounts for its own row.
+References require the exact signed interface in the target's current
+catalog. Each owning Arc refers to a previous definition. The final
+definition is the shared root, or the root is an inline box. Every shared
+definition must have an incoming owner. Because owners always refer
+backwards, this also establishes reachability. Weak references alone
+cannot keep disconnected definitions in the document.
+
+The host keeps the checked fields as a flat sequence of typed values
+with subtree bounds. Names borrow the input schema. Text bytes share one
+buffer. This allows construction from a one-shot source after trailing
+data, unresolved weak targets and unused classes have been ruled out.
+
+The same scoped `IObjectReader` now reads each validated record in its
+declaration order. Every field must be read exactly once. An Arc retrieves
+a strong credit for a completed definition. A box is constructed inline.
+The host adopts each returned owner under its declared policy, then checks
+the current class and exact catalog. Each shared definition must yield a
+distinct allocation. A `WeakSlot<I>` stays empty until every owner exists.
+The host retains the assignment object and binds it once, even if the Rust
+field moves during construction. A failure keeps the root private.
+Application readers must preserve owning fields and avoid publishing side
+effects during construction. The optional Local service supplied through
+`restore_arc_with_context` or `restore_box_with_context` remains available.
 
 Native save transfers one finished boxed `ISerializationOutput` owner after
 checking its byte length and buffer extent. The caller can copy the bytes and
@@ -313,8 +326,16 @@ value depth. The byte limit applies to the complete encoded document.
 The host validates field and variant names as text. The codec accounts for
 their encoded bytes when its format writes those names.
 The graph limits bound type IDs, objects, owning depth,
-references and pending weak assignments. The host caps active codec and
-native callback nesting at 64 levels, simultaneously active object callbacks
+references, pending weak assignments and decoded text. The aggregate
+`decoded_text_bytes` limit defaults to 16 MiB for each save pass and for
+validation. A compact format can decode more text than it stores. Empty
+text costs zero. Each string also fits the codec byte limit. The value
+count bounds the number of typed nodes. For example, on x86-64 Linux
+a node currently takes 32 bytes. A million nodes use about 30.5 MiB
+before spare capacity, text, indexes, format storage and rebuilt owners.
+This is a Rust implementation detail. A large sequence of small integers
+can therefore need considerably more memory to restore than its file size.
+The host caps active codec and native callback nesting at 64 levels, simultaneously active object callbacks
 and owning paths at 48 levels, and the combined object and stored aggregate
 release path at 64 levels.
 

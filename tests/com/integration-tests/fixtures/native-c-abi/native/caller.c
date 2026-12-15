@@ -116,11 +116,41 @@ typedef struct NcDebugApiPrefix {
 typedef struct NcPersistenceApi NcPersistenceApi;
 typedef struct NcPersistenceContext NcPersistenceContext;
 typedef struct NcPersistenceLimits {
-    size_t bytes, elements, value_depth, values, objects, object_depth, types, references, pending_weaks;
+    size_t bytes, elements, value_depth, values, objects, object_depth, types, references, pending_weaks, decoded_text_bytes;
 } NcPersistenceLimits;
-typedef struct NcPersistenceConstructors NcPersistenceConstructors;
+
 typedef NcStatus (*NcReadArc)(NcRawInterface, NcRawSharedOwner *);
 typedef NcStatus (*NcReadBox)(NcRawInterface, NcRawInterface *);
+typedef struct NcArcReadEntry {
+    const NcObjectTypeInfo *type_info;
+    NcGuid saved_alias;
+    const uint8_t *input_schema;
+    size_t input_schema_len;
+    NcReadArc read;
+} NcArcReadEntry;
+typedef struct NcBoxReadEntry {
+    const NcObjectTypeInfo *type_info;
+    NcGuid saved_alias;
+    const uint8_t *input_schema;
+    size_t input_schema_len;
+    NcReadBox read;
+} NcBoxReadEntry;
+typedef struct NcPersistenceConstructors {
+    size_t size;
+    NcGuid plugin_id;
+    const NcArcReadEntry *arcs;
+    size_t arc_count;
+    const NcBoxReadEntry *boxes;
+    size_t box_count;
+} NcPersistenceConstructors;
+
+_Static_assert(sizeof(NcPersistenceLimits) == 10 * sizeof(size_t), "persistence limit size");
+_Static_assert(offsetof(NcPersistenceLimits, decoded_text_bytes) == 9 * sizeof(size_t), "decoded text byte limit");
+_Static_assert(sizeof(NcArcReadEntry) == sizeof(NcGuid) + 4 * sizeof(void *), "shared entry stride");
+_Static_assert(sizeof(NcBoxReadEntry) == sizeof(NcArcReadEntry), "box entry stride");
+_Static_assert(offsetof(NcArcReadEntry, read) == sizeof(NcGuid) + 3 * sizeof(void *), "shared reader offset");
+_Static_assert(offsetof(NcBoxReadEntry, read) == offsetof(NcArcReadEntry, read), "box reader offset");
+
 typedef struct NcRawBoxedBorrow {
     NcRawInterface view;
 } NcRawBoxedBorrow;
@@ -128,8 +158,8 @@ struct NcPersistenceApi {
     size_t size;
     NcStatus (*create_context)(NcPersistenceContext **);
     void (*destroy_context)(NcPersistenceContext *);
-    NcStatus (*register_arc)(NcPersistenceContext *, const NcObjectTypeInfo *, NcGuid, NcReadArc);
-    NcStatus (*register_box)(NcPersistenceContext *, const NcObjectTypeInfo *, NcGuid, NcReadBox);
+    NcStatus (*register_arc)(NcPersistenceContext *, const NcArcReadEntry *);
+    NcStatus (*register_box)(NcPersistenceContext *, const NcBoxReadEntry *);
     NcStatus (*import_static)(NcPersistenceContext *, const NcPersistenceConstructors *);
     NcStatus (*restore_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
     NcStatus (*restore_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawInterface *);
@@ -838,6 +868,34 @@ static NcStatus read_test_node(NcRawInterface reader, NcRawSharedOwner *out) {
     }
 }
 
+/* The first row reads today's node shape. The second reads a historical
+   Gain record into a node. The host must reject a bad second row atomically. */
+NcStatus nc_c_migrate_gain(const NcHostApi *host, const NcObjectTypeInfo *info,
+    const NcObjectUnknownVTable *old, NcReadArc read, NcReadArc migrate,
+    NcRawSharedBorrow format, const uint8_t *document, size_t length, NcRawSharedOwner *output) {
+    const NcPersistenceApi *api = host->persistence;
+    NcPersistenceContext *context = NULL;
+    NcStatus outcome = NC_E_INVALID_ARG;
+    const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8, 8, 32, 32, 1024 };
+    const NcRawSharedBorrow absent = {0};
+    NcArcReadEntry rows[] = {
+        { info, {0}, NULL, 0, read },
+        { info, old->type_id, old->schema, old->schema_len, migrate }
+    };
+    const NcPersistenceConstructors provider = { sizeof(provider), old->type_id, rows, 2, NULL, 0 };
+    if (api->create_context(&context) != NC_OK || !context) goto done;
+    if (api->register_arc(context, NULL) != NC_E_POINTER || api->register_box(context, NULL) != NC_E_POINTER)
+        goto done;
+    rows[1].input_schema_len = 0;
+    if (api->import_static(context, &provider) != NC_E_INVALID_ARG) goto done;
+    rows[1].input_schema_len = old->schema_len;
+    if (api->import_static(context, &provider) != NC_OK) goto done;
+    outcome = api->restore_arc(context, format, absent, document, length, limits, output);
+done:
+    if (context) api->destroy_context(context);
+    return outcome;
+}
+
 /* Registers a C callback, uses one explicit codec and returns one new owner. */
 NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo *info,
     NcReadArc read, NcRawSharedBorrow format, NcRawSharedOwner root, NcRawSharedOwner wrong,
@@ -854,7 +912,8 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     const NcInterfaceId stale_identity = { wrong.view.vtable->interface_id->iid, { &stale_digest } };
     const IUnknownVTable wrong_iid = { &wrong_identity };
     const IUnknownVTable wrong_digest = { &stale_identity };
-    const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8, 8, 32, 32 };
+    const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8, 8, 32, 32, 1024 };
+    const NcArcReadEntry row = { info, current, NULL, 0, read_test_node };
     if (api->size != sizeof(*api) || api->create_context(&context) != NC_OK || !context)
         goto done;
 
@@ -862,7 +921,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     wrong_node = wrong;
     wrong_iid_view = &wrong_iid;
     stale_digest_view = &wrong_digest;
-    if (api->register_arc(context, info, current, read_test_node) != NC_OK) goto done;
+    if (api->register_arc(context, &row) != NC_OK) goto done;
     uint8_t document[1024] = {0};
     uint64_t length = 0, written = 0, copied = 0;
     const NcRawSharedBorrow root_borrow = {root.view};
@@ -884,7 +943,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     if (output_table->copy_to(output_owner.object, 0, sizeof(document), document, &written, &copied) != NC_OK ||
         written != length || copied != length) goto done;
     if (api->create_context(&context) != NC_OK || !context ||
-        api->register_arc(context, info, current, read_test_node) != NC_OK) goto done;
+        api->register_arc(context, &row) != NC_OK) goto done;
 
     /* A malformed document, context or callback result cannot publish an owner. */
     NcRawSharedOwner rejected = { { document, root.view.vtable } };
