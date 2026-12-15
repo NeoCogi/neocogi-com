@@ -361,8 +361,8 @@ fn imported_declaration_checks_rust_proof_separately_from_native_signature() {
 /// An exact signed IID and digest cannot authorize an inconsistent Rust mode.
 #[test]
 fn imported_declaration_requires_the_signed_threading_mode() {
-    let base = "#[threading(shared)] interface Base { fn ready(&self); }";
-    let service = "extern proof.value; use proof.value::Base; #[threading(shared)] interface Service: Base {}";
+    let base = "interface Base: builtins::Send + builtins::Sync { fn ready(&self); }";
+    let service = "extern proof.value; use proof.value::Base; interface Service: Base + builtins::Send + builtins::Sync {}";
     let fixture = Fixture::new("binding-threading-proof", base, base);
     let old = fs::read_to_string(fixture.consumer.directory.path().join("helper/src/old.rs")).unwrap();
     // Change only the native descriptor capability. The marker keeps the generated IID,
@@ -392,9 +392,9 @@ fn imported_declaration_requires_the_signed_threading_mode() {
 fn imported_declaration_requires_exact_rust_auto_traits() {
     let base = r#"
         interface Local {}
-        #[threading(send)] interface Transfer {}
-        #[threading(sync)] interface Read {}
-        #[threading(shared)] interface Shared {}
+        interface Transfer: builtins::Send + !builtins::Sync {}
+        interface Read: !builtins::Send + builtins::Sync {}
+        interface Shared: builtins::Send + builtins::Sync {}
     "#;
     let service = r#"
         extern proof.value;

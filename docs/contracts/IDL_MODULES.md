@@ -29,11 +29,27 @@ Handles carry an object address and a selected static interface table. Interface
 add no fields to each object allocation; inherited projections are deduplicated at
 compile time. The [object/table storage guide](COM_INTERFACE_STORAGE.md) explains
 this settled representation and the earlier reverted experiments. Interfaces
-default to local threading. `#[threading(send)]` requires Send and
-`#[threading(sync)]` requires Sync. `#[threading(shared)]` requires implementations to
-be `Send + Sync`; a derived interface cannot weaken a required shared promise.
-Generated Rust implementation traits enforce these requirements on the concrete
-implementation. Each interface marker has the corresponding Rust auto traits.
+default to local threading. `builtins::Send` permits transfer and `builtins::Sync`
+permits cross-thread shared access. Write them in the interface bound list, for
+example `interface Button: IWidget + builtins::Send + builtins::Sync`. The first
+actual interface remains the vtable prefix. The built-in bounds can appear
+anywhere in the list and leave the relative order of the real bases intact.
+
+The compiler supplies the exact logical module `builtins`. Use qualified names
+directly in interface bounds. `extern` and `use` are unavailable for this module.
+It reserves no bare names and contributes no dependency or COM interface. An
+authored module named `builtins` must be renamed. Nested logical modules such
+as `builtins.other` remain ordinary modules.
+
+An omitted permission is withheld. Write `!builtins::Send` or `!builtins::Sync`
+to say so explicitly. A bound can appear once, and a derived interface must
+explicitly include all permissions required by its bases. Use the bare qualified
+path after `!`. The generated Rust interface marker has the corresponding auto
+traits. Generated implementation traits require the positive guarantees from
+concrete implementations, which can also implement more auto traits.
+To migrate the former threading attribute, use no permission bounds for
+`local`, `builtins::Send` for `send`, `builtins::Sync` for `sync`, and both
+for `shared`.
 Ownership and borrowing are separate from those permissions. An implementation can
 expose a Local facet alongside a Shared facet. A Local interface allows
 non-Send/non-Sync state when the implementation's other contracts allow it.

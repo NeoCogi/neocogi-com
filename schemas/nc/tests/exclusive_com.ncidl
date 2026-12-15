@@ -1,9 +1,8 @@
 use neocogi.lang::ComOption;
 
 #[id("2b26dbbb-64ad-5619-a85d-fd240dcd11f6")]
-#[threading(shared)]
 /// Ordinary owned state with separate shared and exclusive receiver access.
-interface IValue {
+interface IValue: builtins::Send + builtins::Sync {
     /// Returns state without acquiring an owning reference.
     fn value(&self) -> u32;
     /// Mutates state through an exclusive receiver.
@@ -54,16 +53,14 @@ interface IPair {
     fn offer(&mut self, left: ComBox<IValue>, retain: bool, right: ComBox<IValue>) -> u32;
 }
 
-#[threading(send)]
 /// A target movable under an owner or exclusive borrow, but not a shared borrow.
-interface ITransferCell {
+interface ITransferCell: builtins::Send {
     fn value(&self) -> u32;
     fn set(&mut self, value: u32);
 }
 
-#[threading(sync)]
 /// A target shareable by reference while its unique owner stays local.
-interface ILocalLock {
+interface ILocalLock: builtins::Sync {
     fn value(&self) -> u32;
 }
 
@@ -76,9 +73,8 @@ interface IGuardedCell {
     fn child_mut(&self) -> ComOption<&mut ITransferCell>;
 }
 
-#[threading(shared)]
 /// A shared parent provides a child and transfers ownership through ordinary slots.
-interface ISharedParent {
+interface ISharedParent: builtins::Send + builtins::Sync {
     fn exchange(&mut self, child: ComBox<IValue>) -> ComBox<IValue>;
     fn child(&self) -> &ITransferCell;
 }
@@ -89,8 +85,7 @@ interface ISameAllocationBorrow {
     fn shared_view(&self) -> ComOption<&ISharedRead>;
 }
 
-#[threading(shared)]
-interface ISharedRead {
+interface ISharedRead: builtins::Send + builtins::Sync {
     fn value(&self) -> u32;
 }
 

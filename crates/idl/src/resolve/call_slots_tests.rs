@@ -399,25 +399,69 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
 /// Every inherited guarantee survives and each mode has a distinct native digest.
 #[test]
 fn threading_modes_form_a_two_guarantee_lattice() {
-    let mut signatures = std::collections::BTreeSet::new();
-    let modes = ["local", "send", "sync", "shared"];
-    for (name, admitted_bases) in modes.into_iter().zip([
+    let modes = [
+        "!builtins::Send + !builtins::Sync",
+        "builtins::Send + !builtins::Sync",
+        "!builtins::Send + builtins::Sync",
+        "builtins::Send + builtins::Sync",
+    ];
+    // Captured from the pre-migration compiler for `proof.loans.ILoan`.
+    let signatures = [
+        "77e01b7dc8fafcb197b61d9a340429eed9097d886c0829a04cd6f6d53d021a40",
+        "9320351ba5e6d8980a77ba473d2b215b3174b06e816fcf8f83a6ada03589bcba",
+        "75697224d1eff2073557deea72dc0b4209fb32afba9c14fd7715c0af84bd496d",
+        "d986ac6a0070e17f747f7d2c13adb274bfe3589a28e9d3059e49eeefec500368",
+    ];
+    for ((bounds, digest), admitted_bases) in modes.into_iter().zip(signatures).zip([
         [true, false, false, false],
         [true, true, false, false],
         [true, false, true, false],
         [true, true, true, true],
     ]) {
-        let source = format!("#[threading({name})] interface ILoan {{}}");
+        let source = format!("interface ILoan: {bounds} {{}}");
         let graph = resolve(&source).unwrap();
         let identity = graph.module("proof.loans").unwrap().declaration("ILoan").unwrap();
-        assert!(signatures.insert(identity.abi_signature));
+        assert_eq!(identity.id.to_string(), "6d5bcd45-0ca7-5fef-af67-bff3671cdf7e");
+        let actual = identity.abi_signature.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        assert_eq!(actual, digest);
         for (base, allowed) in modes.into_iter().zip(admitted_bases) {
             for bases in ["IBase", "IFirst + IBase"] {
-                let source = format!("interface IFirst {{}} #[threading({base})] interface IBase {{}} #[threading({name})] interface ILoan: {bases} {{}}");
-                assert_eq!(resolve(&source).is_ok(), allowed, "{source}");
+                let source = format!("interface IFirst {{}} interface IBase: {base} {{}} interface ILoan: {bounds} + {bases} {{}}");
+                let result = resolve(&source);
+                if allowed {
+                    result.unwrap();
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("EIDL052"), "{source}");
+                }
             }
         }
     }
+}
+
+/// Imported generic bases retain their permissions after concrete substitution.
+#[test]
+fn specialized_base_checks_threading_and_hashes_normalized_bounds() {
+    let resolve_graph = |bounds: &str, base: &str| {
+        let generic = format!("interface Forward<Send>: {bounds}Send {{}}");
+        let consumer = format!(
+            "extern proof.generic; use proof.generic::Forward; \
+             interface Send{base} {{}} interface Closed: Forward<Send> + builtins::Sync {{}}"
+        );
+        resolve_modules(vec![
+            parse_module(Path::new("proof/generic.ncidl"), &generic).unwrap(),
+            parse_module(Path::new("proof/consumer.ncidl"), &consumer).unwrap(),
+        ])
+    };
+    let shorthand = resolve_graph("builtins::Sync + ", ": builtins::Sync").unwrap();
+    let explicit = resolve_graph("!builtins::Send + builtins::Sync + ", ": builtins::Sync").unwrap();
+    for name in ["proof.generic", "proof.consumer"] {
+        let shorthand = shorthand.module(name).unwrap();
+        let explicit = explicit.module(name).unwrap();
+        assert_eq!(shorthand.abi_fingerprint, explicit.abi_fingerprint);
+        assert_eq!(shorthand.declaration_identities(), explicit.declaration_identities());
+    }
+    let error = resolve_graph("builtins::Sync + ", ": builtins::Send + builtins::Sync").unwrap_err();
+    assert!(error.to_string().contains("EIDL052"), "{error}");
 }
 
 /// Reject unsupported return and input shapes before lowering.

@@ -13,5 +13,4 @@ interface ISink: IBase {
 }
 
 /// Shared generic implementations derive worker access from this signed facade.
-#[threading(shared)]
-interface IShared: IBase {}
+interface IShared: IBase + builtins::Send + builtins::Sync {}

@@ -70,7 +70,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             fn value(&self) -> u32;
             fn set_value(&self, value: u32);
         }
-        #[threading(shared)] interface Shared { fn value(&self) -> u32; }
+        interface Shared: builtins::Send + builtins::Sync { fn value(&self) -> u32; }
         struct References {
             one: ComWeak<Counter>,
             many: Vec<ComWeak<Counter>>,

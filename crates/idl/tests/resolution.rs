@@ -163,8 +163,8 @@ fn fingerprints_typed_layout_and_callable_changes() {
         fingerprint("interface IBase {} interface IService {}")
     );
     assert_ne!(
-        fingerprint("#[threading(shared)] interface Service {}"),
-        fingerprint("#[threading(local)] interface Service {}")
+        fingerprint("interface Service: builtins::Send + builtins::Sync {}"),
+        fingerprint("interface Service {}")
     );
 }
 
@@ -495,7 +495,7 @@ fn interface_threading_is_a_contract_identity_input() {
     // Keep the nominal name equal so only the threading capability differs.
     let fingerprint = |source: &str| resolve_modules(vec![module("example/contract.ncidl", source)]).unwrap().modules()[0].abi_fingerprint;
     let ordinary = fingerprint("interface Root {}");
-    let shared = fingerprint("#[threading(shared)] interface Root {}");
+    let shared = fingerprint("interface Root: builtins::Send + builtins::Sync {}");
     assert_ne!(ordinary, shared);
 }
 
@@ -506,7 +506,7 @@ fn rejects_recursive_and_weakened_required_interfaces() {
         ("interface Root: Root {}", "recursive interface projections"),
         ("interface Root: Child {} interface Child: Root {}", "recursive interface projections"),
         (
-            "#[threading(shared)] interface Shared {} interface Local: Shared {}",
+            "interface Shared: builtins::Send + builtins::Sync {} interface Local: Shared {}",
             "cannot weaken the threading promise",
         ),
     ] {

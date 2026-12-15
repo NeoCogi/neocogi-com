@@ -670,6 +670,11 @@ The ABI signs four combinations of interface permissions. Local grants neither c
 nor sharing. Shared grants both. Send grants transfer, including boxed
 destruction on the destination thread. Sync grants cross-thread shared access.
 
+NCIDL declares these permissions through `builtins::Send` and `builtins::Sync`
+in an interface bound list. An omitted or explicitly negated bound withholds
+that permission. The two bounds determine the existing four-mode signature
+encoding. The [IDL reference](contracts/IDL_MODULES.md) defines the syntax.
+
 | Capability | Send requires | Sync requires |
 | --- | --- | --- |
 | `ComBox` and `ComMut` | Send evidence | Sync evidence |

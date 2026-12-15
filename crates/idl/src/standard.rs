@@ -10,6 +10,8 @@ mod tests;
 
 /// Core-owned module containing portable generic value declarations.
 const LANGUAGE_MODULE: &str = "neocogi.lang";
+/// Compiler-owned NCIDL module for interface bounds. It has no source dependency.
+pub(crate) const BUILTINS_MODULE: &str = "builtins";
 /// Built-in callable contracts and the SDK paths that publish them.
 const RUNTIME_MODULES: [(&str, &str, &str, &str); 2] = [
     (
@@ -61,9 +63,15 @@ pub(crate) fn supplied_template(module: &crate::ModuleName, name: &str) -> Optio
         .find_map(|&(supplied, witness, schema)| (supplied == name).then_some(SuppliedTemplate { name: supplied, witness, schema }))
 }
 
-/// Creates the one diagnostic for an authored claim on the bundled module.
+/// Whether a compiler-owned module can appear as an authored source or Rust binding.
+pub(crate) fn is_reserved_module(name: &str) -> bool {
+    name == BUILTINS_MODULE || is_bundled_module(name)
+}
+
+/// Reports an authored claim on a compiler-owned module.
 pub(crate) fn reserved_owner_diagnostic(module: &str) -> crate::Diagnostic {
-    crate::Diagnostic::new("EIDL067", format!("{module} is reserved for the bundled IDL library"))
+    let owner = if module == BUILTINS_MODULE { "compiler's interface bounds" } else { "bundled IDL library" };
+    crate::Diagnostic::new("EIDL067", format!("{module} is reserved for the {owner}"))
 }
 
 /// Adds the standard source only when used and supplies unshadowed prelude imports.
@@ -74,7 +82,7 @@ pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGrap
     // Tested syntax is not proof that the OS can start another syntax worker.
     let standard = crate::parse_module(std::path::Path::new("neocogi/lang.ncidl"), neocogi_com::__NC_LANG_IDL_SOURCE)
         .map_err(|source| ModuleGraphError::BundledSource { module: LANGUAGE_MODULE, source })?;
-    if let Some(module) = modules.iter().find(|module| is_bundled_module(&module.name.to_string())) {
+    if let Some(module) = modules.iter().find(|module| is_reserved_module(&module.name.to_string())) {
         return Err(ResolutionError {
             diagnostics: vec![reserved_owner_diagnostic(&module.name.to_string())],
         }

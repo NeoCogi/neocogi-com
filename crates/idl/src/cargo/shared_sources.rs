@@ -137,7 +137,7 @@ impl SharedSources {
     fn build_at(&self, source_roots: &[PathBuf], output: &Path) -> Result<Vec<BuildOutput>, BuildError> {
         let mut bindings = BTreeMap::new();
         for binding in &self.bindings {
-            if crate::is_bundled_module(&binding.module) {
+            if crate::standard::is_reserved_module(&binding.module) {
                 return Err(BuildError::Resolve(
                     crate::ResolutionError {
                         diagnostics: vec![crate::standard::reserved_owner_diagnostic(&binding.module)],
@@ -433,7 +433,7 @@ mod tests {
 
     /// Compiler-owned bindings cannot be configured regardless of authored use.
     #[test]
-    fn bundled_rust_routes_reject_before_source_discovery_and_output() {
+    fn reserved_rust_routes_reject_before_source_discovery_and_output() {
         let work = tempfile::tempdir().unwrap();
         let root = work.path().join("idl");
         fs::create_dir_all(root.join("proof")).unwrap();
@@ -452,17 +452,19 @@ mod tests {
                 assert_eq!(generated.len(), 1);
                 assert_eq!(generated[0].module_name, "proof.root");
             }
-            for bad in [
-                request.clone().module("neocogi.lang", "consumer::lang"),
-                request.import("neocogi.lang", "supplier::lang"),
-            ] {
+            for (module, bad) in ["neocogi.lang", "builtins"].into_iter().flat_map(|module| {
+                [
+                    (module, request.clone().module(module, "consumer::reserved")),
+                    (module, request.clone().import(module, "supplier::reserved")),
+                ]
+            }) {
                 let reject = |output: &Path| {
                     let error = bad.build_at(std::slice::from_ref(&root), output).unwrap_err();
                     let BuildError::Resolve(crate::ModuleGraphError::Resolution(error)) = error else {
                         panic!("wrong rejection: {error:?}")
                     };
                     assert_eq!(error.diagnostics[0].code, "EIDL067");
-                    assert!(error.to_string().contains("neocogi.lang is reserved"), "{error}");
+                    assert!(error.to_string().contains(&format!("{module} is reserved")), "{error}");
                 };
                 reject(&output);
                 assert!(!output.exists());

@@ -14,9 +14,8 @@ interface IDerived: IValue {
 }
 
 #[id("3d84132b-82ef-5e6a-b570-07245929c16b")]
-#[threading(shared)]
 /// Minimal shared contract used to race final release with promotion.
-interface IShared {
+interface IShared: builtins::Send + builtins::Sync {
     /// Reads the initialized object through a live shared receiver.
     fn value(&self) -> u32;
 }

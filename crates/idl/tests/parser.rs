@@ -43,6 +43,111 @@ fn assert_syntax_diagnostic(error: ParseError, module: &str, path: &Path, source
     );
 }
 
+/// Built-in bounds preserve the real base order and equivalent signed modes.
+#[test]
+fn interface_threading_bounds_reuse_the_existing_contract() {
+    let path = Path::new("proof/bounds.ncidl");
+    let graph = |bounds: &str| {
+        let source = format!("interface Send {{}} interface Sync {{}} interface Case{bounds} {{}}");
+        let module = parse_module(path, &source).unwrap();
+        assert!(module.externals.is_empty() && module.imports.is_empty());
+        resolve_modules(vec![module]).unwrap()
+    };
+    let implicit = graph(": Send + Sync");
+    let explicit = graph(": !builtins::Sync + (Send) + !builtins::Send + Sync");
+    let shared = graph(": (builtins::Send) + Send + builtins::Sync + Sync");
+    let reordered = graph(": builtins::Sync + Send + Sync + builtins::Send");
+    let identities = |graph: &neocogi_idl::ResolvedModules| {
+        let module = graph.module("proof.bounds").unwrap();
+        assert_eq!(graph.modules().len(), 1);
+        assert!(graph.module("builtins").is_none());
+        let declaration = module.declaration("Case").unwrap();
+        (module.abi_fingerprint, declaration.id, declaration.abi_signature)
+    };
+    assert_eq!(identities(&implicit), identities(&explicit));
+    assert_eq!(identities(&shared), identities(&reordered));
+    let (_, iid, digest) = identities(&implicit);
+    assert_eq!(identities(&shared).1, iid);
+    assert_ne!(identities(&shared).2, digest);
+    for (graph, expected) in [(implicit, Threading::Local), (shared, Threading::Shared)] {
+        let module = graph.module("proof.bounds").unwrap();
+        let case = module.declarations().iter().find(|declaration| declaration.name == "Case").unwrap();
+        let DeclarationKind::Interface(interface) = &case.kind else {
+            panic!("expected an interface");
+        };
+        assert_eq!(interface.threading, expected);
+        assert_eq!(interface.bases.iter().map(|base| base.segments.last().unwrap().as_str()).collect::<Vec<_>>(), ["Send", "Sync"]);
+        assert!(!generate_rust(&graph, "proof.bounds").unwrap().contains("builtins"));
+    }
+}
+
+/// Invalid bound syntax belongs to the source parser, even in unused templates.
+#[test]
+fn rejects_invalid_threading_bound_syntax() {
+    let path = Path::new("proof/bounds.ncidl");
+    for (source, message) in [
+        ("extern builtins;", "directly in an interface bound list"),
+        ("use builtins::Send;", "directly in an interface bound list"),
+        ("interface Case: !Vendor {}", "`!` requires `builtins::Send` or `builtins::Sync`"),
+        ("interface Case: !(builtins::Send) {}", "write `!` directly"),
+        ("interface Case: (!builtins::Send) {}", "expected identifier"),
+        ("interface Case: builtins::Snyc {}", "unknown built-in interface bound"),
+        ("interface Case: builtins::Send<u32> {}", "do not take type arguments"),
+        ("interface Case: !builtins::Sync::<u32> {}", "do not take type arguments"),
+        ("interface Case: builtins::Send + {}", "expected identifier"),
+        ("interface Case<T>: Base<builtins::Send> {}", "only accepted in an interface bound list"),
+        ("struct Case { field: builtins::Send }", "only accepted in an interface bound list"),
+        ("interface Case { fn get(&self) -> ComArc<builtins::Sync>; }", "only accepted in an interface bound list"),
+        ("#[threading(shared)] interface Case {}", "declare threading with `builtins::Send`"),
+    ] {
+        let error = parse_module(path, source).unwrap_err().to_string();
+        assert!(error.contains(message), "{source}: {error}");
+    }
+    for (first, second, problem) in [
+        ("builtins::Send", "builtins::Send", "duplicate"),
+        ("!builtins::Sync", "!builtins::Sync", "duplicate"),
+        ("builtins::Sync", "!builtins::Sync", "contradictory"),
+        ("!builtins::Send", "builtins::Send", "contradictory"),
+    ] {
+        let source = format!("interface Case:\n    {first} +\n    {second} {{}}");
+        let ParseError::Source(error) = parse_module(path, &source).unwrap_err() else {
+            panic!("expected a source diagnostic: {source}");
+        };
+        assert!(error.message.starts_with(problem), "{error}");
+        assert_eq!(error.labels.len(), 2);
+        assert_eq!(error.labels[0].style, LabelStyle::Primary);
+        assert_eq!(error.labels[0].span.start(), SourcePosition { line: 3, column: 5 });
+        assert_eq!(error.labels[1].style, LabelStyle::Secondary);
+        assert_eq!(error.labels[1].span.start(), SourcePosition { line: 2, column: 5 });
+    }
+}
+
+/// Only the exact logical module is compiler-owned.
+#[test]
+fn threading_builtin_module_reservation_is_exact() {
+    let source = "interface Send {}";
+    let single = parse_module(Path::new("builtins.ncidl"), source).unwrap();
+    let parts = parse_module_parts(Path::new("builtins"), &[ModuleSource {
+        path: Path::new("builtins/part.ncidl"),
+        text: source,
+    }]).unwrap();
+    for module in [single, parts] {
+        let error = resolve_modules(vec![module]).unwrap_err().to_string();
+        assert!(error.contains("EIDL067") && error.contains("builtins is reserved"), "{error}");
+    }
+
+    let child = parse_module(Path::new("builtins/other.ncidl"), source).unwrap();
+    let nested = parse_module(Path::new("vendor/builtins.ncidl"), "interface Sync {}").unwrap();
+    let consumer = parse_module(
+        Path::new("proof/consumer.ncidl"),
+        "extern builtins.other; extern vendor.builtins; \
+         interface Case: builtins::other::Send + builtins::Send + vendor::builtins::Sync {}",
+    ).unwrap();
+    let graph = resolve_modules(vec![child, nested, consumer]).unwrap();
+    assert_eq!(graph.modules().len(), 3);
+    assert!(generate_rust(&graph, "proof.consumer").is_ok());
+}
+
 /// Owners and every authored module-reference form share one logical segment rule.
 #[test]
 fn rejects_invalid_logical_module_segments() {
@@ -578,8 +683,7 @@ fn parses_a_complete_contract_module() {
                 fn texture(&self) -> ComOption<ITexture>;
             }
 
-            #[threading(shared)]
-            interface UiFactory {
+            interface UiFactory: builtins::Send + builtins::Sync {
                 fn create_button(&self, label: &str, options: WidgetOptions) -> ComArc<Button>;
                 fn upload(&self, bytes: &[u8]) -> ComArc<ITexture>;
                 fn read(&self, output: &mut [u8]) -> u32;

@@ -81,7 +81,7 @@ fn stack_adapter_rejects_signed_worker_permissions() {
     use std::path::Path;
     let module = crate::parse_module(
         Path::new("proof/scope.ncidl"),
-        "#[threading(shared)] interface ISerializer { fn write(&mut self); }",
+        "interface ISerializer: builtins::Send + builtins::Sync { fn write(&mut self); }",
     )
     .unwrap();
     let graph = crate::resolve_modules(vec![module]).unwrap();

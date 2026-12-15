@@ -19,12 +19,12 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         project.path().join("contract.ncidl"),
         r#"
         interface Local { fn value(&self) -> u32; }
-        #[threading(shared)] interface Shared { fn value(&self) -> u32; }
-        #[threading(shared)] interface Derived: Shared {}
-        #[threading(shared)] interface Combined: Local + Shared {}
-        #[threading(shared)] interface Diamond: Derived + Combined {}
-        #[threading(send)] interface Transfer {}
-        #[threading(sync)] interface Share { fn value(&self) -> u32; }
+        interface Shared: builtins::Send + builtins::Sync { fn value(&self) -> u32; }
+        interface Derived: Shared + builtins::Send + builtins::Sync {}
+        interface Combined: builtins::Send + Local + builtins::Sync + Shared {}
+        interface Diamond: Derived + Combined + builtins::Send + builtins::Sync {}
+        interface Transfer: builtins::Send + !builtins::Sync {}
+        interface Share: !builtins::Send + builtins::Sync { fn value(&self) -> u32; }
         interface LoanSlots {
             fn check(&self, local: &Local, shared: &Shared, transfer: &Transfer, share: &Share) -> u32;
         }
@@ -38,7 +38,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let source = std::fs::read_to_string("contract.ncidl").unwrap();
             let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
             let schema = std::path::Path::new("proof/threading.ncidl");
-            let local = source.replace("#[threading(shared)] interface Shared", "interface Shared");
+            let local = source.replace("interface Shared: builtins::Send + builtins::Sync", "interface Shared");
             let module = neocogi_idl::parse_module(schema, &source).unwrap();
             let graph = neocogi_idl::resolve_modules(vec![module]).unwrap();
             std::fs::write(out.join("bindings.rs"), neocogi_idl::generate_rust(&graph, "proof.threading").unwrap()).unwrap();

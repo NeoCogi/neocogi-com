@@ -8,9 +8,8 @@ interface ICounter {
 }
 
 #[id("2097ce5e-b2ba-5d0d-aa9c-1f0d1afd13fb")]
-#[threading(shared)]
 /// Shared service used to prove that typed weak observers preserve thread capability.
-interface IShared {
+interface IShared: builtins::Send + builtins::Sync {
     /// Reads ordinary state under the generated shared gate.
     fn value(&self) -> u32;
 }

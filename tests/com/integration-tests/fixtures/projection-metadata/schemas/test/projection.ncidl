@@ -26,18 +26,15 @@ interface MetadataRetentionSentinelTop: MetadataRetentionSentinelLeft + Metadata
 /// A standalone value that can be found by GUID on the module's name table.
 struct NameTableRetentionValue { value: u32 }
 
-#[threading(sync)]
-interface ILoan {}
+interface ILoan: builtins::Sync {}
 
 interface ILookup<T> {
     fn loan_optional_mut(&mut self, arg: ComOption<T>) -> ComOption<T>;
 }
 
-#[threading(send)]
-interface ITransferLoan {}
+interface ITransferLoan: builtins::Send {}
 
-#[threading(shared)]
-interface ILoanMethods: ILookup<&mut ILoan> {
+interface ILoanMethods: ILookup<&mut ILoan> + builtins::Send + builtins::Sync {
     fn loan_read(&self) -> &ILoan;
     fn loan_find(&self, arg: &ILoan) -> ComOption<&ILoan>;
     fn loan_write(&mut self, arg: &mut ILoan) -> &mut ILoan;

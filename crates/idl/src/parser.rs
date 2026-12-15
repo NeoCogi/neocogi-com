@@ -346,6 +346,7 @@ fn parse_external(input: ParseStream<'_>) -> syn::Result<ExternalModule> {
 fn parse_module_reference(input: ParseStream<'_>) -> syn::Result<String> {
     // Dots belong to the IDL module-name grammar; Rust `::` remains reserved
     // for paths to declarations inside an already-declared dependency.
+    let span = input.span();
     let mut module = Vec::new();
     loop {
         let identifier = input.call(Ident::parse_any)?;
@@ -356,6 +357,12 @@ fn parse_module_reference(input: ParseStream<'_>) -> syn::Result<String> {
             break;
         }
         input.parse::<Token![.]>()?;
+    }
+    if module == [crate::standard::BUILTINS_MODULE] {
+        return Err(syn::Error::new(
+            span,
+            "use `builtins::Send` or `builtins::Sync` directly in an interface bound list",
+        ));
     }
     if module.len() < 2 {
         // Requiring a dotted absolute name prevents hidden parent-namespace
@@ -462,14 +469,13 @@ fn parse_enum(metadata: Attributes, input: ParseStream<'_>) -> syn::Result<Parse
 
 /// Parses one callable contract with threading, projections and ordinary methods.
 fn parse_interface(metadata: Attributes, input: ParseStream<'_>) -> syn::Result<Parsed<Declaration>> {
-    let threading = metadata_threading(&metadata);
     // Dispatch already identified the keyword. Consuming it here keeps one
     // grammar for identity, projections, threading, and callable ordering.
     input.parse::<Ident>()?;
     let name = input.parse::<Ident>()?;
     require_upper_camel_case(&name, "interface")?;
     let parameters = parse_type_parameters(input)?;
-    let bases = parse_bases(input)?;
+    let (bases, threading) = parse_interface_bounds(input)?;
     let methods = parse_methods(input)?;
     Ok(declaration(
         name,
@@ -495,18 +501,53 @@ fn declaration(name: Ident, parameters: Vec<String>, metadata: Attributes, kind:
     }
 }
 
-/// Parses the optional `: Interface + Interface` suffix used by callable types.
-fn parse_bases(input: ParseStream<'_>) -> syn::Result<Vec<NamedType>> {
+/// Parses the ordered COM bases and normalizes the two independent permissions.
+fn parse_interface_bounds(input: ParseStream<'_>) -> syn::Result<(Vec<NamedType>, Threading)> {
     if !input.peek(Token![:]) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Threading::Local));
     }
     input.parse::<Token![:]>()?;
-    let mut bases = vec![types::base(input)?];
-    while input.peek(Token![+]) {
+    let mut bases = Vec::new();
+    let mut send = None;
+    let mut sync = None;
+    loop {
+        let start = input.span();
+        let negated = input.parse::<Option<Token![!]>>()?.is_some();
+        if negated && input.peek(syn::token::Paren) {
+            return Err(input.error("write `!` directly before the built-in bound path"));
+        }
+        match types::interface_bound(input)? {
+            types::InterfaceBound::Send(span) => record_threading_bound(&mut send, "Send", !negated, start.join(span).unwrap_or(span))?,
+            types::InterfaceBound::Sync(span) => record_threading_bound(&mut sync, "Sync", !negated, start.join(span).unwrap_or(span))?,
+            types::InterfaceBound::Base(_) if negated => {
+                return Err(syn::Error::new(start, "`!` requires `builtins::Send` or `builtins::Sync`"));
+            }
+            types::InterfaceBound::Base(base) => bases.push(base),
+        }
+        if !input.peek(Token![+]) {
+            break;
+        }
         input.parse::<Token![+]>()?;
-        bases.push(types::base(input)?);
     }
-    Ok(bases)
+    let threading = match (send.is_some_and(|(enabled, _)| enabled), sync.is_some_and(|(enabled, _)| enabled)) {
+        (false, false) => Threading::Local,
+        (true, false) => Threading::Send,
+        (false, true) => Threading::Sync,
+        (true, true) => Threading::Shared,
+    };
+    Ok((bases, threading))
+}
+
+/// Records a permission once and points to both occurrences on repetition.
+fn record_threading_bound(slot: &mut Option<(bool, Span)>, name: &str, enabled: bool, span: Span) -> syn::Result<()> {
+    if let Some((first_enabled, first_span)) = *slot {
+        let problem = if first_enabled == enabled { "duplicate" } else { "contradictory" };
+        let mut error = syn::Error::new(span, format!("{problem} `builtins::{name}` bound"));
+        error.combine(syn::Error::new(first_span, "first bound is here"));
+        return Err(error);
+    }
+    *slot = Some((enabled, span));
+    Ok(())
 }
 
 /// Parses methods without accepting general Rust bodies, patterns or signatures.
@@ -867,7 +908,7 @@ enum AttributeContext {
     Enum,
     /// Bit enums accept only identity and documentation attributes.
     BitEnum,
-    /// Interfaces additionally accept threading capability.
+    /// Interfaces accept identity and documentation attributes.
     Interface,
 }
 
@@ -880,8 +921,6 @@ struct Attributes {
     docs: Vec<String>,
     /// Optional UUID override; ordinary declarations need no identity attribute.
     explicit_id: Option<NcGuid>,
-    /// Interface threading capability.
-    threading: Option<Threading>,
     /// Typed construction policy selected independently of live transport.
     persistence: PersistencePolicy,
     /// Whether an enum is a zero-based contiguous unit-value domain.
@@ -895,7 +934,6 @@ fn parse_attributes(attributes: Vec<Attribute>, context: AttributeContext) -> sy
     let mut warnings = Vec::new();
     let mut docs = Vec::new();
     let mut id = None;
-    let mut threading = None;
     let mut persistence = PersistencePolicy::Automatic;
     let mut dense = false;
     let mut enum_names = None;
@@ -929,10 +967,10 @@ fn parse_attributes(attributes: Vec<Attribute>, context: AttributeContext) -> sy
             };
             id = Some(NcGuid::from_uuid_bytes(parse_uuid(&uuid)?));
         } else if attribute.path().is_ident("threading") && matches!(context, AttributeContext::Interface) {
-            if threading.is_some() {
-                return Err(syn::Error::new_spanned(attribute, "duplicate threading capability"));
-            }
-            threading = Some(parse_threading(&attribute)?);
+            return Err(syn::Error::new_spanned(
+                attribute,
+                "declare threading with `builtins::Send` and `builtins::Sync` in the interface bound list",
+            ));
         } else if attribute.path().is_ident("persistence") && matches!(context, AttributeContext::Plain) {
             if persistence.required() {
                 return Err(syn::Error::new_spanned(attribute, "duplicate persistence policy"));
@@ -964,7 +1002,6 @@ fn parse_attributes(attributes: Vec<Attribute>, context: AttributeContext) -> sy
         warnings,
         docs,
         explicit_id: id,
-        threading,
         persistence,
         dense,
         enum_names,
@@ -1007,11 +1044,6 @@ fn parse_persistence(attribute: &Attribute) -> syn::Result<PersistencePolicy> {
     }
 }
 
-/// Returns a callable object's declared capability or the conservative local default.
-fn metadata_threading(metadata: &Attributes) -> Threading {
-    metadata.threading.unwrap_or(Threading::Local)
-}
-
 /// Parses an optional `: integer` enum suffix, defaulting to `u32`.
 fn parse_optional_enum_repr(input: ParseStream<'_>) -> syn::Result<EnumRepr> {
     if !input.peek(Token![:]) {
@@ -1027,21 +1059,6 @@ fn parse_optional_enum_repr(input: ParseStream<'_>) -> syn::Result<EnumRepr> {
         "i16" => Ok(EnumRepr::I16),
         "i32" => Ok(EnumRepr::I32),
         _ => Err(syn::Error::new_spanned(repr, "IDL enum representation must be u8, u16, u32, i8, i16, or i32")),
-    }
-}
-
-/// Parses one explicit interface threading capability.
-fn parse_threading(attribute: &Attribute) -> syn::Result<Threading> {
-    let capability = attribute.parse_args::<Ident>()?;
-    match capability.to_string().as_str() {
-        "local" => Ok(Threading::Local),
-        "shared" => Ok(Threading::Shared),
-        "send" => Ok(Threading::Send),
-        "sync" => Ok(Threading::Sync),
-        _ => Err(syn::Error::new_spanned(
-            capability,
-            "threading capability must be `local`, `shared`, `send`, or `sync`",
-        )),
     }
 }
 

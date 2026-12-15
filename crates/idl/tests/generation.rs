@@ -124,8 +124,7 @@ fn generates_rust_bindings_for_a_module_graph() {
             fn resize(&mut self, size: Size);
         }
 
-        #[threading(shared)]
-        interface UiFactory {
+        interface UiFactory: builtins::Send + builtins::Sync {
             fn create(&self, size: Size, texture: &ITexture) -> ComArc<Button>;
             fn read(&self, output: &mut [u8]) -> u32;
         }

@@ -27,6 +27,16 @@ struct Head {
     segments: Vec<String>,
     span: Span,
 }
+
+impl Head {
+    /// Returns the member of the exact built-in module, excluding nested modules.
+    fn builtin_bound_name(&self) -> Option<&str> {
+        match self.segments.as_slice() {
+            [module, name] if module == crate::standard::BUILTINS_MODULE => Some(name),
+            _ => None,
+        }
+    }
+}
 /// Checks the shared normalized height contract at the offending constructor.
 fn check_height(height: usize, span: Span) -> syn::Result<()> {
     if height > crate::nesting::TYPE_HEIGHT {
@@ -117,6 +127,9 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
         return Ok(result);
     }
     let path = head(input)?;
+    if matches!(path.builtin_bound_name(), Some("Send" | "Sync")) {
+        return Err(syn::Error::new(path.span, "built-in threading bounds are only accepted in an interface bound list"));
+    }
     let name = path.segments[0].as_str();
     if path.segments.len() == 1 {
         let builtin = if name == "String" { Some(IdlType::String) } else { crate::ScalarType::from_name(name).map(IdlType::Scalar) };
@@ -171,20 +184,41 @@ fn named(input: ParseStream<'_>, path: Head, descent: usize) -> syn::Result<Valu
         path.span,
     )
 }
-/// Bases admit only named paths; redundant parentheses are bounded by the group gate.
-pub(super) fn base(input: ParseStream<'_>) -> syn::Result<NamedType> {
+/// An item in an interface bound list. Only COM bases enter name resolution.
+pub(super) enum InterfaceBound {
+    /// A named COM base or type parameter.
+    Base(NamedType),
+    /// The built-in Send bound, with its span for diagnostics.
+    Send(Span),
+    /// The built-in Sync bound, with its span for diagnostics.
+    Sync(Span),
+}
+
+/// Parses a qualified permission or normal base path, with optional parentheses.
+pub(super) fn interface_bound(input: ParseStream<'_>) -> syn::Result<InterfaceBound> {
     if input.peek(syn::token::Paren) {
         let body;
         parenthesized!(body in input);
-        let value = base(&body)?;
+        let value = interface_bound(&body)?;
         if !body.is_empty() {
             return Err(body.error("IDL bases must be plain interface paths"));
         }
         return Ok(value);
     }
     let path = head(input)?;
+    if let Some(name) = path.builtin_bound_name() {
+        let bound = match name {
+            "Send" => InterfaceBound::Send(path.span),
+            "Sync" => InterfaceBound::Sync(path.span),
+            _ => return Err(syn::Error::new(path.span, format!("unknown built-in interface bound `builtins::{name}`"))),
+        };
+        if input.peek(Token![<]) {
+            return Err(input.error("built-in threading bounds do not take type arguments"));
+        }
+        return Ok(bound);
+    }
     let Value { ty: IdlType::Named(value), .. } = named(input, path, 0)? else {
         unreachable!()
     };
-    Ok(value)
+    Ok(InterfaceBound::Base(value))
 }
