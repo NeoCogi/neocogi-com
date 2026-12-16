@@ -8,7 +8,7 @@ host-supplied runtime services.
 The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
 Published 0.3.0 uses ABI v2.
 
-The [standalone walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md)
+The [standalone walkthrough](../../examples/getting-started/README.md)
 includes both dependency manifests, the shared IDL source, build script, implementation
 and host, and the commands to run and inspect them. For ABI v2, use the
 [0.3.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/examples/getting-started/README.md).
@@ -31,12 +31,12 @@ host state and adds no implementation dependency. An implementation receives a c
 implementation uses the SDK's shared ownership/contracts/codecs with `std`, while
 calling its own raw service implementation stays inside the host package.
 
-See [roles, dependencies and startup](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#hosts-callers-and-implementations)
+See [roles, dependencies and startup](../../docs/COM.md#hosts-callers-and-implementations)
 for the complete dependency graph. A local object and its interface callers need
 only their shared contract and SDK features, independently of plugin deployment.
 
 Public cross-library contracts should be authored as Rust-like `.ncidl`
-modules. See [IDL contract modules](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/IDL_MODULES.md) for their
+modules. See [IDL contract modules](../../docs/contracts/IDL_MODULES.md) for their
 source, crate, signature, and tooling model. The
 [current native ABI specification](../../docs/abi.md) defines the binary boundary.
 
@@ -55,8 +55,8 @@ interface ICalculator {
 passes typed method/value plans to its own `codegen` module. That shared backend emits the
 complete trait, C vtable, checked codecs, method wrappers and implementation thunks directly.
 There are no handwritten interface/value declaration attributes or signature
-options. The checkout [calculator example](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/tests/com/examples/calculator.rs) and its
-[contract source](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/tests/com/examples/schemas/nc/examples/calculator.ncidl) show the complete path.
+options. The checkout [calculator example](../../tests/com/examples/calculator.rs) and its
+[contract source](../../tests/com/examples/schemas/nc/examples/calculator.ncidl) show the complete path.
 
 Tools can read generated contracts through `neocogi_com_sdk::idl_metadata` without
 depending on the compiler. `InterfaceAbi::IDL_INTERFACE` contains an
@@ -96,7 +96,7 @@ base projections use exact interface selection.
 IDL rejects method names occupied by handle operations, such as `clone`, `as_raw`
 and `downgrade`, using the core-owned member inventory. Legal data names cannot
 capture implementation support or positional locals. See the
-[identifier policy](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_GENERATED_IDENTIFIER_HYGIENE.md).
+[identifier policy](../../docs/contracts/COM_GENERATED_IDENTIFIER_HYGIENE.md).
 
 `com_object` generates typed storage and an array of vtables for the interfaces the object implements. A factory
 publishes initialized objects through its typed methods. Handwritten helpers such as `ComStringExt::to_string` remain
@@ -111,7 +111,7 @@ Shared ancestors occur once in the compiler's contract set; conflicting
 signatures fail compilation. Runtime queries scan static vtable pointers whose
 compact identities are separate from full inspection schemas. Inherited table
 prefixes remain; this change does not deduplicate their function entries.
-See [interface storage](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) and `ComArc`
+See [interface storage](../../docs/contracts/COM_INTERFACE_STORAGE.md) and `ComArc`
 rustdoc for the architectural rationale, ownership rules, and cost tradeoff.
 
 Construct the interface you intend to use with `ComArc::<I>::new(value)`.
@@ -152,7 +152,7 @@ offers no borrowed `as_str` or implementation-storage pointer.
 Metadata is different: `NcStaticUtf8::as_str` is an **unsafe**, fallible borrow
 with a caller-chosen lifetime, and `NcUtf8View` has no conversion methods.
 Neither raw descriptor retains its backing library. See the
-[core conversion table](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/crates/core/README.md#text-bytes-and-borrowed-storage).
+[core conversion table](../../crates/core/README.md#text-bytes-and-borrowed-storage).
 Runtime inspection returns owned `PluginInfo` strings and `PluginOrigin` paths.
 These values remain usable independently of subsequent catalog lookups.
 
@@ -291,7 +291,7 @@ across the ABI. It borrows the validated `NcPluginDescriptor` for the duration o
 the call. Inspection is read-only with respect to the process registry.
 The inspection artifact records the exact factory IID
 and signed signature and the plugin's hard dependencies.
-The [sample plugin](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/com-plugin/README.md) demonstrates both
+The [sample plugin](../../examples/com-plugin/README.md) demonstrates both
 linkage modes with ordinary Cargo.
 
 ## Object persistence
@@ -379,7 +379,7 @@ the selected host owns proof of its service tables' backing and lifetime.
 There is no COM runtime DSO, import bridge, named getter or fallback discovery.
 Dynamic and static plugins reach the same host registry through immutable C
 service tables. Applications can define domain observer interfaces directly; the
-[SDK example](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/com-plugin/README.md) demonstrates this.
+[SDK example](../../examples/com-plugin/README.md) demonstrates this.
 
 
 Concrete implementations select one ownership policy. Shared ownership is the default;
@@ -390,7 +390,7 @@ construct the interface selected by the expected type.
 Every constructor takes a fully initialized Rust value. Factories obtain weak
 identities afterward and finish private event wiring before exposing an object;
 there are no cyclic constructors or unpublished-value promotion states. See
-[the construction contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_OBJECT_CONSTRUCTION.md).
+[the construction contract](../../docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 Factories always remain shared.
 
 An exclusive implementation constructs the selected `ComBox<I>` directly. It provides
@@ -402,7 +402,7 @@ Dropping the owner destroys the value and releases its storage in the implementa
 `NC_E_DROPPED` reports lost object ownership. `NC_E_CLOSED` reports a closed
 service or channel whose COM object can still exist. A method can propagate
 either from a dependency, so neither status identifies receiver lifetime. See the
-[precise lifetime error contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_LIFETIME_ERRORS.md).
+[precise lifetime error contract](../../docs/contracts/COM_LIFETIME_ERRORS.md).
 
 ## Serialization formats
 
@@ -414,6 +414,6 @@ implementation, including a plugin-supplied factory.
 included and selected by default; `json` is optional. `serialize` and `deserialize` use the same local
 `ComSerialize`/`ComDeserialize` implementations through mutable COM document
 sessions. Those sessions own their buffers; values remain caller-owned Rust types.
-The [format contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/SERIALIZATION_FORMATS.md)
+The [format contract](../../docs/contracts/SERIALIZATION_FORMATS.md)
 specifies names, ownership, limits and failure behavior. Binary conveniences
 retain NCB v1 bytes and allocation-free fixed-buffer support.

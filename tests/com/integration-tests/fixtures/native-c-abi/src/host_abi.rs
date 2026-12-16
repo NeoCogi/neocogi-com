@@ -1,4 +1,4 @@
-//! C layout and call-through proof without selecting a runtime implementation.
+//! C layout and call-through proofs for fixture tables and the linked host.
 //!
 //! These immutable tables issue one fixture registration. The C peer calls both
 //! result-returning signatures using its own declarations.
@@ -273,6 +273,7 @@ unsafe extern "C" {
     /// Reads independently declared C records and calls the generated adapter.
     fn nc_c_exercise_host_bootstrap(host: *const NcHostApi, plugin: *const NcPluginDescriptor, expected: NcStatus, incompatible: NcStatus) -> i32;
     fn nc_c_exercise_registration(api: *const NcPluginApi, plugin: *const NcPluginDescriptor, range_error: NcStatus) -> i32;
+    fn nc_c_exercise_catalog(api: *const NcPluginApi, linked: *const NcPluginDescriptor, path: *const u8, len: usize, dynamic_id: NcGuid) -> i32;
     fn nc_c_prepare_native_factory(expected: *const NcInterfaceId, query_status: NcStatus);
     fn nc_c_factory_releases() -> u32;
     fn nc_c_factory_frees() -> u32;
@@ -322,6 +323,54 @@ fn plain_c_uses_the_issued_registration() {
     assert_eq!(other.acquire_root::<IUnknown>().unwrap_err(), NC_E_CLOSED);
     assert_eq!(LOOKUPS.load(Ordering::Relaxed), lookups);
     assert!(second.find_plugin(NcGuid::nil()).is_none());
+}
+
+/// Build the trusted provenance fixture for the test target, including cross-built
+/// i686 tests. Keep the nested Cargo invocation off the enclosing build's lock.
+fn provenance_library() -> std::path::PathBuf {
+    use std::{env::consts, path::Path, process::Command};
+
+    let target = env!("NC_FIXTURE_TARGET");
+    let output = Path::new(env!("OUT_DIR")).join("provenance");
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--offline", "--locked", "--target", target, "--manifest-path"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-provenance/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&output)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    output
+        .join(target)
+        .join("debug")
+        .join(format!("{}nc_plugin_provenance_fixture{}", consts::DLL_PREFIX, consts::DLL_SUFFIX))
+}
+
+/// Run with an empty process catalog regardless of test order or parallelism.
+/// Require a completion marker so a stale libtest filter cannot pass silently.
+#[test]
+fn plain_c_inspects_and_enumerates_the_linked_catalog() {
+    const CHILD: &str = "NC_C_CATALOG_CHILD";
+    const DONE: &str = "C catalog checks passed";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "host_abi::plain_c_inspects_and_enumerates_the_linked_catalog", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains(DONE), "{output:?}");
+        return;
+    }
+
+    let library = provenance_library();
+    let path = library.to_str().unwrap();
+    let api = neocogi_com_host::initialize_process().runtime;
+    let id = guid_from_qualified_name("nc.tests.provenance");
+    // SAFETY: Both tables and the linked descriptor are static. The trusted
+    // library path lives through both calls and C borrows the descriptor only
+    // synchronously, supplying disjoint writable storage for every output.
+    assert_eq!(unsafe { nc_c_exercise_catalog(api, plugin_descriptor(), path.as_ptr(), path.len(), id) }, 1);
+    println!("{DONE}");
 }
 
 /// Rust invokes independently compiled C functions with both ABI signatures.

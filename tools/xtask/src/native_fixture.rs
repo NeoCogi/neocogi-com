@@ -7,6 +7,7 @@ pub const NATIVE_C_CASES: &[&str] = &[
     "callable_slots::generated_callers_validate_native_c_result_protocols",
     "fixed_arrays::native_c_calls_portable_fixed_array_wires",
     "host_abi::plain_c_forwards_host_access_to_the_typed_bootstrap",
+    "host_abi::plain_c_inspects_and_enumerates_the_linked_catalog",
     "host_abi::plain_c_uses_the_issued_registration",
     "host_abi::rust_completes_native_c_factory_results",
     "lifetime_abi::tests::borrowed_downgrade_at_strong_limit",

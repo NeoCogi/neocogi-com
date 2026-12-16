@@ -70,7 +70,7 @@ Independent SDK consumers and qualification retain stable compiler support.
 `cargo build --profile min-size -p neocogi-com-serialization --features json --example format_costs`
 builds `format_costs`, whose
 round trips include allocations, copying, parsing and typed construction. The
-[deployment configuration](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/.cargo/config.toml)
+[deployment configuration](../../.cargo/config.toml)
 keeps full host procedural-macro diagnostics while stripping target Debug and
 panic location data. JSON numbers use functional numeric formatting, so Debug
 stripping cannot alter saved values.

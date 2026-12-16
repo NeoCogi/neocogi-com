@@ -1,4 +1,6 @@
+/// Build the C peer and give its library builder the same target as the test executable.
 fn main() {
+    println!("cargo:rustc-env=NC_FIXTURE_TARGET={}", std::env::var("TARGET").unwrap());
     println!("cargo:rerun-if-changed=schemas/nc/tests/native_c_abi.ncidl");
     let source = std::fs::read_to_string("schemas/nc/tests/native_c_abi.ncidl").unwrap();
     let module = neocogi_idl::parse_module(std::path::Path::new("nc/tests/native_c_abi.ncidl"), &source).unwrap();

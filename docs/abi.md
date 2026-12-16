@@ -1391,7 +1391,10 @@ ordering, failed publication, duplicate registration, owned copies, borrowed
 views across catalog growth, null/empty/undersized buffers and untouched spare
 slots. They also verify that metadata does not invoke bootstrap, that loading
 checks the native ABI before borrowing layouts, and that independent
-C layouts match the combined table and plugin record.
+C layouts match the combined table and plugin record. The C caller exercises
+inspection against a real library through the linked host, checks the callback
+context and failure status, and verifies registration order and untouched
+storage on short and spare-capacity fills.
 Native-library tests cover getter provenance across native imports, identity
 conflicts, post-unlink metadata and retained factory code. Both independently
 loaded and statically linked plugins exercise the same contracts. Generated

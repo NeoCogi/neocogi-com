@@ -54,6 +54,8 @@ typedef struct NcBoundFactory {
 _Static_assert(sizeof(NcBoundFactory) == 2 * sizeof(void *), "binding size");
 _Static_assert(offsetof(NcBoundFactory, acquire) == sizeof(void *), "binding callback offset");
 
+typedef NcStatus (*NcInspectPluginDescriptorCallback)(const NcPluginDescriptor *, void *);
+
 /* Host operations exercised by this fixture have their exact C signatures. */
 typedef struct NcPluginApi {
     size_t size;
@@ -63,8 +65,10 @@ typedef struct NcPluginApi {
     NcStatus (*plugin_info)(NcGuid, NcPluginInfo *);
     size_t (*plugin_count)(void);
     NcStatus (*plugin_infos)(NcPluginInfo *, size_t, size_t *);
-    void (*inspect_plugin_library_utf8)(void);
+    NcStatus (*inspect_plugin_library_utf8)(const uint8_t *, size_t, NcInspectPluginDescriptorCallback, void *);
 } NcPluginApi;
+
+_Static_assert(offsetof(NcPluginApi, inspect_plugin_library_utf8) == 7 * sizeof(size_t), "inspection slot");
 
 typedef struct NcDebugApiPrefix {
     size_t size;
@@ -566,6 +570,54 @@ NcStatus nc_c_copied_choice(void *object, uint32_t mode, NativeChoiceWire *out) 
     value.payload.flag.enabled = 1;
     *out = value;
     return 0;
+}
+
+/* This test runs alone in a fresh process. Check the opaque pointer by identity
+ * before using the borrowed descriptor. No library pointer escapes the call. */
+static size_t inspection_calls;
+static NcGuid expected_plugin;
+
+static NcStatus inspect_descriptor(const NcPluginDescriptor *plugin, void *context) {
+    static const char name[] = "nc.tests.provenance";
+    ++inspection_calls;
+    if (context != &inspection_calls || !plugin ||
+        plugin->abi_magic != NC_COM_ABI_MAGIC || plugin->abi_version != NC_COM_ABI_VERSION ||
+        memcmp(&expected_plugin, &plugin->plugin_id, sizeof(NcGuid)) != 0 ||
+        plugin->qualified_name.len != sizeof(name) - 1 ||
+        memcmp(plugin->qualified_name.data, name, sizeof(name) - 1) != 0)
+        return NC_E_INVALID_ARG;
+    return NC_E_CLOSED;
+}
+
+/* Inspect before publishing, then enumerate one static and one dynamic entry.
+ * Byte comparisons cover only untouched storage, never written record padding. */
+int32_t nc_c_exercise_catalog(const NcPluginApi *api, const NcPluginDescriptor *linked,
+                              const uint8_t *path, size_t path_len, NcGuid dynamic_id) {
+    NcPluginInfo info, records[3];
+    unsigned char untouched[sizeof(records)];
+    size_t len = SIZE_MAX;
+    expected_plugin = dynamic_id;
+    if (api->plugin_count() != 0 ||
+        api->inspect_plugin_library_utf8(path, path_len, inspect_descriptor, &inspection_calls) != NC_E_CLOSED ||
+        inspection_calls != 1 || api->plugin_count() != 0 ||
+        api->plugin_info(dynamic_id, &info) != NC_E_NOT_FOUND) return 0;
+
+    if (api->register_plugin_descriptor(linked, &info) != NC_OK ||
+        api->load_plugin_library_utf8(path, path_len, &info) != NC_OK ||
+        api->plugin_count() != 2) return 0;
+
+    memset(untouched, 0xa5, sizeof(untouched));
+    memcpy(records, untouched, sizeof(records));
+    if (api->plugin_infos(records, 1, &len) != NC_E_INSUFFICIENT_BUFFER || len != 2 ||
+        memcmp(records, untouched, sizeof(records)) != 0) return 0;
+
+    len = SIZE_MAX;
+    return api->plugin_infos(records, 3, &len) == NC_OK && len == 2 &&
+        records[0].registration == 0 && records[1].registration == 1 &&
+        memcmp(&records[0].plugin_id, &linked->plugin_id, sizeof(NcGuid)) == 0 &&
+        memcmp(&records[1].plugin_id, &dynamic_id, sizeof(NcGuid)) == 0 &&
+        records[0].library_path.len == 0 && records[1].library_path.len != 0 &&
+        memcmp(&records[2], untouched, sizeof(NcPluginInfo)) == 0;
 }
 
 /* Real generated Rust thunk, using the same C calling convention as plugin slots. */

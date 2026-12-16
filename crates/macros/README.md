@@ -41,7 +41,7 @@ storage companion or per-implementation lifecycle bodies. Static tables implemen
 `QueryInterface`; handles carry the allocation and selected table, so interfaces
 add no per-object fields. The compiler resolves distinct inherited contracts,
 including diamonds, without retaining full inspection metadata in dispatch.
-See the [storage decision](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) for the
+See the [storage decision](../../docs/contracts/COM_INTERFACE_STORAGE.md) for the
 history of the reverted metadata-heavy version and the deliberate handle-size
 tradeoff in the current representation.
 Shared implementations use `ComArc::new(initialized_value)` and exclusive
@@ -206,7 +206,7 @@ metadata contributes only to the saved class identity.
 Generated value codecs and method adapters keep authored members/parameters
 separate from positional private bindings, qualify their support types/macros,
 and select required trait operations explicitly. Plugin support lookup and default
-decoding have independent normal/printed semantic controls. See [generated identifier hygiene](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_GENERATED_IDENTIFIER_HYGIENE.md)
+decoding have independent normal/printed semantic controls. See [generated identifier hygiene](../../docs/contracts/COM_GENERATED_IDENTIFIER_HYGIENE.md)
 for the contract, the corruption it prevents, and executable regression coverage.
 
 Value wire/payload/storage definitions live in anonymous implementation scopes.
