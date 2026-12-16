@@ -392,7 +392,7 @@ unsafe impl ComObject for Pair {
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the receiver points to this boxed implementation's exact storage.
-        unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }
+        Ok(unsafe { __ComBoxedInner::<Self>::borrow_ref(object) })
     }
 }
 
@@ -400,7 +400,7 @@ unsafe impl ComObject for Pair {
 unsafe impl ComExclusiveObject for Pair {
     unsafe fn borrow_abi_mut<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
         // SAFETY: the receiver grants exclusive access to this boxed layout.
-        let target = unsafe { __ComBoxedInner::<Self>::borrow_mut(object) }?;
+        let target = unsafe { __ComBoxedInner::<Self>::borrow_mut(object) };
         if target.reject_mutable_borrow {
             return Err(NC_E_BUSY);
         }

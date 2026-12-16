@@ -153,7 +153,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
                     #object_pointer: ::core::ptr::NonNull<::core::ffi::c_void>,
                 ) -> ::core::result::Result<&'a mut Self, #nc::NcStatus> {
                     // SAFETY: the caller grants live, exclusive access to this allocation.
-                    unsafe { <#storage>::borrow_mut(#object_pointer) }
+                    ::core::result::Result::Ok(unsafe { <#storage>::borrow_mut(#object_pointer) })
                 }
             }
 
@@ -216,7 +216,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
                 #object_pointer: ::core::ptr::NonNull<::core::ffi::c_void>,
             ) -> ::core::result::Result<&'a Self, #nc::NcStatus> {
                 // SAFETY: caller retains the exact storage allocated by our constructor.
-                unsafe { <#storage>::borrow_ref(#object_pointer) }
+                ::core::result::Result::Ok(unsafe { <#storage>::borrow_ref(#object_pointer) })
             }
 
         }

@@ -31,7 +31,8 @@ unsafe impl<I: ComInterface + __NcSupportedBy<IUnknown> + 'static> ComObject for
     ];
 
     unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
-        unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
+        // SAFETY: the assignment table is installed only on this live shared storage.
+        Ok(unsafe { __ComSharedInner::<Self>::borrow_ref(object) })
     }
 }
 

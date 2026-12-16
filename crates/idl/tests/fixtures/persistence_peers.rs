@@ -121,7 +121,7 @@ unsafe impl ComObject for Fresh {
 
     unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the exact vtable is installed only in the shared storage below.
-        unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
+        Ok(unsafe { __ComSharedInner::<Self>::borrow_ref(object) })
     }
 }
 

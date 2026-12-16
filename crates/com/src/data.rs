@@ -76,7 +76,7 @@ unsafe impl ComObject for BytesObject {
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live borrow establish our storage.
-        unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
+        Ok(unsafe { __ComSharedInner::<Self>::borrow_ref(object) })
     }
 }
 
@@ -92,7 +92,7 @@ unsafe impl ComObject for StringObject {
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live borrow establish our storage.
-        unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
+        Ok(unsafe { __ComSharedInner::<Self>::borrow_ref(object) })
     }
 }
 

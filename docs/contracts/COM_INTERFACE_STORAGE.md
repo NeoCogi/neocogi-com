@@ -159,10 +159,24 @@ checks ordinary dispatch and explicit Rust inspection separately. The
 [source metadata contract](RECURSIVE_VALUE_CONTRACT.md#com-inspection-graph)
 describes the local Rust value graph and its consumers.
 
+### Receiver access
+
 Generated shared owners expose shared references. A shared implementation may
 protect mutable fields through Rust interior mutability. Boxed implementations may
 also accept exclusive target borrows. Borrowed views derive their permissions
 from a live owner or borrow source.
+
+The caller supplies a live receiver with the access required by its slot.
+Given that borrow and the matching allocation layout, the SDK's owned storage
+helpers project directly to `&T` or `&mut T`. Only boxed storage supports the
+exclusive projection. Neither operation acquires a second borrow guard.
+
+Generated classes wrap these references in `Ok` at `ComObject::borrow_abi_ref`
+and `ComExclusiveObject::borrow_abi_mut`. Handwritten implementations can
+refuse a call at these hooks. The generated entry point normalizes a refusal
+status, drops any transferred boxes still in its custody and leaves inactive
+outputs untouched. A scoped codec separately checks for reentrancy before it
+forms a mutable reference. These decisions depend on live implementation state.
 
 ## Lifetime state machine
 

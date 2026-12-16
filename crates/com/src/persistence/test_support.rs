@@ -62,13 +62,13 @@ unsafe impl<T: WriteFixture, const BOXED: bool> ComObject for ManualWriter<T, BO
 
     unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: each constructor below supplies the indicated storage.
-        unsafe {
+        Ok(unsafe {
             if BOXED {
                 __ComBoxedInner::<Self>::borrow_ref(object)
             } else {
                 __ComSharedInner::<Self>::borrow_ref(object)
             }
-        }
+        })
     }
 }
 
@@ -90,7 +90,7 @@ impl<T: Persisted + WriteFixture, const BOXED: bool> Persisted for ManualWriter<
 unsafe impl<T: WriteFixture> ComExclusiveObject for ManualWriter<T, true> {
     unsafe fn borrow_abi_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
         // SAFETY: the caller grants exclusive access to the live boxed fixture.
-        unsafe { __ComBoxedInner::<Self>::borrow_mut(object) }
+        Ok(unsafe { __ComBoxedInner::<Self>::borrow_mut(object) })
     }
 }
 

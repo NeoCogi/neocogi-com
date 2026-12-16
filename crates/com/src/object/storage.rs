@@ -92,16 +92,17 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         unsafe { drop(Box::from_raw(control.cast::<Self>())) };
     }
 
-    /// Recovers the shared Rust value from a valid receiver pointer.
+    /// Projects an existing shared borrow onto the initialized Rust value.
+    /// Only the implementation's admission hook can refuse the borrow.
     ///
     /// # Safety
     /// A nonnull object identifies this exact live storage. The caller retains
     /// its borrow source and supplies shared target access for the returned lifetime.
-    pub unsafe fn borrow_ref<'a>(object: NonNull<c_void>) -> Result<&'a T, NcStatus> {
+    pub unsafe fn borrow_ref<'a>(object: NonNull<c_void>) -> &'a T {
         let storage = object.cast::<Self>();
         // SAFETY: the caller's live shared borrow covers the initialized value.
         // Project the field before constructing a reference.
-        Ok(unsafe { (*storage.as_ptr()).value.assume_init_ref() })
+        unsafe { (*storage.as_ptr()).value.assume_init_ref() }
     }
 }
 
@@ -174,16 +175,17 @@ impl<T: ComObject> __ComBoxedInner<T> {
         Ok(unsafe { ComBox::__nc_from_non_null_parts(object, table) })
     }
 
-    /// Recovers the exclusive Rust value from a valid receiver pointer.
+    /// Projects an existing exclusive borrow onto the initialized boxed value.
+    /// Only the implementation's admission hook can refuse the borrow.
     ///
     /// # Safety
     /// A nonnull object identifies this exact live boxed storage. The caller
     /// supplies exclusive target access and retains the borrow source for the lifetime.
-    pub unsafe fn borrow_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut T, NcStatus> {
+    pub unsafe fn borrow_mut<'a>(object: NonNull<c_void>) -> &'a mut T {
         let storage = object.cast::<Self>();
         // SAFETY: the exclusive borrow authorizes a reference to this value slot.
         // The metadata prefix is independent of the value borrow.
-        Ok(unsafe { (*storage.as_ptr()).value.assume_init_mut() })
+        unsafe { (*storage.as_ptr()).value.assume_init_mut() }
     }
 }
 
@@ -204,6 +206,41 @@ mod tests {
         assert_eq!(size_of::<NcBoxedLifetimeState>(), size_of::<usize>());
         assert_eq!(offset_of!(__ComSharedInner<Aligned>, value), 64);
         assert_eq!(offset_of!(__ComBoxedInner<Aligned>, value), 64);
+    }
+
+    /// Generated admission must expose the very same aligned slot as direct storage access.
+    #[cfg(feature = "macros")]
+    #[test]
+    fn generated_hooks_reborrow_the_initialized_owner_value() {
+        use crate::IUnknown;
+
+        #[crate::com_object(interfaces(), neocogi_com = crate, persist = false)]
+        #[repr(align(64))]
+        struct Shared(u32);
+
+        #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate, persist = false)]
+        #[repr(align(64))]
+        struct Exclusive(u32);
+
+        let shared = ComArc::<IUnknown>::new(Shared(17));
+        let object = NonNull::new(shared.as_raw().object).unwrap();
+        // SAFETY: the owner retains this exact shared allocation for both reads.
+        let value: &Shared = unsafe { __ComSharedInner::borrow_ref(object) };
+        assert_eq!(value.0, 17);
+        // SAFETY: the generated hook accesses the same live allocation immutably.
+        assert!(core::ptr::eq(value, unsafe { Shared::borrow_abi_ref(object) }.unwrap()));
+
+        let mut owner = ComBox::<IUnknown>::new(Exclusive(23));
+        let object = NonNull::new(owner.as_com_mut().as_raw().object).unwrap();
+        // SAFETY: each exclusive reborrow ends before the next access to the sole owner's value.
+        unsafe {
+            let value: &mut Exclusive = __ComBoxedInner::borrow_mut(object);
+            value.0 += 1;
+            Exclusive::borrow_abi_mut(object).unwrap().0 += 2;
+            let read: &Exclusive = __ComBoxedInner::borrow_ref(object);
+            assert_eq!(read.0, 26);
+            assert!(core::ptr::eq(read, Exclusive::borrow_abi_ref(object).unwrap()));
+        }
     }
 
     /// Projected borrows use the same live value slot through implementation cleanup.
@@ -248,14 +285,16 @@ mod tests {
             const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE.as_unknown_ptr(), &SEND_TABLE];
 
             unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
-                unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }
+                // SAFETY: the shared borrow retains this fixture's boxed allocation.
+                Ok(unsafe { __ComBoxedInner::<Self>::borrow_ref(object) })
             }
         }
 
         // SAFETY: the fixture uses the matching boxed layout and one unique owner.
         unsafe impl ComExclusiveObject for Value {
             unsafe fn borrow_abi_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
-                unsafe { __ComBoxedInner::<Self>::borrow_mut(object) }
+                // SAFETY: the unique owner grants exclusive access for this reborrow.
+                Ok(unsafe { __ComBoxedInner::<Self>::borrow_mut(object) })
             }
         }
 

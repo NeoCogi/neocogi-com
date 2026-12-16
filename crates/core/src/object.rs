@@ -133,7 +133,9 @@ pub unsafe trait ComObject: Sized + 'static {
         TypeId { guid: Self::UNKNOWN_VTABLE.type_id }
     }
 
-    /// Recovers the live target for a shared borrow.
+    /// Admits a shared call and recovers its live target. Generated owners
+    /// always grant this borrow. A custom implementation may return a status
+    /// to reject the call before the method body runs.
     ///
     /// # Safety
     /// The receiver must address the exact matching initialized storage.

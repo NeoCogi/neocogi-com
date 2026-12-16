@@ -14,7 +14,9 @@ use neocogi_com::{ComObject, NcStatus};
 /// The class must use boxed storage. Every mutable access derives from the
 /// sole owner or an already authorized exclusive reborrow.
 pub unsafe trait ComExclusiveObject: ComObject {
-    /// Recovers an exclusive reborrow of the live target.
+    /// Admits an exclusive call and reborrows its live target. Generated
+    /// boxes always grant this reborrow. A custom implementation may return
+    /// a status to reject the call before the method body runs.
     ///
     /// # Safety
     /// The receiver must address the exact matching initialized storage.
