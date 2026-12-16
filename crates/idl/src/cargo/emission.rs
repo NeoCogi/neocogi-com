@@ -5,10 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use super::{BuildError, BuildOutput, source_map, write_changed};
-use crate::{
-    GeneratedRust, ResolvedModules,
-    generate::{RustModulePaths, generate_rust_with_paths_and_source_map},
-};
+use crate::{GeneratedRust, ResolvedModules, generate::GenerationBatch};
 
 /// A packaged build owns one module in OUT_DIR and uses this stable entry name.
 pub(super) const PACKAGED_INCLUDE: &str = "ncidl.include.rs";
@@ -34,17 +31,18 @@ pub(super) struct ModuleEmission {
 /// The authoritative generator admits complete declaration paths and owns all
 /// syntax work; this result retains its exact text/map instead of regenerating.
 pub(super) fn generate_module_emission(
-    resolved: &ResolvedModules,
+    batch: &GenerationBatch<'_>,
     module_name: &str,
-    paths: &RustModulePaths,
     output_dir: &Path,
     include_filename: Option<&str>,
     ownership_note: &str,
 ) -> Result<ModuleEmission, BuildError> {
+    let resolved = batch.graph();
     let resolved_module = resolved
         .module(module_name)
         .ok_or_else(|| BuildError::Idl(format!("resolved graph lost module {module_name:?}")))?;
-    let mut bindings = generate_rust_with_paths_and_source_map(resolved, module_name, paths)
+    let mut bindings = batch
+        .mapped(module_name)
         .map_err(|source| BuildError::Generation { module: module_name.to_owned(), source })?;
     let stem = module_file_stem(resolved_module.module_id);
     let generated_file = format!("{stem}.rs");
@@ -69,7 +67,7 @@ pub(super) fn generate_module_emission(
         // associated-type calls alone do not observe named-export ambiguity.
         explicit_exports.extend(crate::rust_names::declaration_names(imported.declaration));
     }
-    explicit_exports.extend(paths.dependency_namespace().map(|name| name.to_string()));
+    explicit_exports.extend(batch.paths().dependency_namespace().map(|name| name.to_string()));
     let explicit_exports = explicit_exports.join(", ");
     let entry = format!(
         "// Generated module entry for IDL module `{module_name}`.\n\

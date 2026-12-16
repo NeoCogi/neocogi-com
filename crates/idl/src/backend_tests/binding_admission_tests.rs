@@ -10,6 +10,7 @@ use std::{
     process::{Command, Output},
 };
 use super::test_consumer::Consumer;
+use super::fixture_target::FixtureTarget;
 use crate::{
     ResolvedModules,
     generate::{generate_rust_with_paths, RustModulePaths},
@@ -31,6 +32,8 @@ const CURRENT_BASE: &str = "interface Base { fn height(&self) -> u32; fn width(&
 struct Fixture {
     /// Cargo-resolved SDK locations and temporary consumer lifetime.
     consumer: Consumer,
+    /// Preserve one private cache across all the facade selections in this graph.
+    target: FixtureTarget,
 }
 
 impl Fixture {
@@ -68,7 +71,8 @@ impl Fixture {
             )
             .unwrap();
         }
-        Self { consumer }
+        let target = FixtureTarget::new(root);
+        Self { consumer, target }
     }
 
     /// Gives the same real helper/implementation graph to either Cargo source API.
@@ -168,7 +172,7 @@ impl Fixture {
         Command::new("cargo")
             .args([verb, "--offline", "--lib", "--manifest-path"])
             .arg(self.consumer.directory.path().join("Cargo.toml"))
-            .env("CARGO_TARGET_DIR", self.consumer.directory.path().join("target"))
+            .env("CARGO_TARGET_DIR", self.target.path())
             .output()
             .unwrap()
     }
@@ -199,13 +203,24 @@ fn graph(values: &str, service: Option<&str>) -> ResolvedModules {
 }
 
 /// Matching module constants do not establish the identity of an explicit type
-/// reexport. Both stale revision and same-revision nominal substitution reject.
+/// reexport. Run the rejected revision alongside a valid graph with identical
+/// package names, so a shared target cannot supply the other fixture's metadata.
 #[test]
 fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
     let fixture = Fixture::new("binding-admission-host", OLD_VALUES, CURRENT_VALUES);
+    let stale = Fixture::new("binding-admission-host", OLD_VALUES, CURRENT_VALUES);
+    let stale_target = stale.target.path().to_owned();
+    assert_ne!(fixture.target.path(), stale_target);
+    if let Some(root) = std::env::var_os("CARGO_TARGET_DIR") {
+        let root = std::path::absolute(root).unwrap();
+        assert_eq!(fixture.target.path().parent(), Some(root.as_path()));
+        assert_eq!(stale_target.parent(), Some(root.as_path()));
+    } else {
+        assert_eq!(stale_target, stale.consumer.directory.path().join("target"));
+    }
+    stale.implementation(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
+    stale.select("pub use super::old::Value;");
     fixture.implementation(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
-    fixture.select("pub use super::old::Value;");
-    fixture.rejected("current module, old Value", "proof.value.Value");
     fixture.select("pub use super::current::Other as Value;");
     fixture.rejected("current module, wrong nominal Value", "proof.value.Value");
     fixture.select("");
@@ -225,12 +240,19 @@ fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
     "#,
     );
     fixture.host(CURRENT_VALUES);
-    for export in ["", "pub use super::old::{MODULE_ID, ABI_FINGERPRINT};"] {
-        fixture.select(export);
-        let output = fixture.cargo("test");
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert!(String::from_utf8_lossy(&output.stdout).contains("test real_call ... ok"));
-    }
+    std::thread::scope(|scope| {
+        scope.spawn(|| stale.rejected("current module, old Value", "proof.value.Value"));
+        for export in ["", "pub use super::old::{MODULE_ID, ABI_FINGERPRINT};"] {
+            fixture.select(export);
+            let output = fixture.cargo("test");
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(String::from_utf8_lossy(&output.stdout).contains("test real_call ... ok"));
+        }
+    });
+    assert!(stale_target.is_dir());
+    drop(stale);
+    assert!(!stale_target.exists());
+    assert!(fixture.target.path().is_dir());
 }
 
 /// Specialization preserves the imported Option declaration's two wire uses.

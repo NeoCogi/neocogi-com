@@ -9,7 +9,7 @@ use std::{
 use super::{ModuleEmission, generate_module_emission, module_file_stem, write_emissions};
 use crate::{
     ResolvedModules,
-    generate::RustModulePaths,
+    generate::{GenerationBatch, RustModulePaths},
     cargo::{
         BuildError, GraphModule, GraphRecord, GRAPH_SCHEMA, ModuleSources,
         test_support::{SnapshotEntry, seed_unrelated, snapshot},
@@ -41,9 +41,10 @@ fn prepare(root: &Path, output: &Path) -> (ResolvedModules, GraphRecord, Vec<Mod
     }
     let modules = records.values().map(|record| record.sources.parse().unwrap()).collect();
     let resolved = crate::resolve_modules(modules).unwrap();
+    let batch = GenerationBatch::new(&resolved, &paths).unwrap();
     let emissions = names
         .into_iter()
-        .map(|name| generate_module_emission(&resolved, name, &paths, output, None, "// Test-owned completed emission.").unwrap())
+        .map(|name| generate_module_emission(&batch, name, output, None, "// Test-owned completed emission.").unwrap())
         .collect();
     let graph = GraphRecord {
         schema: GRAPH_SCHEMA,
@@ -193,7 +194,8 @@ fn imported_interface_export_inventory_matches_both_actual_surfaces() {
     paths.insert("proof.consumer", "consumer::api").unwrap();
     paths.route_dependency(&graph, "proof.base", "proof.base").unwrap();
     let owner = tempfile::tempdir().unwrap();
-    let emission = generate_module_emission(&graph, "proof.consumer", &paths, owner.path(), None, "// test").unwrap();
+    let batch = GenerationBatch::new(&graph, &paths).unwrap();
+    let emission = generate_module_emission(&batch, "proof.consumer", owner.path(), None, "// test").unwrap();
     let family: BTreeSet<_> = std::iter::once("IBase".to_string())
         .chain(
             neocogi_com::NcComInterfaceCompanion::ALL

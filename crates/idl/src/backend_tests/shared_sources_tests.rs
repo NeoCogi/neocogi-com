@@ -190,13 +190,18 @@ fn watched_directory_overlap_reports_the_cargo_output_and_caches_after_relocatio
     let fixture = tempfile::tempdir().unwrap();
     let project = fixture.path().join("package");
     let stamp = fixture.path().join("build-runs");
-    let nested = project.join("target");
-    let external = fixture.path().join("external-target");
+    // Only the schema root needs to surround the nested build. Keep both
+    // builds on the selected volume while the Cargo project stays temporary.
+    let target = super::fixture_target::FixtureTarget::new(fixture.path());
+    let schemas = target.path().join("schemas");
+    let nested = schemas.join("target");
+    let external = target.path().join("external-target");
     let idl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
 
     fs::create_dir_all(project.join("src")).unwrap();
     fs::write(project.join("src/lib.rs"), "").unwrap();
-    fs::write(project.join("audit_root.ncidl"), "interface IAuditRoot {}").unwrap();
+    fs::create_dir_all(&schemas).unwrap();
+    fs::write(schemas.join("audit_root.ncidl"), "interface IAuditRoot {}").unwrap();
     fs::write(
         project.join("Cargo.toml"),
         format!("[package]\nname='shared-watch-proof'\nversion='0.1.0'\nedition='2024'\n[workspace]\n[build-dependencies]\nneocogi-idl={{path={idl:?}}}\n"),
@@ -211,7 +216,8 @@ fn watched_directory_overlap_reports_the_cargo_output_and_caches_after_relocatio
             let stamp = std::path::Path::new({stamp:?});
             let runs = std::fs::read_to_string(stamp).map(|value| value.parse::<u32>().unwrap()).unwrap_or(0);
             std::fs::write(stamp, (runs + 1).to_string()).unwrap();
-            neocogi_idl::cargo::SharedSources::new(".").module("audit_root", "shared_watch_proof::contract").build().unwrap();
+            let schemas = std::env::var_os("WATCH_SCHEMAS").unwrap();
+            neocogi_idl::cargo::SharedSources::new(schemas).module("audit_root", "shared_watch_proof::contract").build().unwrap();
         }}
     "#
         ),
@@ -220,6 +226,7 @@ fn watched_directory_overlap_reports_the_cargo_output_and_caches_after_relocatio
     let run = |target: &std::path::Path| {
         Command::new("cargo")
             .current_dir(&project)
+            .env("WATCH_SCHEMAS", &schemas)
             .args(["check", "--offline", "--target-dir"])
             .arg(target)
             .output()
@@ -242,8 +249,8 @@ fn watched_directory_overlap_reports_the_cargo_output_and_caches_after_relocatio
     assert!(unchanged.status.success(), "{}", String::from_utf8_lossy(&unchanged.stderr));
     assert_eq!(runs(), first);
 
-    fs::create_dir(project.join("audit_root")).unwrap();
-    fs::write(project.join("audit_root/part.ncidl"), "interface IAuditRoot {}").unwrap();
+    fs::create_dir(schemas.join("audit_root")).unwrap();
+    fs::write(schemas.join("audit_root/part.ncidl"), "interface IAuditRoot {}").unwrap();
     let conflict = run(&external);
     assert!(!conflict.status.success());
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("ambiguous source owners"));

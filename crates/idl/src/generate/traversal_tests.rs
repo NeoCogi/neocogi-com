@@ -2,6 +2,48 @@
 use super::*;
 use std::{fmt::Write, path::Path, process::Command};
 
+/// Shared decisions must survive specialization and transitive references
+/// without carrying syntax, identity checks or mappings between outputs.
+#[test]
+fn batched_stream_eligibility_matches_independent_outputs() {
+    let leaf = crate::parse_module(
+        Path::new("proof/leaf.ncidl"),
+        "interface Local {} interface Shared: builtins::Send + builtins::Sync {}
+         struct Plain { count: u32 }
+         struct Slot<T> { item: T }
+         struct WeakLeaf { slot: Slot<ComWeak<Local>> }
+         struct SharedLeaf { slot: Slot<ComArc<Shared>> }",
+    )
+    .unwrap();
+    let outer = crate::parse_module(
+        Path::new("proof/outer.ncidl"),
+        "extern proof.leaf;
+         struct Observer { values: Vec<proof::leaf::WeakLeaf> }
+         struct Remote { value: proof::leaf::SharedLeaf }
+         struct Record { value: proof::leaf::Plain }",
+    )
+    .unwrap();
+    let graph = crate::resolve_modules(vec![leaf, outer]).unwrap();
+    let paths = RustModulePaths::default();
+    let batch = GenerationBatch::new(&graph, &paths).unwrap();
+    for name in ["proof.outer", "proof.leaf"] {
+        let generated = batch.mapped(name).unwrap();
+        let single = generate_rust_with_source_map(&graph, name).unwrap();
+        assert_eq!(generated.source, generate_rust(&graph, name).unwrap());
+        assert_eq!(generated.source, single.source);
+        assert_eq!(
+            serde_json::to_vec(&generated.source_map).unwrap(),
+            serde_json::to_vec(&single.source_map).unwrap()
+        );
+    }
+    assert!(batch.weak_stream_values.contains("proof.outer.Observer"));
+    assert!(batch.nonlocal_stream_values.contains("proof.outer.Remote"));
+    let outer = batch.mapped("proof.outer").unwrap().source.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(outer.contains("Persisted for Record"));
+    assert!(outer.contains("Persisted for __nc_persist_value_Observer"));
+    assert!(!outer.contains("Persisted for Remote"));
+}
+
 /// Extracts an observable method name, independently of the collector's work state.
 fn method_name(tokens: TokenStream) -> String {
     let syn::Expr::Struct(value) = syn::parse2(tokens).unwrap() else {
@@ -42,7 +84,8 @@ fn nominal_metadata_collectors_fit_a_small_stack() {
                 let module = graph.module("proof.metadata").unwrap();
                 let declaration = module.declaration_model("I0").unwrap();
                 let paths = RustModulePaths::default();
-                let generation = Generation::new(&graph, &paths, crate::codegen::sdk_crate_path(None));
+                let batch = GenerationBatch::new(&graph, &paths).unwrap();
+                let generation = Generation::new(&batch, crate::codegen::sdk_crate_path(None));
                 match case.as_str() {
                     "ancestry" => {
                         let chain = interface_metadata::ancestry(&generation, module, declaration).unwrap();
@@ -144,7 +187,8 @@ fn reachable_values_graphs_fit_a_small_stack() {
             let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/values.ncidl"),&source).unwrap()]).unwrap();
             let module = graph.module("proof.values").unwrap();
             let paths = RustModulePaths::default();
-            let generation = Generation::new(&graph, &paths, crate::codegen::sdk_crate_path(None));
+            let batch = GenerationBatch::new(&graph, &paths).unwrap();
+            let generation = Generation::new(&batch, crate::codegen::sdk_crate_path(None));
             let root = ResolvedDeclaration {
                 module, declaration: module.declaration_model("Root").unwrap(), identity: module.declaration("Root").unwrap(),
             };

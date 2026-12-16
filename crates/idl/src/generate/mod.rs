@@ -116,7 +116,7 @@ pub fn generate_rust(graph: &ResolvedModules, module_name: &str) -> Result<Strin
 /// The already-resolved graph and declaration signatures remain unchanged.
 /// Unmapped modules retain the conventional `<dotted_module_with_underscores>_contracts` crate location.
 pub fn generate_rust_with_paths(graph: &ResolvedModules, module_name: &str, paths: &RustModulePaths) -> Result<String, GenerateError> {
-    with_rust_generation(graph, module_name, paths, |generation, module| generate_module(generation, module, None))
+    GenerationBatch::new(graph, paths)?.emit(module_name, |generation, module| generate_module(generation, module, None))
 }
 
 /// Generates Rust and exact formatted-source ranges with conventional module paths.
@@ -133,31 +133,108 @@ pub fn generate_rust_with_paths_and_source_map(
     module_name: &str,
     paths: &RustModulePaths,
 ) -> Result<crate::GeneratedRust, GenerateError> {
-    with_rust_generation(graph, module_name, paths, |generation, module| {
-        let mut source_map = mapping::new_map(module);
-        let source = generate_module(generation, module, Some(&mut source_map))?;
-        Ok(crate::GeneratedRust { source, source_map })
-    })
+    GenerationBatch::new(graph, paths)?.mapped(module_name)
 }
 
-/// Admits Rust locations and lowers the selected module on the syntax worker.
-fn with_rust_generation<'a, T: Send>(
+#[cfg(test)]
+std::thread_local! {
+    /// Count whole-graph analyses on the requesting thread. Isolate parallel
+    /// tests without adding a counter or cache to production graphs.
+    pub(crate) static STREAM_ANALYSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Immutable inputs shared by the Rust outputs of one resolved build.
+/// Syntax and per-module identity obligations never enter this owner.
+pub(crate) struct GenerationBatch<'a> {
+    /// Sole source of declaration identities and the value graph.
     graph: &'a ResolvedModules,
-    module_name: &str,
+    /// Locations admitted together before lowering the first module.
     paths: &'a RustModulePaths,
-    emit: impl FnOnce(&mut Generation<'a>, &'a ResolvedModule) -> Result<T, GenerateError> + Send,
-) -> Result<T, GenerateError> {
-    for name in paths.modules.keys().chain(paths.dependencies.keys()) {
-        if graph.module(name).is_none() {
-            return Err(GenerateError::new(format!("Rust location names unknown IDL module {name:?}")));
+    /// Values needing alternate restore storage, including transitive weak fields.
+    weak_stream_values: BTreeSet<&'a str>,
+    /// Values reaching an interface unavailable from Local IUnknown.
+    nonlocal_stream_values: BTreeSet<&'a str>,
+}
+
+impl<'a> GenerationBatch<'a> {
+    /// Validate paths and compute both independent closures once. These
+    /// iterative graph walks borrow names and construct no Rust syntax.
+    pub(crate) fn new(graph: &'a ResolvedModules, paths: &'a RustModulePaths) -> Result<Self, GenerateError> {
+        for name in paths.modules.keys().chain(paths.dependencies.keys()) {
+            if graph.module(name).is_none() {
+                return Err(GenerateError::new(format!("Rust location names unknown IDL module {name:?}")));
+            }
+        }
+        #[cfg(test)]
+        STREAM_ANALYSES.set(STREAM_ANALYSES.get() + 1);
+        let nonlocal = graph
+            .modules()
+            .iter()
+            .flat_map(|module| module.declarations().iter().zip(module.declaration_identities()))
+            .filter_map(|(declaration, identity)| match &declaration.kind {
+                DeclarationKind::Interface(interface) if interface.threading != crate::Threading::Local => Some(identity.qualified_name.as_str()),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
+        let values = graph.values();
+        let weak_stream_values = values.values_reaching(|ty| matches!(ty, crate::values::ValueType::WeakObject(_)));
+        let nonlocal_stream_values = values.values_reaching(|ty| match ty {
+            crate::values::ValueType::Object(name) | crate::values::ValueType::WeakObject(name) | crate::values::ValueType::BoxedObject(name) => {
+                nonlocal.contains(name.as_str())
+            }
+            _ => false,
+        });
+        Ok(Self {
+            graph,
+            paths,
+            weak_stream_values,
+            nonlocal_stream_values,
+        })
+    }
+
+    /// Built-in interfaces and bootstrap scalar records need neither closure.
+    fn bootstrap(graph: &'a ResolvedModules, paths: &'a RustModulePaths) -> Self {
+        Self {
+            graph,
+            paths,
+            weak_stream_values: BTreeSet::new(),
+            nonlocal_stream_values: BTreeSet::new(),
         }
     }
-    with_generation_worker(GeneratePhase::Bindings, || {
-        let module = graph
-            .module(module_name)
-            .ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
-        emit(&mut Generation::new(graph, paths, paths.sdk_path()?), module)
-    })
+
+    /// Cargo resolves imports against the graph used to lower this batch.
+    pub(crate) fn graph(&self) -> &ResolvedModules {
+        self.graph
+    }
+
+    /// The generated include must export the same namespace as its bindings.
+    pub(crate) fn paths(&self) -> &RustModulePaths {
+        self.paths
+    }
+
+    /// Build one complete source/map pair with fresh mapping state.
+    pub(crate) fn mapped(&self, module_name: &str) -> Result<crate::GeneratedRust, GenerateError> {
+        self.emit(module_name, |generation, module| {
+            let mut source_map = mapping::new_map(module);
+            let source = generate_module(generation, module, Some(&mut source_map))?;
+            Ok(crate::GeneratedRust { source, source_map })
+        })
+    }
+
+    /// Construct, use and drop syntax on a single worker per output.
+    fn emit<'b, T: Send>(
+        &'b self,
+        module_name: &str,
+        emit: impl FnOnce(&mut Generation<'b>, &'b ResolvedModule) -> Result<T, GenerateError> + Send,
+    ) -> Result<T, GenerateError> {
+        with_generation_worker(GeneratePhase::Bindings, || {
+            let module = self
+                .graph
+                .module(module_name)
+                .ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
+            emit(&mut Generation::new(self, self.paths.sdk_path()?), module)
+        })
+    }
 }
 
 /// One module emission over an immutable semantic graph and Rust locations.
@@ -175,22 +252,22 @@ struct Generation<'a> {
     /// Completed shared-owner result wires in the current using module.
     enum_call_wires: BTreeSet<[u8; 16]>,
     /// Values that require an alternate Rust representation during restore.
-    weak_stream_values: BTreeSet<&'a str>,
+    weak_stream_values: &'a BTreeSet<&'a str>,
     /// Values whose signed interface fields cannot be acquired from Local IUnknown.
-    nonlocal_stream_values: BTreeSet<&'a str>,
+    nonlocal_stream_values: &'a BTreeSet<&'a str>,
 }
 
 impl<'a> Generation<'a> {
     /// Starts one independent emission without reusing another module's checks.
-    fn new(graph: &'a ResolvedModules, paths: &'a RustModulePaths, support: syn::Path) -> Self {
+    fn new(batch: &'a GenerationBatch<'a>, support: syn::Path) -> Self {
         Self {
-            graph,
-            paths,
+            graph: batch.graph,
+            paths: batch.paths,
             support,
             bindings: Default::default(),
             enum_call_wires: BTreeSet::new(),
-            weak_stream_values: BTreeSet::new(),
-            nonlocal_stream_values: BTreeSet::new(),
+            weak_stream_values: &batch.weak_stream_values,
+            nonlocal_stream_values: &batch.nonlocal_stream_values,
         }
     }
 
@@ -232,7 +309,8 @@ pub fn generate_bootstrap(graph: &ResolvedModules, module_name: &str) -> Result<
 /// Keeps bootstrap lowering, formatting and syntax destruction on one worker.
 fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Result<BootstrapBindings, GenerateError> {
     let paths = RustModulePaths::default();
-    let mut generation = Generation::new(graph, &paths, syn::parse_quote!(crate));
+    let batch = GenerationBatch::bootstrap(graph, &paths);
+    let mut generation = Generation::new(&batch, syn::parse_quote!(crate));
     let module = graph.module(module_name).ok_or_else(|| GenerateError::new("bootstrap module is absent"))?;
     if !module.templates().is_empty() {
         return Err(GenerateError::new("bootstrap cannot contain open templates"));
@@ -279,7 +357,8 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
 pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_name: &str) -> Result<String, GenerateError> {
     with_generation_worker(GeneratePhase::ScopedSerialization, || {
         let paths = RustModulePaths::default();
-        let mut generation = Generation::new(graph, &paths, syn::parse_quote!(crate));
+        let batch = GenerationBatch::bootstrap(graph, &paths);
+        let mut generation = Generation::new(&batch, syn::parse_quote!(crate));
         let module = graph.module(module_name).ok_or_else(|| GenerateError::new("serialization module is absent"))?;
         let mut output = String::new();
         for declaration in module.declarations() {
@@ -313,24 +392,6 @@ fn generate_module<'a>(
     module: &'a ResolvedModule,
     mut source_map: Option<&mut crate::RustSourceMap>,
 ) -> Result<String, GenerateError> {
-    let nonlocal = graph
-        .graph
-        .modules()
-        .iter()
-        .flat_map(|module| module.declarations().iter().zip(module.declaration_identities()))
-        .filter_map(|(declaration, identity)| match &declaration.kind {
-            DeclarationKind::Interface(interface) if interface.threading != crate::Threading::Local => Some(identity.qualified_name.as_str()),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>();
-    let values = graph.graph.values();
-    graph.weak_stream_values = values.values_reaching(|ty| matches!(ty, crate::values::ValueType::WeakObject(_)));
-    graph.nonlocal_stream_values = values.values_reaching(|ty| match ty {
-        crate::values::ValueType::Object(name) | crate::values::ValueType::WeakObject(name) | crate::values::ValueType::BoxedObject(name) => {
-            nonlocal.contains(name.as_str())
-        }
-        _ => false,
-    });
     let mut source = module_header(graph, module, true)?;
     source.push_str(&format_rust(reachable_metadata::module_names(graph, module)?)?);
     let mut line_offset = 0;

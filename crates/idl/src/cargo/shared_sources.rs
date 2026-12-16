@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::{BuildError, BuildOutput, GraphModule, GraphRecord, GRAPH_SCHEMA, ModuleSources, required_path, write_emissions, generate_module_emission};
-use crate::generate::{RustModulePaths, RustPath};
+use crate::generate::{GenerationBatch, RustModulePaths, RustPath};
 
 /// Generates selected modules directly from shared IDL namespace trees.
 ///
@@ -169,9 +169,9 @@ impl SharedSources {
             .iter()
             .filter_map(|(&name, binding)| (binding.emission == Emission::Local).then_some(name));
         let mut pending = local.clone().map(str::to_owned).collect::<Vec<_>>();
-        if pending.is_empty() {
+        let Some(first) = local.clone().next() else {
             return Err(BuildError::Idl("shared source build requires at least one local module".into()));
-        }
+        };
         let mut modules = BTreeMap::new();
         let mut roots = BTreeMap::new();
         // Only the overlap warning depends on finding a canonical output path.
@@ -209,12 +209,12 @@ impl SharedSources {
         if let Some(path) = &self.sdk_path {
             paths.set_sdk_path(path).map_err(|source| BuildError::Idl(source.to_string()))?;
         }
+        let batch = GenerationBatch::new(&resolved, &paths).map_err(|source| BuildError::Generation { module: first.to_owned(), source })?;
         let mut emissions = Vec::new();
         for name in local {
             emissions.push(generate_module_emission(
-                &resolved,
+                &batch,
                 name,
-                &paths,
                 output,
                 None,
                 "// Consumer-owned bindings from shared IDL sources; no Cargo links owner.",
@@ -351,7 +351,9 @@ mod tests {
             request = request.module(name, format!("first::module{index}"));
         }
         let output = work.path().join("generated");
+        let before = crate::generate::STREAM_ANALYSES.get();
         let first = request.build_at(std::slice::from_ref(&root), &output).unwrap();
+        assert_eq!(crate::generate::STREAM_ANALYSES.get() - before, 1, "one analysis for four outputs");
         let second = names
             .into_iter()
             .enumerate()

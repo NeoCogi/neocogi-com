@@ -16,7 +16,7 @@ pub(crate) mod test_support;
 mod worker_failure_tests;
 use serde::{Deserialize, Serialize};
 
-use crate::generate::RustModulePaths;
+use crate::generate::{GenerationBatch, RustModulePaths};
 
 mod emission;
 use emission::{PACKAGED_INCLUDE, generate_module_emission, write_emissions};
@@ -243,10 +243,10 @@ impl Module {
                 .route_dependency(&resolved, &module, supplying_module)
                 .map_err(|source| BuildError::Idl(source.to_string()))?;
         }
+        let batch = GenerationBatch::new(&resolved, &paths).map_err(|source| BuildError::Generation { module: module_name.clone(), source })?;
         let emission = generate_module_emission(
-            &resolved,
+            &batch,
             &module_name,
-            &paths,
             &output_dir,
             Some(PACKAGED_INCLUDE),
             &format!(

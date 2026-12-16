@@ -5,6 +5,7 @@
 //! in checkout, compiler-floor and extracted-archive verification. Generated
 //! consumer projects supply the facade only during testing; the compiler has no
 //! production dependency on the facade or its procedural macros.
+mod fixture_target;
 mod identifier_hygiene_tests;
 mod name_ownership_tests;
 mod persistence_codegen;

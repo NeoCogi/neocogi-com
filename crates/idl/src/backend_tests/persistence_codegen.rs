@@ -241,10 +241,11 @@ fn cargo_builders_resolve_bundled_contracts_through_renamed_sdk() {
         }"#,
     )
     .unwrap();
+    let target = super::fixture_target::FixtureTarget::new(root);
     let output = std::process::Command::new("cargo")
         .args(["test", "--offline", "--lib", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", root.join("target"))
+        .env("CARGO_TARGET_DIR", target.path())
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

@@ -3,6 +3,9 @@
 use std::{fs, path::Path, process::Command};
 use neocogi_idl::cargo::contract_links_name;
 
+#[path = "../src/backend_tests/fixture_target.rs"]
+mod fixture_target;
+
 /// Encoded Cargo keys preserve separators and case even after Cargo uppercases them.
 #[test]
 fn contract_owner_names_round_trip_without_normalization_collisions() {
@@ -351,10 +354,11 @@ impl Client for Controller {{
         };
         fs::write(path.join("src/lib.rs"), library).unwrap();
     }
+    let target = fixture_target::FixtureTarget::new(project.path());
     let output = Command::new("cargo")
         .args(["test", "--offline", "-p", "consumer"])
         .current_dir(project.path())
-        .env("CARGO_TARGET_DIR", project.path().join("target"))
+        .env("CARGO_TARGET_DIR", target.path())
         .output()
         .unwrap();
     assert!(
