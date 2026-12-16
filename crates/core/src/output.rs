@@ -215,7 +215,7 @@ impl<T: ComInlineValue> NcOutputBuffer<T> {
     /// Immediately discards previous results while retaining both allocations,
     /// even if this view is never prepared or the generated call fails earlier.
     /// Storage and limit checks occur inside the generated wrapper before owners
-    /// are lent to the implementation. Constructing this argument does not allocate.
+    /// move to the implementation. Constructing this argument does not allocate.
     pub fn output(&mut self, offset: u64, capacity: usize) -> NcOutput<'_, T> {
         self.values.clear();
         NcOutput {

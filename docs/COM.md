@@ -200,16 +200,15 @@ struct ExampleObjectImpl {
 
 impl IMeasured for ExampleObjectImpl {
     /// Copies the current dimensions through the declared value codec.
-    fn extent(&self) -> Result<Extent, NcStatus> {
-        Ok(self.extent.get())
+    fn extent(&self) -> Extent {
+        self.extent.get()
     }
 }
 
 impl ExampleObject for ExampleObjectImpl {
     /// Changes this shared field through its Rust Cell.
-    fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
+    fn resize(&self, extent: Extent) {
         self.extent.set(extent);
-        Ok(())
     }
 }
 
@@ -219,8 +218,8 @@ struct ExampleFactoryImpl;
 
 impl ExampleFactory for ExampleFactoryImpl {
     /// Publishes one explicitly owned interface with initialized private state.
-    fn create(&self, extent: Extent) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
-        Ok(ComArc::new(ExampleObjectImpl { extent: extent.into() }))
+    fn create(&self, extent: Extent) -> ComArc<ExampleObjectAbi> {
+        ComArc::new(ExampleObjectImpl { extent: extent.into() })
     }
 }
 ```
@@ -277,10 +276,10 @@ fn static_example(runtime: neocogi_com_sdk::RuntimeHandle) -> Result<(), NcStatu
     assert_eq!(info.factory.interface, descriptor.root_factory);
     assert_eq!(info.origin, neocogi_com_sdk::PluginOrigin::Static);
     let factory = plugin.acquire_root::<ExampleFactoryAbi>()?;
-    let mut object = factory.create(Extent { width: 10, height: 20 })?;
-    assert_eq!(object.extent()?, Extent { width: 10, height: 20 });
-    object.resize(Extent { width: 44, height: 31 })?;
-    assert_eq!(object.extent()?, Extent { width: 44, height: 31 });
+    let object = factory.create(Extent { width: 10, height: 20 });
+    assert_eq!(object.extent(), Extent { width: 10, height: 20 });
+    object.resize(Extent { width: 44, height: 31 });
+    assert_eq!(object.extent(), Extent { width: 44, height: 31 });
     Ok(())
 }
 ```
@@ -347,12 +346,11 @@ shared storage and take the needed field access inside the implementation. Use
   allocation header manages shared lifetime. Inherited views keep the original
   pair and use the checked base interface's wrapper and signed permissions. A shared query or a consuming boxed upcast selects
   an owning view with the exact base table.
-- A unit method uses only the native status. Rust exposes it with
-  `Result<(), NcStatus>`. An authored `T` return uses `Result<T, NcStatus>`
-  in Rust.
-- `fn count(&self) -> u32` uses an ordinary result slot on success. A scoped
-  getter gives an `Option<ComRef<…>>` or `Option<ComMut<…>>` to a synchronous
-  Rust callback. The callback receives `None` on successful absence.
+- Plain methods expose the declared value directly. Plain unit methods have
+  only a native status. To report recoverable failures, declare
+  `ComResult<T, Status>` and use `ComResult<T, NcStatus>` in Rust.
+- A scoped getter returning `ComOption<&I>` gives the synchronous callback
+  a `ComOption<ComRef<'_, IAbi>>`, including `ComOption::None` for absence.
 - Copied records and payload enums use generated checked wire layouts.
 - Variable-size values use call-scoped checked views that the receiver acquires;
   shared byte/string services can also cross as explicit COM owners.
@@ -369,6 +367,70 @@ the final 32-byte values. rustc compiles those constants and the complete typed
 descriptors; it does not serialize or hash contracts. Dynamic and monolithic
 assemblies therefore perform the same exact identity and signature checks
 without a validation-mode build setting.
+
+## Scoped borrows and explicit errors
+
+A scoped provider keeps the borrowed value live while it calls its continuation.
+Here the provider must report a conflicting mutable borrow, so the interface
+declares `ComResult`.
+
+<!-- checked-example: scoped-contract -->
+```ncidl
+interface IItem {}
+interface IShelf {
+    #[scoped]
+    fn item(&self) -> ComResult<ComOption<&IItem>, Status>;
+}
+```
+
+The provider passes the declared result to its continuation. The generated
+`with_item` helper gives the caller's closure the complete `ComOption`,
+including successful absence. Only `Some` grants a new borrow. A busy provider
+returns `ComResult::Err(NC_E_BUSY)` and the caller's closure never runs.
+
+<!-- checked-example: scoped-provider -->
+```rust,ignore
+use neocogi_com_sdk::{ComArc, ComOption, ComRef, ComResult, NcStatus, NC_E_BUSY, com_object};
+use std::{cell::RefCell, rc::Rc};
+
+#[com_object(IItem)]
+struct Item;
+impl IItem for Item {}
+
+#[com_object(IShelf, persist = false)]
+struct Shelf(Rc<RefCell<Option<ComArc<IItemAbi>>>>);
+
+impl IShelf for Shelf {
+    fn item<R>(
+        &self,
+        deliver: impl for<'a> FnOnce(ComResult<ComOption<ComRef<'a, IItemAbi>>, NcStatus>) -> R,
+    ) -> R {
+        let Ok(guard) = self.0.try_borrow() else {
+            return deliver(ComResult::Err(NC_E_BUSY));
+        };
+        deliver(ComResult::Ok(guard.as_ref().map(ComArc::as_com_ref).into()))
+    }
+}
+```
+
+The closure returns a value independent of the borrow. The helper reports
+the outcome through `ComResult<bool, NcStatus>`.
+
+<!-- checked-example: scoped-caller -->
+```rust,ignore
+#[test]
+fn check_shelf() {
+    let slot = Rc::new(RefCell::new(None));
+    let shelf = ComArc::<IShelfAbi>::new(Shelf(slot.clone()));
+    let occupied = || IShelfAbi::with_item(shelf.as_com_ref(), |item| matches!(item, ComOption::Some(_)));
+    assert_eq!(occupied(), ComResult::Ok(false));
+    *slot.borrow_mut() = Some(ComArc::new(Item));
+    assert_eq!(occupied(), ComResult::Ok(true));
+
+    let _writer = slot.borrow_mut();
+    assert_eq!(IShelfAbi::with_item(shelf.as_com_ref(), |_| -> bool { panic!("busy") }), ComResult::Err(NC_E_BUSY));
+}
+```
 
 ## Typed value serialization
 

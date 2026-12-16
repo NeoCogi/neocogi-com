@@ -2,9 +2,9 @@
 /// The foreign projection deliberately exposes less than the concrete model.
 interface ICounter {
     /// Reads the authoritative value under the shared COM gate.
-    fn value(&self) -> u32;
+    fn value(&self) -> ComResult<u32, Status>;
     /// Changes that same value under the exclusive COM gate.
-    fn set_value(&self, value: u32);
+    fn set_value(&self, value: u32) -> ComResult<(), Status>;
 }
 
 #[id("2097ce5e-b2ba-5d0d-aa9c-1f0d1afd13fb")]

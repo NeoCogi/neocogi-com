@@ -9,7 +9,7 @@ struct Envelope { value: Option }
 #[dense] #[names(snake_case)] enum State: u8 { Idle = 0, Ready = 1 }
 interface IShadow {
     fn echo(&self, value: u32, other: Option) -> u32;
-    fn flags(&self, value: Flags) -> u8;
+    fn flags(&self, value: Flags) -> ComResult<u8, Status>;
     fn typed(&self, input: T, other: M) -> T;
 }
 /// Flags use the second exported copied-value macro, with the same support rule.

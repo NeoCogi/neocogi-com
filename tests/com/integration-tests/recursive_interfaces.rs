@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComArc, ComInterface, ComOption, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
+use neocogi_com_sdk::{ComResult, ComArc, ComInterface, ComOption, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
 use std::{cell::Cell, rc::Rc};
 
 /// First revision as understood by the consumer binary.
@@ -37,8 +37,8 @@ pub mod consumer {
 
     impl IBaseValue for Value {
         /// A mismatched receiver must never reach this method.
-        fn value(&self) -> Result<u32, NcStatus> {
-            Ok(42)
+        fn value(&self) -> u32 {
+            42
         }
     }
 }
@@ -76,8 +76,8 @@ pub mod producer {
 
     impl IBaseValue for Value {
         /// Never called by the consumer after its pointer check fails.
-        fn value(&self) -> Result<u64, NcStatus> {
-            Ok(42)
+        fn value(&self) -> u64 {
+            42
         }
     }
 
@@ -101,14 +101,14 @@ pub mod producer {
 
     impl IExchange for Exchange {
         /// The generated thunk must reject the mismatch before reaching here.
-        fn accept(&self, _value: ComRef<'_, IValueAbi>) -> Result<(), NcStatus> {
+        fn accept(&self, _value: ComRef<'_, IValueAbi>) -> ComResult<(), NcStatus> {
             self.calls.set(self.calls.get() + 1);
-            Ok(())
+            ComResult::Ok(())
         }
 
         /// Constructs a fresh producer value and transfers one reference.
-        fn produce(&self) -> Result<ComArc<IValueAbi>, NcStatus> {
-            Ok(ComArc::new(Value { drops: self.drops.clone() }))
+        fn produce(&self) -> ComResult<ComArc<IValueAbi>, NcStatus> {
+            ComResult::Ok(ComArc::new(Value { drops: self.drops.clone() }))
         }
     }
 }
@@ -126,8 +126,8 @@ pub struct Node;
 
 impl INode for Node {
     /// Transfers the shared owner acquired when decoding the input value.
-    fn echo(&self, input: NcValueRef<'_, NodeInput>) -> Result<ComArc<INodeAbi>, NcStatus> {
-        Ok(input.to_owned()?.node)
+    fn echo(&self, input: NcValueRef<'_, NodeInput>) -> ComResult<ComArc<INodeAbi>, NcStatus> {
+        ComResult::from_fn(|| Ok(input.to_owned()?.node))
     }
 }
 
@@ -138,15 +138,15 @@ pub struct Pair {
 }
 
 impl ILeft for Pair {
-    fn right(&self) -> Result<ComOption<ComArc<IRightAbi>>, NcStatus> {
-        Ok(self.right.clone().into())
+    fn right(&self) -> ComResult<ComOption<ComArc<IRightAbi>>, NcStatus> {
+        ComResult::Ok(self.right.clone().into())
     }
 }
 
 impl IRight for Pair {
     /// Leaves ownership acyclic while exercising the second thunk.
-    fn left(&self) -> Result<ComOption<ComArc<ILeftAbi>>, NcStatus> {
-        Ok(ComOption::None)
+    fn left(&self) -> ComResult<ComOption<ComArc<ILeftAbi>>, NcStatus> {
+        ComResult::Ok(ComOption::None)
     }
 }
 
@@ -154,15 +154,18 @@ impl IRight for Pair {
 fn self_and_mutual_references_compile_and_preserve_identity() {
     let node: ComArc<INodeAbi> = ComArc::new(Node);
     let input = NodeInput { node: node.clone() };
-    let echoed = node.echo(NcValueRef::new(&input).unwrap()).unwrap();
-    assert_eq!(node.query::<IUnknown>().unwrap().as_raw(), echoed.query::<IUnknown>().unwrap().as_raw());
+    let echoed = node.echo(NcValueRef::new(&input).unwrap());
+    assert_eq!(
+        node.query::<IUnknown>().unwrap().as_raw(),
+        echoed.into_result().unwrap().query::<IUnknown>().unwrap().as_raw()
+    );
     let right = ComArc::<IRightAbi>::new(Pair { right: None });
     let left = ComArc::<ILeftAbi>::new(Pair { right: Some(right.clone()) });
-    assert!(matches!(right.query::<ILeftAbi>().unwrap().right(), Ok(ComOption::None)));
-    let returned = Option::<ComArc<IRightAbi>>::from(left.right().unwrap()).unwrap();
+    assert!(matches!(right.query::<ILeftAbi>().unwrap().right(), ComResult::Ok(ComOption::None)));
+    let returned = Option::<ComArc<IRightAbi>>::from(left.right().into_result().unwrap()).unwrap();
     drop(left);
     assert_eq!(returned.as_raw(), right.as_raw());
-    assert!(matches!(returned.left(), Ok(ComOption::None)));
+    assert!(matches!(returned.left(), ComResult::Ok(ComOption::None)));
 }
 
 /// Deliberately inconsistent dependency metadata exercises the raw boundary
@@ -176,34 +179,39 @@ static FOREIGN_EXCHANGE: consumer::IExchangeVTable = consumer::IExchangeVTable {
 };
 
 /// Converts a consumer argument to the producer's exact revision before forwarding.
-unsafe extern "C" fn foreign_accept(object: *mut core::ffi::c_void, value: neocogi_com_sdk::ComRaw<consumer::IValueAbi>) -> NcStatus {
+unsafe extern "C" fn foreign_accept(
+    object: *mut core::ffi::c_void,
+    value: neocogi_com_sdk::ComRaw<consumer::IValueAbi>,
+    output: *mut neocogi_com_sdk::NcMethodResult<u8>,
+) -> NcStatus {
     // SAFETY: the caller provides a live pair with a readable table. The adapter
     // must establish the producer's signed revision before entering its thunk.
     let value = match unsafe { ComRef::<producer::IValueAbi>::try_from_raw(value.cast()) } {
         Ok(value) => value,
         Err(status) => return status,
     };
-    unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.accept)(object, value.as_raw()) }
+    unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.accept)(object, value.as_raw(), output) }
 }
 
 /// Publishes one owned, readable value with deliberately incompatible metadata.
-unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mut ComArc<consumer::IValueAbi>) -> NcStatus {
-    let mut value = core::mem::MaybeUninit::<ComArc<producer::IValueAbi>>::uninit();
+unsafe extern "C" fn foreign_produce(
+    object: *mut core::ffi::c_void,
+    output: *mut neocogi_com_sdk::NcMethodResult<neocogi_com_sdk::NcRawSharedOwner<consumer::IValueAbi>>,
+) -> NcStatus {
+    let mut value = core::mem::MaybeUninit::uninit();
     // SAFETY: The fixture retains the source and provides a fresh typed output.
     let status = unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.produce)(object, value.as_mut_ptr()) };
     if status.is_err() {
         return status;
     }
-    // SAFETY: Ordinary success wrote one complete producer owner. The raw
-    // import checks the consumer contract and settles that credit on rejection.
-    let raw = unsafe { value.assume_init() }.into_raw().cast();
-    match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(raw) } {
-        Ok(owner) => {
-            unsafe { output.write(owner) };
-            status
-        }
-        Err(status) => status,
-    }
+    // SAFETY: the producer delivered one complete tagged result. Transfer it
+    // once. The consumer validates the selected owner's exact interface.
+    let result = match unsafe { value.assume_init().take() } {
+        Ok(owner) => neocogi_com_sdk::NcMethodResult::ok(owner.cast()),
+        Err(status) => neocogi_com_sdk::NcMethodResult::err(status),
+    };
+    unsafe { output.write(result) };
+    status
 }
 
 #[test]
@@ -231,12 +239,12 @@ fn raw_adapter_rejects_incompatible_borrows_and_releases_rejected_owners() {
     }
     .unwrap();
     let value: ComArc<consumer::IValueAbi> = ComArc::new(consumer::Value);
-    assert_eq!(exchange.accept(value.as_com_ref()), Err(NC_E_ABI_VERSION));
+    assert_eq!(exchange.accept(value.as_com_ref()), ComResult::Err(NC_E_ABI_VERSION));
     assert_eq!(calls.get(), 0, "rejected arguments must not enter the implementation");
     // The failed borrowed call must leave its owner's reference alive.
-    assert_eq!(value.value(), Ok(42));
+    assert_eq!(value.value(), 42);
     for expected in 1..=3 {
-        assert_eq!(exchange.produce().unwrap_err(), NC_E_ABI_VERSION);
+        assert_eq!(exchange.produce().into_result().unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(drops.get(), expected, "each rejected transfer is released exactly once");
     }
 }

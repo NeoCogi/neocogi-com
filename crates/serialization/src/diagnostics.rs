@@ -58,22 +58,24 @@ pub(crate) fn copy(value: &str, mut output: NcOutputWriter<'_, u8>) -> Result<u3
 macro_rules! diagnostic_projection {
     ($object:ty) => {
         impl neocogi_com_sdk::serialization::ISerializationDiagnostics for $object {
-            fn metadata(&self) -> Result<neocogi_com_sdk::serialization::DiagnosticInfo, neocogi_com_sdk::NcStatus> {
-                let details = self.details()?;
-                Ok(neocogi_com_sdk::serialization::DiagnosticInfo {
-                    status: details.status,
-                    byte_offset: details.offset,
-                    line: details.line,
-                    column: details.column,
-                    message_len: details.message.len() as u64,
-                    path_len: details.path.len() as u64,
+            fn metadata(&self) -> neocogi_com_sdk::ComResult<neocogi_com_sdk::serialization::DiagnosticInfo, neocogi_com_sdk::NcStatus> {
+                neocogi_com_sdk::ComResult::from_fn(|| {
+                    let details = self.details()?;
+                    Ok(neocogi_com_sdk::serialization::DiagnosticInfo {
+                        status: details.status,
+                        byte_offset: details.offset,
+                        line: details.line,
+                        column: details.column,
+                        message_len: details.message.len() as u64,
+                        path_len: details.path.len() as u64,
+                    })
                 })
             }
-            fn copy_message(&self, output: neocogi_com_sdk::NcOutputWriter<'_, u8>) -> Result<u32, neocogi_com_sdk::NcStatus> {
-                $crate::diagnostics::copy(self.details()?.message, output)
+            fn copy_message(&self, output: neocogi_com_sdk::NcOutputWriter<'_, u8>) -> neocogi_com_sdk::ComResult<u32, neocogi_com_sdk::NcStatus> {
+                neocogi_com_sdk::ComResult::from_fn(|| $crate::diagnostics::copy(self.details()?.message, output))
             }
-            fn copy_path(&self, output: neocogi_com_sdk::NcOutputWriter<'_, u8>) -> Result<u32, neocogi_com_sdk::NcStatus> {
-                $crate::diagnostics::copy(self.details()?.path, output)
+            fn copy_path(&self, output: neocogi_com_sdk::NcOutputWriter<'_, u8>) -> neocogi_com_sdk::ComResult<u32, neocogi_com_sdk::NcStatus> {
+                neocogi_com_sdk::ComResult::from_fn(|| $crate::diagnostics::copy(self.details()?.path, output))
             }
         }
     };

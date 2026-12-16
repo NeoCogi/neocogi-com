@@ -170,6 +170,7 @@ mod mixed_persistence {
             .acquire_root::<ExampleFactoryAbi>()
             .unwrap()
             .create(extent, NcValueRef::new(&ExtentBinding::Unobserved).unwrap())
+            .into_result()
             .unwrap();
         let example_id = example_object.com_typeid();
         let peer_object = peer.acquire_root_erased().unwrap();
@@ -205,16 +206,16 @@ mod mixed_persistence {
                 let (observer, messages) = super::notification_channel::channel();
                 let context = observer.query::<IUnknown>().unwrap();
                 let object = restore_arc_with_context::<ExampleObjectAbi>(&format, &registry, &saved, Some(&context), limits).unwrap();
-                assert_eq!(object.extent().unwrap(), extent);
+                assert_eq!(object.extent(), extent);
                 assert_eq!(save_arc(&format, &registry, &object, limits).unwrap(), saved);
                 (object, messages)
             };
             let (left, left_messages) = load();
             let (right, right_messages) = load();
-            left.resize(Extent { width: 11, height: 22 }).unwrap();
+            left.resize(Extent { width: 11, height: 22 }).into_result().unwrap();
             assert!(left_messages.try_recv().unwrap().source.same_object(&left.downgrade()));
             assert!(right_messages.try_recv().is_err());
-            right.resize(Extent { width: 33, height: 44 }).unwrap();
+            right.resize(Extent { width: 33, height: 44 }).into_result().unwrap();
             assert!(right_messages.try_recv().unwrap().source.same_object(&right.downgrade()));
             assert!(left_messages.try_recv().is_err());
 
@@ -225,7 +226,7 @@ mod mixed_persistence {
             let allocation = core::ptr::NonNull::new(value.inline.as_raw().object).unwrap();
             // SAFETY: the InlinePeer reader produced the unique nested owner.
             let inline = unsafe { InlinePeer::borrow_abi_ref(allocation) }.unwrap();
-            assert_eq!(value.example.extent().unwrap(), extent);
+            assert_eq!(value.example.extent(), extent);
             assert_eq!(value.example.com_typeid(), example_id);
             assert_eq!(inline.peer.com_typeid(), peer_id);
             assert!(inline.peer.as_com_ref().same_object(value.peer_alias.as_com_ref()));

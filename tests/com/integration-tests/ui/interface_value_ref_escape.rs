@@ -2,7 +2,7 @@
 mod test_contracts {
     include!(env!("NC_COM_TEST_CONTRACTS"));
 }
-use neocogi_com_sdk::{com_object, NcStatus, NcValueRef};
+use neocogi_com_sdk::{com_object, NcValueRef};
 
 extern crate self as fixture_ui_interface_value_ref_escape;
 test_contracts::ui_interface_value_ref_escape!();
@@ -17,9 +17,8 @@ struct Receiver {
 
 impl IValueReceiver for Receiver {
     /// The macro accepts the contract, then Rust must reject this implementation.
-    fn retain(&mut self, value: NcValueRef<'_, Message>) -> Result<(), NcStatus> {
+    fn retain(&mut self, value: NcValueRef<'_, Message>) {
         self.saved = Some(value);
-        Ok(())
     }
 }
 

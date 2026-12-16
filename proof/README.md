@@ -111,7 +111,7 @@ point back to the named Lean definitions and theorems.
 | A generated method can store, drop, or return a moved box. Returning or forwarding the same box preserves both incoming words and removes the sole owner from local cleanup. The caller publishes it after all companion buffers validate, or drops it once on the first error. | [Boxed](ComProof/Boxed.lean) `moved_pairs_settle_once`, `returned_input_leaves_locals`, `returned_input_published`, and `returned_input_released_on_buffer_error` | [Boxed owner](../crates/core/src/boxed.rs) with [stored and forwarded inputs](../tests/com/integration-tests/exclusive_com.rs) and [returned-input success and failure](../tests/com/integration-tests/foundation_values.rs) |
 | Moving an owner requires an idle borrow tree, and a caller checks result status before reading output; cross-call forwarding, storage across errors, and exact drop counts are established by the generated Rust fixtures. | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `Step.transfer`, [Wire](ComProof/Wire.lean) `failed_result_ignores_output` | [`forwarded_owners_drop_or_remain_stored_after_error`](../tests/com/integration-tests/exclusive_com.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A moved input can supply a receiver-bound borrow after being stored or a scoped borrow while still local. | [Borrow examples](ComProof/BorrowExamples.lean) | `moved_inputs_support_receiver_and_scoped_borrows` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
-| The generated continuation completes its own call with one ABI delivery, including absence, on success. A refusal ends the call before delivery. The absence trace tracks ABI delivery without a new borrow grant. The C interoperability test exercises Rust callback entry and reentry through an existing receiver. A present callback and its workers finish against the same grant. | [Call dependencies](ComProof/BorrowCall.lean) `Deliver`, `Resume.forwarded_pair`, `NormalReturn`, `normal_return_delivery`, `finish_needs_no_dependents` | [Scoped result helper](../crates/core/src/scoped_result.rs) and [generated callback controls](../tests/com/integration-tests/exclusive_com.rs) |
+| The generated continuation completes its own call with one ABI delivery, including absence, on success. Native refusal ends the call before delivery. A tagged application error reaches the ABI callback once and skips the user callback. The absence trace tracks ABI delivery without a new borrow grant. The C interoperability test exercises Rust callback entry and reentry through an existing receiver. A present callback and its workers finish against the same grant. | [Call dependencies](ComProof/BorrowCall.lean) `Deliver`, `Resume.forwarded_pair`, `NormalReturn`, `normal_return_delivery`, `finish_needs_no_dependents` | [Scoped result helper](../crates/core/src/scoped_result.rs) and [generated callback controls](../tests/com/integration-tests/exclusive_com.rs) |
 | A derived mutable borrow reaches an ordinary or scoped borrow source through its first base. | [Borrow examples](ComProof/BorrowExamples.lean) | Runtime test in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and compiler probes in [interface_wrapper_type_checks.rs](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 
 ## Proof boundary
@@ -170,7 +170,7 @@ the outer continuation. The outer implementation can keep a shared worker
 borrow across delegation and join it after the inner method returns.
 The caller uses that view while both methods are active. The model forwards
 the inner callback's pair directly. A forwarding implementation can also use
-that temporary reference itself, for example by lending it to a scoped worker
+that temporary reference itself, for example by passing a reborrow to a scoped worker
 and joining before the inner callback returns. The model does not execute
 statements inside the intermediate callback. The outer callback
 returns first, then the inner callback and method return, then the outer method
@@ -180,12 +180,14 @@ Passing it to another method supplies that method’s own receiver or argument
 reservation. A separately invoked getter needs its own source. An implementation
 can make scoped calls before and after delivering absence, or before deciding
 to return an error. Its normal return requires that its own private borrows have
-ended. The outer user closure runs only on a present delivery.
+ended. The user closure runs for a successful value, including optional absence.
+A tagged application error skips the closure.
 
 The ordinary getter is a single model step from receiver reservation to
 return. A Rust getter can call another scoped method before returning its
 own child. That inner execution lies outside the ordinary getter rule.
-An ordinary getter reports its failed native status as `Err(status)`. The
+An explicitly fallible getter reports its failed native status as `ComResult::Err(status)`.
+A plain getter promises success and panics in the Rust caller on failure. The
 models exercise two failed invocations of the same signed slot inside one
 callback and verify that both invocations release their reservations.
 
@@ -198,7 +200,7 @@ before issuing an exclusive field borrow. A move, return or join consults the
 dependencies of the edge it ends.
 
 [BorrowCall](ComProof/BorrowCall.lean) models lawful native return in
-`NormalReturn`. A refusal carries zero ABI deliveries for that invocation,
+`NormalReturn`. A native refusal carries zero ABI deliveries for that invocation,
 and previously completed nested calls retain their own history. Success carries
 exactly one delivery, including tagged absence. The single-tree
 [borrow examples](ComProof/BorrowExamples.lean) use an invocation receipt to
@@ -301,7 +303,7 @@ checks every record and completes the format before construction. The
 that malformed documents run zero application constructors. This is an
 executable property outside the custody model.
 [Reconstruction](../crates/host/src/persistence/graph_restore/rebuild.rs)
-lends each constructor a scoped reader. An owning shared field
+passes a scoped reader to each constructor. An owning shared field
 retrieves an earlier definition and takes one credit. After a successful native
 constructor callback, the host checks the raw owner pair and declared custody,
 then checks its registered class before keeping the owner privately. The host

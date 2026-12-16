@@ -159,9 +159,9 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
         impl producer::Counter for Counter {{}}
         impl producer::{contract} for Counter {{
             /// Reads ordinary exclusively owned state through COM.
-            fn get(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(self.value.get()) }}
+            fn get(&self) -> u32 {{ self.value.get() }}
             /// Mutates the same state through either independently generated wrapper.
-            fn set(&self, value: u32) -> Result<(), neocogi_com_sdk::NcStatus> {{ self.value.set(value); Ok(()) }}
+            fn set(&self, value: u32) {{ self.value.set(value); }}
         }}
         #[neocogi_com_sdk::plugin(name = "proof.closed.generic")]
         /// Closed generic projections are ordinary plugin roots.
@@ -179,9 +179,9 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
             // SAFETY: the adapter transferred the exact generated specialization.
             let owner = unsafe {{ neocogi_com_sdk::ComArc::<producer::{contract}Abi>::from_raw(raw.cast()) }};
             let peer = owner.query::<consumer::{contract}Abi>().unwrap();
-            assert_eq!(peer.get(), Ok(7));
-            peer.set(41).unwrap();
-            assert_eq!(owner.query::<producer::{contract}Abi>().unwrap().get(), Ok(41));
+            assert_eq!(peer.get(), 7);
+            peer.set(41);
+            assert_eq!(owner.query::<producer::{contract}Abi>().unwrap().get(), 41);
             assert!(owner.query::<consumer::CounterAbi>().is_err());
         }}
     "#
@@ -326,14 +326,14 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         impl producer::Exchange for Exchange {{}}
         impl producer::{exchange} for Exchange {{
             /// Returning the acquired value exercises both generated wire directions.
-            fn roundtrip(&self, value: producer::{pair}) -> Result<producer::{pair}, neocogi_com_sdk::NcStatus> {{ Ok(value) }}
+            fn roundtrip(&self, value: producer::{pair}) -> producer::{pair} {{ value }}
         }}
         /// Renamed template binders negotiate and round-trip copied boolean fields.
         #[test]
         fn independently_generated_values_share_wire_contract() {{
             let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Exchange);
             let peer = object.query::<consumer::{exchange}Abi>().unwrap();
-            let result = peer.roundtrip(consumer::{pair} {{ first: true, second: false }}).unwrap();
+            let result = peer.roundtrip(consumer::{pair} {{ first: true, second: false }});
             assert!(result.first);
             assert!(!result.second);
         }}
@@ -362,15 +362,14 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
             impl consumer::Receiver for Queue {{}}
             impl consumer::{receiver} for Queue {{
                 /// Decode through the peer's own generated recursive wire representation.
-                fn accept(&mut self, value: neocogi_com_sdk::NcValueRef<'_, consumer::{change}>) -> Result<(), neocogi_com_sdk::NcStatus> {{
-                    let consumer::{change}::Set(node) = value.to_owned()? else {{ panic!("wrong event") }};
+                fn accept(&mut self, value: neocogi_com_sdk::NcValueRef<'_, consumer::{change}>) {{
+                    let consumer::{change}::Set(node) = value.to_owned().unwrap() else {{ panic!("wrong event") }};
                     assert_eq!(node.value, "parent");
                     assert_eq!(node.children[0].value, "child");
-                    Ok(())
                 }}
             }}
             let mut producer_view = neocogi_com_sdk::ComBox::<producer::{receiver}Abi>::new(Queue);
-            producer_view.as_com_mut().accept(neocogi_com_sdk::NcValueRef::new(&value).unwrap()).unwrap();
+            producer_view.as_com_mut().accept(neocogi_com_sdk::NcValueRef::new(&value).unwrap());
             let descriptor = producer::ReceiverAbi::IDL_INTERFACE;
             let node = producer::{node}::IDL_TYPE;
             let peer = consumer::{node}::IDL_TYPE;

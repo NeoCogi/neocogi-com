@@ -18,6 +18,7 @@ pub(super) fn methods(graph: &mut Generation<'_>, module: &ResolvedModule, metho
                 .map_err(syntax_error)?;
             Ok(AbiMethod {
                 ident: rust_ident(&method.name)?,
+                fallible: method.is_fallible(),
                 doc_attrs: docs,
                 receiver: match method.receiver {
                     Receiver::Shared => AbiReceiver::Shared,
@@ -170,6 +171,15 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
         .return_passing()
         .ok_or_else(|| GenerateError::new("result slot lacks its resolved passing rule"))?;
     let owner = match passing {
+        ReturnPassing::Unit if method.is_fallible() => {
+            // Unit is a checked zero byte when active inside an enum.
+            let nc = &graph.support;
+            return Ok(AbiReturn {
+                rust_ty: syn::parse_quote!(()),
+                abi_ty: syn::parse_quote!(<() as #nc::ComValue>::AbiRepr),
+                kind: AbiReturnKind::Plain,
+            });
+        }
         ReturnPassing::Unit => {
             return Ok(AbiReturn {
                 rust_ty: syn::parse_quote!(()),
@@ -189,7 +199,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
         ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. } => {
             let (rust_ty, abi_ty, wire) = tagged_enum(graph, module, ty)?;
             let kind = match passing {
-                ReturnPassing::TaggedBorrow { mutable, scoped: true } => AbiReturnKind::ScopedBorrow { wire, mutable },
+                ReturnPassing::TaggedBorrow { mutable, scoped: true } => AbiReturnKind::ScopedBorrow { wire, mutable, direct: false },
                 ReturnPassing::TaggedBorrow { mutable, scoped: false } => AbiReturnKind::TaggedBorrow { wire, mutable },
                 _ => AbiReturnKind::TaggedSharedOwner { wire },
             };
@@ -209,7 +219,19 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             };
             let rust_ty = quote! { #nc::#wrapper<'_, #interface_ty> };
             let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
-            let kind = AbiReturnKind::BorrowedResult { interface_ty: Box::new(interface_ty), mutable };
+            let kind = if method.is_scoped() {
+                // Here the explicit ComResult itself supplies the tagged case.
+                AbiReturnKind::ScopedBorrow {
+                    wire: TokenStream::new(),
+                    mutable,
+                    direct: true,
+                }
+            } else {
+                AbiReturnKind::BorrowedResult {
+                    interface_ty: Box::new(interface_ty),
+                    mutable,
+                }
+            };
             return Ok(AbiReturn {
                 rust_ty: rust_type(rust_ty)?,
                 abi_ty,
@@ -225,7 +247,11 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
         OwnerReturnKind::Weak => quote! { ComWeak },
     };
     let rust_ty = rust_type(quote! { #nc::#wrapper<#interface> })?;
-    let abi_ty = rust_ty.clone();
+    let abi_ty = if method.is_fallible() && matches!(owner, OwnerReturnKind::Arc) {
+        syn::parse_quote!(#nc::NcRawSharedOwner<#interface>)
+    } else {
+        rust_ty.clone()
+    };
     Ok(AbiReturn {
         rust_ty,
         abi_ty,
@@ -234,14 +260,14 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
 }
 
 /// Emits a tagged C record from the same cases as the Rust enum.
-fn tagged_enum(
-    graph: &mut Generation<'_>,
-    module: &ResolvedModule,
-    ty: &IdlType,
-) -> Result<(syn::Type, syn::Type, TokenStream), GenerateError> {
-    let IdlType::Named(name) = ty else { unreachable!("tagged callable type has an enum declaration") };
+fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType) -> Result<(syn::Type, syn::Type, TokenStream), GenerateError> {
+    let IdlType::Named(name) = ty else {
+        unreachable!("tagged callable type has an enum declaration")
+    };
     let definition = resolve(graph, module, name)?;
-    let DeclarationKind::Enum(enumeration) = &definition.declaration.kind else { unreachable!("tagged callable type is an enum") };
+    let DeclarationKind::Enum(enumeration) = &definition.declaration.kind else {
+        unreachable!("tagged callable type is an enum")
+    };
     let enum_path = value_type(graph, module, ty)?;
     let borrowed = borrowed_enum(definition.declaration);
     let generic = borrowed.then(|| quote! { <'__nc_borrow> });
@@ -274,7 +300,10 @@ fn tagged_enum(
         let fields: Vec<_> = match &variant.fields {
             VariantFields::Unit => Vec::new(),
             VariantFields::Tuple(types) => types.iter().enumerate().map(|(i, ty)| (format_ident!("field_{i}"), ty)).collect(),
-            VariantFields::Named(fields) => fields.iter().map(|field| Ok((rust_ident(&field.name)?, &field.ty))).collect::<Result<_, GenerateError>>()?,
+            VariantFields::Named(fields) => fields
+                .iter()
+                .map(|field| Ok((rust_ident(&field.name)?, &field.ty)))
+                .collect::<Result<_, GenerateError>>()?,
         };
         for (position, (field, ty)) in fields.iter().enumerate() {
             let binding = format_ident!("__nc_value_{position}");
@@ -290,7 +319,11 @@ fn tagged_enum(
                 )
             } else if let IdlType::Borrowed(target) | IdlType::BorrowedMut(target) = ty {
                 let interface = object(graph, module, target)?;
-                let handle = if matches!(ty, IdlType::BorrowedMut(_)) { quote! { ComMut } } else { quote! { ComRef } };
+                let handle = if matches!(ty, IdlType::BorrowedMut(_)) {
+                    quote! { ComMut }
+                } else {
+                    quote! { ComRef }
+                };
                 (
                     quote! { #nc::ComRaw<#interface> },
                     quote! { #binding.as_raw() },
@@ -342,46 +375,23 @@ fn tagged_enum(
                 payload: #union_name { #member: ::core::mem::ManuallyDrop::new(#case_name { #(#raw_values,)* }) },
             })
         });
-        let read = (!fields.is_empty()).then(|| quote! {
-            // SAFETY: tag validation permits moving the selected union member.
-            let __nc_payload = unsafe { ::core::mem::ManuallyDrop::into_inner(self.payload.#member) };
+        let read = (!fields.is_empty()).then(|| {
+            quote! {
+                // SAFETY: tag validation permits moving the selected union member.
+                let __nc_payload = unsafe { ::core::mem::ManuallyDrop::into_inner(self.payload.#member) };
+            }
         });
         decode.push(quote! { #tag => { #read ::core::result::Result::Ok(#value) } });
     }
 
-    let encode_copied = has_copied_fields.then(|| quote! {
-        /// The inline bound ensures the wire stays valid when its storage drops.
-        fn __nc_encode_copied<T: #nc::ComInlineValue>(value: &T, budget: &mut #nc::ValueBudget)
-            -> ::core::result::Result<T::AbiRepr, #nc::NcStatus>
-        {
-            value.encode_value(budget).map(|(wire, _storage)| wire)
-        }
-    });
-    let callback = borrowed.then(|| quote! {
-        /// Supplies the enum to the Rust closure for one fresh lifetime.
-        ///
-        /// # Safety
-        /// The call and its callback obey the signed synchronous delivery contract.
-        #[doc(hidden)]
-        pub unsafe fn __nc_with_callback<F, R>(
-            callback: F,
-            invoke: impl ::core::ops::FnOnce(*mut ::core::ffi::c_void, #nc::NcScopedCallback<Self>) -> #nc::NcStatus,
-        ) -> ::core::result::Result<R, #nc::NcStatus>
-        where
-            F: for<'__nc_borrow> ::core::ops::FnOnce(#enum_path<'__nc_borrow>) -> R,
-        {
-            unsafe extern "C" fn receive<F, R>(context: *mut ::core::ffi::c_void, value: #wire_name)
-            where
-                F: for<'__nc_borrow> ::core::ops::FnOnce(#enum_path<'__nc_borrow>) -> R,
+    let encode_copied = has_copied_fields.then(|| {
+        quote! {
+            /// The inline bound ensures the wire stays valid when its storage drops.
+            fn __nc_encode_copied<T: #nc::ComInlineValue>(value: &T, budget: &mut #nc::ValueBudget)
+                -> ::core::result::Result<T::AbiRepr, #nc::NcStatus>
             {
-                // SAFETY: only the synchronous call can deliver once with this context.
-                let state = unsafe { &mut *context.cast::<#nc::__NcScopedCallbackState<F, R>>() };
-                // SAFETY: this call supplies a live borrow until the callback returns.
-                unsafe { state.deliver(value.__nc_decode()) };
+                value.encode_value(budget).map(|(wire, _storage)| wire)
             }
-            let state = #nc::__NcScopedCallbackState::new(callback);
-            // SAFETY: the caller supplies the synchronous delivery contract.
-            unsafe { #nc::__nc_run_scoped_callback(state, receive::<F, R>, invoke) }
         }
     });
     let wire = quote! {
@@ -399,7 +409,6 @@ fn tagged_enum(
 
         impl #wire_name {
             #encode_copied
-            #callback
             /// Writes the active tag and its fields.
             #[doc(hidden)]
             pub fn __nc_encode #generic (__nc_value: #enum_path #generic) -> ::core::result::Result<Self, #nc::NcStatus> {

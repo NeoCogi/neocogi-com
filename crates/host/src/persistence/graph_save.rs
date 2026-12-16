@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
-    NcCopyFromBufferOffset, NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
+    ComResult, BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset,
+    NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
 };
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
 use neocogi_com_sdk::serialization::{
@@ -260,7 +260,7 @@ impl Save<'_, '_> {
                 let index = classes
                     .binary_search_by_key(&class.guid.to_uuid_bytes(), |id| id.guid.to_uuid_bytes())
                     .map_err(|_| NC_E_INVALID_ARG)?;
-                codec.serialize_u32(index as u32)
+                codec.serialize_u32(index as u32).into_result()
             }
         }
     }
@@ -300,13 +300,13 @@ impl Save<'_, '_> {
     /// Writes the host-owned portion before calling the definition's provider.
     fn begin_definition(&mut self, index: Index, class: TypeId) -> Result<(), NcStatus> {
         self.relay(|codec| {
-            codec.write_record(3)?;
-            codec.field(text("id"))
+            codec.write_record(3).into_result()?;
+            codec.field(text("id")).into_result()
         })?;
         self.emit_guid(index.id())?;
-        self.relay(|codec| codec.field(text("type_index")))?;
+        self.relay(|codec| codec.field(text("type_index")).into_result())?;
         self.emit_class_index(class)?;
-        self.relay(|codec| codec.field(text("fields")))
+        self.relay(|codec| codec.field(text("fields")).into_result())
     }
 
     /// A separate shared definition always starts in the document's definitions
@@ -485,13 +485,13 @@ impl Save<'_, '_> {
     ) -> Result<OwningPaths, NcStatus> {
         let class = self.class(source.type_info(), true)?;
         dependencies.push(Reference::Box(class))?;
-        self.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
+        self.relay(|codec| codec.write_variant(2, text("InlineBox"), true).into_result())?;
         self.relay(|codec| {
-            codec.write_record(2)?;
-            codec.field(text("type_index"))
+            codec.write_record(2).into_result()?;
+            codec.field(text("type_index")).into_result()
         })?;
         self.emit_class_index(class)?;
-        self.relay(|codec| codec.field(text("fields")))?;
+        self.relay(|codec| codec.field(text("fields")).into_result())?;
         self.within_envelope(2, |save| save.body(source.as_com_ref(), depth, limits, dependencies))
     }
 
@@ -522,7 +522,7 @@ impl Save<'_, '_> {
         if let Some(status) = failure {
             return Err(status);
         }
-        result?;
+        result.into_result()?;
         if !shape.finished {
             return Err(NC_E_INVALID_ARG);
         }
@@ -660,15 +660,15 @@ impl Writer<'_, '_, '_, '_> {
     }
 
     fn reference(&mut self, index: u32, name: &str, id: ObjectId) -> Result<(), NcStatus> {
-        self.save.relay(|codec| codec.write_variant(index, text(name), true))?;
+        self.save.relay(|codec| codec.write_variant(index, text(name), true).into_result())?;
         self.save.emit_guid(id)
     }
 }
 
 macro_rules! scalar_writer {
     ($($method:ident ($($arg:ident : $ty:ty),*)),* $(,)?) => {$ (
-        fn $method(&mut self, $($arg: $ty),*) -> Result<(), NcStatus> {
-            self.attempt(|this| this.value(|this| this.save.relay(|codec| codec.$method($($arg),*))))
+        fn $method(&mut self, $($arg: $ty),*) -> ComResult<(), NcStatus> {
+            self.attempt(|this| this.value(|this| this.save.relay(|codec| codec.$method($($arg),*).into_result()))).into()
         }
     )*};
 }
@@ -689,107 +689,127 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
         serialize_f64(value: f64)
     );
 
-    fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             this.save.budget.text(value.as_slice().len())?;
             Self::checked_text(value)?;
-            this.value(|this| this.save.relay(|codec| codec.serialize_string(value)))
+            this.value(|this| this.save.relay(|codec| codec.serialize_string(value).into_result()))
         })
+        .into()
     }
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             Self::checked_text(name)?;
             this.shape.field()?;
-            this.save.relay(|codec| codec.field(name))
+            this.save.relay(|codec| codec.field(name).into_result())
         })
+        .into()
     }
-    fn write_record(&mut self, fields: u32) -> Result<(), NcStatus> {
+    fn write_record(&mut self, fields: u32) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             this.aggregate(Kind::Record, fields.into(), |this| {
                 this.save.budget.container(fields as usize, 1, 1)?;
-                this.save.relay(|codec| codec.write_record(fields))
+                this.save.relay(|codec| codec.write_record(fields).into_result())
             })
         })
+        .into()
     }
-    fn write_sequence(&mut self, length: u32) -> Result<(), NcStatus> {
+    fn write_sequence(&mut self, length: u32) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             this.aggregate(Kind::Ordered, length.into(), |this| {
                 this.save.budget.container(length as usize, 1, 1)?;
-                this.save.relay(|codec| codec.write_sequence(length))
+                this.save.relay(|codec| codec.write_sequence(length).into_result())
             })
         })
+        .into()
     }
-    fn write_map(&mut self, pairs: u32) -> Result<(), NcStatus> {
+    fn write_map(&mut self, pairs: u32) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             this.aggregate(Kind::Ordered, u64::from(pairs) * 2, |this| {
                 this.save.budget.container(pairs as usize, 2, 1)?;
-                this.save.relay(|codec| codec.write_map(pairs))
+                this.save.relay(|codec| codec.write_map(pairs).into_result())
             })
         })
+        .into()
     }
-    fn write_option(&mut self, present: bool) -> Result<(), NcStatus> {
+    fn write_option(&mut self, present: bool) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
-            this.aggregate(Kind::Ordered, u64::from(present), |this| this.save.relay(|codec| codec.write_option(present)))
+            this.aggregate(Kind::Ordered, u64::from(present), |this| {
+                this.save.relay(|codec| codec.write_option(present).into_result())
+            })
         })
+        .into()
     }
-    fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
+    fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             Self::checked_text(name)?;
-            this.aggregate(Kind::Ordered, u64::from(has_payload), |this| this.save.relay(|codec| codec.write_variant(index, name, has_payload)))
+            this.aggregate(Kind::Ordered, u64::from(has_payload), |this| {
+                this.save.relay(|codec| codec.write_variant(index, name, has_payload).into_result())
+            })
         })
+        .into()
     }
-    fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.attempt(|_| Err(status))
+    fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.attempt(|_| Err(status)).into()
     }
-    fn finish(&mut self) -> Result<(), NcStatus> {
-        self.attempt(|_| Err(NC_E_INVALID_ARG))
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
+        self.attempt(|_| Err(NC_E_INVALID_ARG)).into()
     }
 }
 
 impl IObjectWriter for Writer<'_, '_, '_, '_> {
-    fn write_arc(&mut self, source: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-        self.attempt(|this| this.value(|this| {
-            this.save.budget.reference()?;
-            this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
-            let aggregate_depth = this.shape.depth - 1;
-            let available = this.enclosing.for_child(aggregate_depth)?;
-            match &this.save.phase {
-                Phase::Discover { .. } => {
-                    let index = this.save.schedule_arc(source)?;
-                    this.dependencies.arc(index, available)?;
-                    this.reference(0, "ArcRef", index.id())
+    fn write_arc(&mut self, source: SharedBorrow<'_, IUnknown>) -> ComResult<(), NcStatus> {
+        self.attempt(|this| {
+            this.value(|this| {
+                this.save.budget.reference()?;
+                this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
+                let aggregate_depth = this.shape.depth - 1;
+                let available = this.enclosing.for_child(aggregate_depth)?;
+                match &this.save.phase {
+                    Phase::Discover { .. } => {
+                        let index = this.save.schedule_arc(source)?;
+                        this.dependencies.arc(index, available)?;
+                        this.reference(0, "ArcRef", index.id())
+                    }
+                    Phase::Emit { graph, .. } => {
+                        let index = graph.completed_index(source.allocation_key())?;
+                        let Entry::Complete { body, .. } = &graph.entries[index.0] else {
+                            unreachable!("completed index")
+                        };
+                        this.dependencies.arc(index, available)?;
+                        this.enclosing.include_child(aggregate_depth, body.paths)?;
+                        this.reference(0, "ArcRef", index.id())
+                    }
                 }
-                Phase::Emit { graph, .. } => {
-                    let index = graph.completed_index(source.allocation_key())?;
-                    let Entry::Complete { body, .. } = &graph.entries[index.0] else {
-                        unreachable!("completed index")
-                    };
-                    this.dependencies.arc(index, available)?;
-                    this.enclosing.include_child(aggregate_depth, body.paths)?;
-                    this.reference(0, "ArcRef", index.id())
-                }
-            }
-        }))
+            })
+        })
+        .into()
     }
-    fn write_weak(&mut self, source: WeakBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-        self.attempt(|this| this.value(|this| {
-            this.save.budget.reference()?;
-            this.save.budget.weak()?;
-            this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
-            let index = this.save.weak(source)?;
-            this.dependencies.push(Reference::Weak(index))?;
-            this.reference(1, "WeakRef", index.id())
-        }))
+    fn write_weak(&mut self, source: WeakBorrow<'_, IUnknown>) -> ComResult<(), NcStatus> {
+        self.attempt(|this| {
+            this.value(|this| {
+                this.save.budget.reference()?;
+                this.save.budget.weak()?;
+                this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
+                let index = this.save.weak(source)?;
+                this.dependencies.push(Reference::Weak(index))?;
+                this.reference(1, "WeakRef", index.id())
+            })
+        })
+        .into()
     }
-    fn write_box(&mut self, source: BoxBorrow<'_, IPersistableAbi>) -> Result<(), NcStatus> {
-        self.attempt(|this| this.value(|this| {
-            let limits = this.enclosing.for_child(this.shape.depth - 1)?;
-            this.save.budget.object()?;
-            let depth = this.base + this.shape.depth + 2;
-            this.save.charge_box(depth)?;
-            let paths = this.save.boxed(source, depth, limits, this.dependencies)?;
-            this.enclosing.include_child(this.shape.depth - 1, paths)
-        }))
+    fn write_box(&mut self, source: BoxBorrow<'_, IPersistableAbi>) -> ComResult<(), NcStatus> {
+        self.attempt(|this| {
+            this.value(|this| {
+                let limits = this.enclosing.for_child(this.shape.depth - 1)?;
+                this.save.budget.object()?;
+                let depth = this.base + this.shape.depth + 2;
+                this.save.charge_box(depth)?;
+                let paths = this.save.boxed(source, depth, limits, this.dependencies)?;
+                this.enclosing.include_child(this.shape.depth - 1, paths)
+            })
+        })
+        .into()
     }
 }
 
@@ -816,7 +836,7 @@ fn validate_class(registry: &ConstructorRegistry, info: &neocogi_com_sdk::lifeti
 
 /// Emits the canonical GUID sequence through the caller-selected codec.
 fn write_classes(mut codec: ComMut<'_, ISerializerAbi>, classes: &[TypeId]) -> Result<(), NcStatus> {
-    codec.write_sequence(classes.len() as u32)?;
+    codec.write_sequence(classes.len() as u32).into_result()?;
     for class in classes {
         Serializer::new(codec.as_com_mut()).write(&class.guid)?;
     }
@@ -859,12 +879,12 @@ pub(crate) fn save(
     let classes = graph.take_sorted_classes()?;
     let budget = GraphBudget::new(codec_limits, limits);
     let mut codec = Format::open_serializer(format, budget.codec)?;
-    codec.as_com_mut().write_sequence(3)?;
+    codec.as_com_mut().write_sequence(3).into_result()?;
     write_classes(codec.as_com_mut(), &classes)?;
     emit(registry, &classes, root, &graph, plan, codec.as_com_mut(), budget)?;
-    codec.as_com_mut().finish()?;
+    codec.as_com_mut().finish().into_result()?;
     let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
-    let len = output.byte_len()?;
+    let len = output.byte_len().into_result()?;
     if usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)? > codec_limits.bytes {
         return Err(NC_E_OUT_OF_RANGE);
     }
@@ -905,7 +925,7 @@ fn emit(
     for _ in &graph.order {
         emission.charge_definition()?;
     }
-    emission.relay(|codec| codec.write_sequence(graph.order.len() as u32))?;
+    emission.relay(|codec| codec.write_sequence(graph.order.len() as u32).into_result())?;
     for &index in &graph.order {
         let Entry::Complete { retained, body } = &graph.entries[index.0] else {
             unreachable!("postorder entry")
@@ -933,7 +953,7 @@ fn emit(
             if graph.completed_index(source.allocation_key())? != index {
                 return Err(NC_E_INVALID_ARG);
             }
-            emission.relay(|codec| codec.write_variant(0, text("ArcRef"), true))?;
+            emission.relay(|codec| codec.write_variant(0, text("ArcRef"), true).into_result())?;
             emission.emit_guid(index.id())?;
         }
         (SaveRoot::Box(source), RootPlan::Box(body)) => {

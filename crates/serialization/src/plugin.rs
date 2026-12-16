@@ -1,4 +1,5 @@
 //! One shared plugin root selects independently compiled format implementations.
+use neocogi_com_sdk::ComResult;
 use neocogi_com_sdk::{ComArc, NcStatus, NcCopyFromBufferOffset, NC_E_NOINTERFACE, NC_E_INVALID_ARG};
 use neocogi_com_sdk::serialization::*;
 
@@ -8,22 +9,24 @@ struct Formats;
 
 impl ISerializationPlugin for Formats {
     /// NCB is unconditional, including when optional JSON is disabled.
-    fn default_format(&self) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
-        Ok(crate::ncb::factory())
+    fn default_format(&self) -> ComResult<ComArc<ISerializationFormatAbi>, NcStatus> {
+        ComResult::Ok(crate::ncb::factory())
     }
     /// Returns `NC_E_NOINTERFACE` for disabled or unknown format names.
-    fn format(&self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
-        if name.offset() != 0 {
-            return Err(NC_E_INVALID_ARG);
-        }
-        match core::str::from_utf8(name.as_slice()).map_err(|_| NC_E_INVALID_ARG)? {
-            "ncb" => Ok(crate::ncb::factory()),
-            #[cfg(feature = "json")]
-            "json" => Ok(crate::json::factory()),
-            #[cfg(feature = "json")]
-            "json-graph" => Ok(crate::json::graph_factory()),
-            _ => Err(NC_E_NOINTERFACE),
-        }
+    fn format(&self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<ComArc<ISerializationFormatAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            if name.offset() != 0 {
+                return Err(NC_E_INVALID_ARG);
+            }
+            match core::str::from_utf8(name.as_slice()).map_err(|_| NC_E_INVALID_ARG)? {
+                "ncb" => Ok(crate::ncb::factory()),
+                #[cfg(feature = "json")]
+                "json" => Ok(crate::json::factory()),
+                #[cfg(feature = "json")]
+                "json-graph" => Ok(crate::json::graph_factory()),
+                _ => Err(NC_E_NOINTERFACE),
+            }
+        })
     }
 }
 

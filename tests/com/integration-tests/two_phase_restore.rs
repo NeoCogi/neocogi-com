@@ -43,13 +43,13 @@ struct Spare {
 // This existing Local interface distinguishes the target classes. The actual
 // weak assignment is an independent capability owned by WeakSlot.
 impl IWeakAssignment for Target {
-    fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
+    fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
         panic!("an interface check must not call the target")
     }
 }
 
 impl IWeakAssignment for Inline {
-    fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
+    fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
         panic!("an interface check must not call the box")
     }
 }

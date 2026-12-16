@@ -384,7 +384,7 @@ mod metadata_calls {
     #[neocogi_com_sdk::com_object(Plain)]
     struct Implementation;
     impl Plain for Implementation {
-        fn read(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(37) }
+        fn read(&self) -> u32 { 37 }
     }
     #[test]
     fn metadata_and_actual_com_call_agree() {
@@ -419,7 +419,7 @@ mod metadata_calls {
         assert_eq!(method.returns, neocogi_com_sdk::idl_metadata::MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32)));
         let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Implementation);
         let projection = owner.query::<PlainAbi>().unwrap();
-        assert_eq!(projection.read(), Ok(37));
+        assert_eq!(projection.read(), 37);
     }
 }
 "#,

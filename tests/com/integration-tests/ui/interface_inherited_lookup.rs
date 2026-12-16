@@ -2,7 +2,7 @@
 mod test_contracts {
     include!(env!("NC_COM_TEST_CONTRACTS"));
 }
-use neocogi_com_sdk::{ComBox, ComMut, ComArc, ComRef, NcStatus};
+use neocogi_com_sdk::{ComBox, ComMut, ComArc, ComRef};
 
 extern crate self as fixture_ui_interface_inherited_lookup;
 test_contracts::ui_interface_inherited_lookup!();
@@ -12,15 +12,15 @@ fn call_owned_and_borrowed(
     mut owned: ComBox<IDerivedLookupAbi>,
     mut borrowed: ComMut<'_, IDerivedLookupAbi>,
     source: ComRef<'_, IBaseLookupAbi>,
-) -> Result<ComArc<IBaseLookupAbi>, NcStatus> {
+) -> ComArc<IBaseLookupAbi> {
     // `ComBox` provides the derived wrapper, whose Deref chain supplies the base
     // method before the local mutable method is selected.
-    let owned_value = owned.value()?;
-    owned.set_value(owned_value)?;
+    let owned_value = owned.value();
+    owned.set_value(owned_value);
 
     // Both borrows use the same wrapper hierarchy and handle method lookup.
-    let borrowed_value = borrowed.as_com_ref().value()?;
-    borrowed.set_value(borrowed_value)?;
+    let borrowed_value = borrowed.as_com_ref().value();
+    borrowed.set_value(borrowed_value);
     // The final call covers checked borrowed arguments and owned COM returns.
     borrowed.echo(source)
 }

@@ -59,11 +59,12 @@ pub(super) fn descriptions(graph: &Generation<'_>, value: ResolvedDeclaration<'_
                 })
                 .collect::<Result<Vec<_>, GenerateError>>()?;
             let returns = return_type(graph, value.module, method)?;
+            let fallible = method.is_fallible();
             Ok(quote! {
                 #nc::idl_metadata::MethodMetadata {
                     name: #name, declaring_iid: #declaring_iid, declaration_ordinal: #declaration_ordinal,
                     receiver: #receiver, parameters: &[#(#parameters),*],
-                    returns: #returns,
+                    fallible: #fallible, returns: #returns,
                 }
             })
         })
@@ -118,6 +119,8 @@ fn return_type(graph: &Generation<'_>, module: &ResolvedModule, method: &Method)
         ReturnPassing::SharedOwner | ReturnPassing::SharedObserver => {
             return value_slot(graph, module, quote! { Value }, &method.output);
         }
+        ReturnPassing::BorrowedResult { mutable: false } if method.is_scoped() => quote! { ScopedBorrowedInterfaceResult },
+        ReturnPassing::BorrowedResult { mutable: true } if method.is_scoped() => quote! { ScopedMutableBorrowedInterfaceResult },
         ReturnPassing::BorrowedResult { mutable: false } => quote! { BorrowedInterfaceResult },
         ReturnPassing::BorrowedResult { mutable: true } => quote! { MutableBorrowedInterfaceResult },
         ReturnPassing::BoxOwner => quote! { ExclusiveObject },

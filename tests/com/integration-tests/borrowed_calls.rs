@@ -8,8 +8,8 @@ extern crate self as fixture_borrowed_calls;
 test_contracts::borrowed_calls!();
 
 use neocogi_com_sdk::{
-    ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_OK, NcOutputBuffer, NcRawSharedOwner,
-    NcStatus,
+    ComResult, ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_OK, NcOutputBuffer,
+    NcRawSharedOwner, NcStatus,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
 use std::{
@@ -97,7 +97,7 @@ unsafe extern "C" fn call_receiver<W>(
     scenario: u8,
     out: *mut W,
 ) -> NcStatus {
-    let out = out.cast::<OptionalOwner>();
+    let out = out.cast::<neocogi_com_sdk::NcMethodResult<OptionalOwner>>();
     assert_eq!((good_len, bad_len), (1, if scenario == 4 { 2 } else { 1 }));
     // SAFETY: The paired stack adapter and all prepared outputs are live.
     let receiver = unsafe { &*this.cast::<Receiver>() };
@@ -115,7 +115,12 @@ unsafe extern "C" fn call_receiver<W>(
     }
     match scenario {
         2 | 4 => {
-            unsafe { out.write(OptionalOwner { tag: 0, payload: OwnerPayload { none: 0 } }) };
+            unsafe {
+                out.write(neocogi_com_sdk::NcMethodResult::ok(OptionalOwner {
+                    tag: 0,
+                    payload: OwnerPayload { none: 0 },
+                }))
+            };
             return NcStatus::from_code(1);
         }
         3 => return NC_E_CLOSED,
@@ -140,7 +145,14 @@ unsafe extern "C" fn call_receiver<W>(
         result.view.vtable = &STALE_TABLE;
     }
     // SAFETY: the generated result slot supplies the matching writable tagged record.
-    unsafe { out.write(OptionalOwner { tag: 1, payload: OwnerPayload { some: core::mem::ManuallyDrop::new(result) } }) };
+    unsafe {
+        out.write(neocogi_com_sdk::NcMethodResult::ok(OptionalOwner {
+            tag: 1,
+            payload: OwnerPayload {
+                some: core::mem::ManuallyDrop::new(result),
+            },
+        }))
+    };
     NcStatus::from_code(1)
 }
 
@@ -212,13 +224,19 @@ fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
                 vtable: &RECEIVER_TABLE,
             })
         };
-        assert_eq!(borrowed.value(), Ok(23));
+        assert_eq!(borrowed.value(), 23);
         let mut good = NcOutputBuffer::new();
         let mut bad = NcOutputBuffer::new();
-        assert_eq!(borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), scenario).unwrap_err(), error);
+        assert_eq!(
+            borrowed
+                .malformed_output(good.output(0, 1), bad.output(0, 1), scenario)
+                .into_result()
+                .unwrap_err(),
+            error
+        );
         assert!(good.is_empty());
         assert!(bad.is_empty());
-        assert_eq!(borrowed.value(), Ok(23));
+        assert_eq!(borrowed.value(), 23);
         assert_eq!(events.destroyed.get(), destructions);
         assert_eq!(events.freed.get(), 0);
         if let Some(weak) = receiver.returned.borrow_mut().take() {
@@ -260,7 +278,7 @@ fn absent_shared_owner_still_publishes_both_valid_prefixes() {
     };
     let mut good = NcOutputBuffer::new();
     let mut bad = NcOutputBuffer::new();
-    let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 2), 4).unwrap();
+    let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 2), 4).into_result().unwrap();
     assert!(matches!(result, neocogi_com_sdk::ComOption::None));
     assert_eq!(good.as_slice(), [true]);
     assert_eq!(bad.as_slice(), [false, true]);
@@ -275,14 +293,14 @@ struct SharedValue(u32);
 struct BoxedValue(u32);
 
 impl IOwnerValue for SharedValue {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(self.0)
+    fn value(&self) -> u32 {
+        self.0
     }
 }
 
 impl IOwnerValue for BoxedValue {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(self.0)
+    fn value(&self) -> u32 {
+        self.0
     }
 }
 
@@ -290,16 +308,16 @@ impl IOwnerValue for BoxedValue {
 struct OwnerBorrowProbe;
 
 impl IOwnerBorrowProbe for OwnerBorrowProbe {
-    fn share(&self, source: neocogi_com_sdk::SharedBorrow<'_, IOwnerValueAbi>) -> Result<u32, NcStatus> {
-        source.try_retain()?.value()
+    fn share(&self, source: neocogi_com_sdk::SharedBorrow<'_, IOwnerValueAbi>) -> ComResult<u32, NcStatus> {
+        source.try_retain().map(|owner| owner.value()).into()
     }
 
-    fn expired(&self, source: neocogi_com_sdk::WeakBorrow<'_, IOwnerValueAbi>) -> Result<bool, NcStatus> {
-        Ok(source.try_query::<IOwnerValueAbi>()?.upgrade()?.is_none())
+    fn expired(&self, source: neocogi_com_sdk::WeakBorrow<'_, IOwnerValueAbi>) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| Ok(source.try_query::<IOwnerValueAbi>()?.upgrade()?.is_none()))
     }
 
-    fn exclusive(&self, source: neocogi_com_sdk::BoxBorrow<'_, IOwnerValueAbi>) -> Result<u32, NcStatus> {
-        source.as_com_ref().value()
+    fn exclusive(&self, source: neocogi_com_sdk::BoxBorrow<'_, IOwnerValueAbi>) -> ComResult<u32, NcStatus> {
+        ComResult::Ok(source.as_com_ref().value())
     }
 }
 
@@ -310,13 +328,13 @@ fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
     let probe = ComArc::<IOwnerBorrowProbeAbi>::new(OwnerBorrowProbe);
     let shared = ComArc::<IOwnerValueAbi>::new(SharedValue(7));
     let boxed = ComBox::<IOwnerValueAbi>::new(BoxedValue(11));
-    assert_eq!(probe.share(SharedBorrow::from_arc(&shared)), Ok(7));
-    assert_eq!(probe.exclusive(BoxBorrow::from_box(&boxed)), Ok(11));
-    assert_eq!(boxed.value(), Ok(11));
+    assert_eq!(probe.share(SharedBorrow::from_arc(&shared)), ComResult::Ok(7));
+    assert_eq!(probe.exclusive(BoxBorrow::from_box(&boxed)), ComResult::Ok(11));
+    assert_eq!(boxed.value(), 11);
     let weak = shared.try_downgrade().unwrap();
-    assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), Ok(false));
+    assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), ComResult::Ok(false));
     drop(shared);
-    assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), Ok(true));
+    assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), ComResult::Ok(true));
 
     let iid = IOwnerValueAbi::INTERFACE_ID.iid;
     let methods = IOwnerBorrowProbeAbi::IDL_INTERFACE.methods;
@@ -328,10 +346,11 @@ fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
     assert_eq!(exclusive.parameters[0].ty, MethodType::BoxedOwnerBorrow(iid));
 
     let raw = probe.as_raw();
-    let mut out = 0;
+    let mut out = neocogi_com_sdk::NcMethodResult::ok(0);
     // SAFETY: the native thunk checks shape before reading the owner slot. The
     // probe is live and the supplied result has writable storage.
     let status = unsafe { ((*raw.vtable).share)(raw.object, neocogi_com_sdk::NcRawSharedBorrow { view: ComRaw::null() }, &mut out) };
     assert_eq!(status, neocogi_com_sdk::NC_E_POINTER);
-    assert_eq!(out, 0);
+    // SAFETY: the rejected input leaves the preinitialized sentinel intact.
+    assert_eq!(unsafe { out.take() }, Ok(0));
 }

@@ -100,8 +100,8 @@ slot rules for validated closed methods. Parsed declarations and retained open
 templates return `None` from those passing queries. For example, a resolved
 `ComOption<&IItem>` resolves to its closed enum declaration in `Method::output`.
 Its cases retain their fields and `ReturnPassing::TaggedBorrow` describes how the
-method delivers the complete value. All generated Rust calls return their
-call status through `Result`.
+method delivers the complete value. For a closed method, `Method::is_fallible()` identifies
+an explicit status result and `Method::output` gives its success payload.
 
 Generated copied-value layout proofs use shallow sequential constant statements.
 Each predicate retains left-to-right short-circuit evaluation, including field,
@@ -329,14 +329,15 @@ borrowed return carries the borrow of its receiver after native return. A
 mutable receiver that returns a shared borrow still stays mutably borrowed.
 Any ordinary result with a mutable case requires a mutable receiver.
 
-A `#[scoped]` method delivers the complete enum through a synchronous Rust
-callback. The implementation invokes a lifetime-generic `FnOnce` while the
-borrow source and any guard are live. The declaring marker's `with_...` helper
-accepts the receiver borrow and passes the active variant, including any
-copied, unit, or application-error case. If the callback returns `R`, the
-helper returns `Result<R, NcStatus>`. The callback's return value cannot
-contain the borrow it receives. First-base prefix witnesses preserve the
-original physical view.
+A `#[scoped]` method delivers its result through a synchronous callback.
+The implementation invokes a lifetime-generic `FnOnce` with the declared
+result while the borrow source and any guard are live. For a plain return,
+the declaring marker's `with_...` helper passes the whole value to the user
+callback and returns its output `R`. For `ComResult<T, Status>`, the helper
+passes only the `Ok` payload and returns `ComResult<R, NcStatus>`. Either
+kind of error skips the user callback. The callback's output cannot contain
+the borrow it receives. First-base prefix witnesses preserve the original
+physical view.
 
 An open interface template checks the result shape even when unused. A
 bound parameter can supply the complete result or a sole tuple field after
@@ -354,10 +355,21 @@ tuple field. It writes the enum tag and the active payload. Copied, unit
 and borrowed cases carry only their declared data or borrow. A direct boxed
 result transfers the sole owner. A borrowed case transfers no ownership.
 
-Every generated Rust method exposes call failure through `Result<T, NcStatus>`.
-The declared NCIDL output is `T`. Unit uses a status-only slot. Successful
-absence is a value. If preparation prevents dispatch, transferred inputs drop
-in the caller. Output buffer calls use the same status contract.
+Generated Rust callers and implementations expose the declared result.
+`fn value(&self) -> u32` returns `u32`, and `fn reset(&mut self)` returns
+`()`. Only the bundled `ComResult<T, Status>` at the method root declares
+recoverable failure. Rust uses `ComResult<T, NcStatus>` with no implicit
+wrapper. This includes `ComResult<(), Status>` for fallible commands.
+The compiler recognizes the resolved declaration after substitution.
+Local enums, other error types and nested results keep their data semantics.
+`Result` and `Option` have no built-in meaning.
+
+For explicit status results the Rust caller maps preparation, dispatch and
+completion errors into the same `Err` variant. For a plain return these
+failures panic in the caller. If preparation prevents dispatch, moved inputs
+drop locally. A provider that needs to report a writer failure must declare it.
+See [explicit method results](../abi.md#explicit-method-results) for native
+tag and output publication rules.
 
 The resolved enum cases determine passing. The ABI signature records the
 direction, delivery form, variant types and their access requirements.
@@ -365,7 +377,7 @@ direction, delivery form, variant types and their access requirements.
 ### Canonical signatures
 
 Unit fields and payloads are checked copied data, including through fixed arrays
-and buffers; their wire byte must be zero. A unit return has no output slot, and bare unit inputs remain excluded. The
+and buffers; their wire byte must be zero. A plain unit return has no output slot. Bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the canonical binary encoder.
@@ -396,6 +408,12 @@ that become buffers only after substitution.
 Interfaces have no implementation-role discriminator in their canonical encoding.
 The canonical signature covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
+A method mode byte signs plain ordinary (2), plain scoped (3), explicit
+status ordinary (4) or explicit status scoped (5) delivery. These modes
+supersede the implicit result encodings 0 and 1 during ABI v4 development.
+Open templates retain the authored type and use modes 2 and 3. Closed methods
+select their mode after substitution.
+Local method metadata exposes `fallible` alongside the success return type.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
 Tag 32 signs an enum result whose active case can move one shared owner.
 Tags 33, 34 and 35 sign a borrowed enum input, receiver-bound output, and
@@ -934,8 +952,9 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 ### Type and ownership rules
 
 - Fixed-width integers, `f32`, `f64`, ABI-defined `bool`, and `Status` are
-  value types. `Status` preserves a raw `NcStatus`, including extension codes;
-  method failures use the native call status, exposed by the generated Rust result.
+  value types. `Status` preserves a raw `NcStatus`, including extension codes.
+  A provider returns an application error in the tagged payload. A negative
+  native call status also produces `ComResult::Err` for a fallible method.
 - A bare record or enum parameter is copied only when its complete recursive
   shape has self-contained wires. Owning named values use `&Value`; implementations
   receive `NcValueRef` and explicitly acquire data to retain it.
@@ -945,8 +964,7 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   `ComArc<Interface>` or `ComBox<Interface>`; a bare interface is not a value.
 - `&str` lowers to a readable byte view for text. Implementations validate UTF-8 when
   acquiring text. Use `String` for an owned UTF-8 field and `ComArc<INcString>`
-  for an owned COM string result. The generated Rust wrapper supplies the
-  outer `Result<T, NcStatus>`. Bare `str`
+  for an owned COM string result. Bare `str`
   is unsized and cannot occupy a stored field or copied slot.
 - `&[T]` is a read-only input slice. A matched native producer supplies valid
   elements of the declared ABI type. Equal layouts under the recursive proof
@@ -957,7 +975,7 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   transformation takes explicit readable input plus separate output. This does
   not grant mutable access to an object or retained collection. See
   [directional copied output](COM_OUTPUT_BUFFERS.md).
-- Every call returns `NcStatus` at the ABI. Methods returning unit have no
+- Every call returns `NcStatus` at the ABI. Methods returning plain unit have no
   output slot. Scoped borrowed results use a synchronous callback.
   Other results initialize an output slot on success.
 - The bundled `neocogi.lang` `ComOption<T>` and `ComResult<T, E>` use the
@@ -1280,8 +1298,8 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | Shared field in a checked borrowed aggregate | The field borrows a live shared owner and permits retention during decode. | `NcSharedBorrow` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
 | Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Writes the two-word interface pair on success. |
-| Receiver-bound enum result | The implementation can lend a target for the receiver borrow. A mutable case requires a mutable receiver. A separate case may return a shared owner. | Writes the enum's signed tag and active union case on success. |
-| `#[scoped]` enum result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | The synchronous callback receives the tagged enum once on success, including copied and unit cases. Failure makes no delivery. |
+| Receiver-bound enum result | The implementation can return a reference tied to the receiver borrow. A mutable case requires a mutable receiver. A separate case may return a shared owner. | Writes the enum's signed tag and active union case on success. |
+| `#[scoped]` enum result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Native success delivers the tagged value once. A negative native status makes no delivery. A delivered status error skips the user callback. Successful absence reaches the user callback. |
 
 An NCIDL record or enum can own `ComBox<I>` directly or through sequences,
 arrays, named values and closed generics. The generated Rust aggregate is
@@ -1294,7 +1312,7 @@ A shared implementation grants shared whole-value access, including for inherite
 methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,
 `Mutex` or `RwLock` when the field must satisfy signed threading requirements.
 These remain implementation-side Rust choices. The interface declares the borrow and
-its lifetime, and `Result` lets an implementation report a guard conflict such as
+its lifetime. Declaring `ComResult<T, Status>` lets an implementation report a guard conflict such as
 `NC_E_BUSY`. An implementation allowing synchronous reentry avoids blocking on a guard
 held by the outer call. It can use a fallible borrow, or end its guard
 before calling out when the result does not depend on that guard. A guarded

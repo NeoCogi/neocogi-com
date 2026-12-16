@@ -347,7 +347,11 @@ the IDL cannot express.
 
 Core supplies the NCIDL source and the Rust types `ComOption<T>` and
 `ComResult<T, E>` from the same [bundled enum definitions](../core/schemas/neocogi/lang.rs).
-They follow lexical lookup and normal specialization in values. Method-root
+They follow lexical lookup and normal specialization in values. A method
+declared `-> ComResult<T, Status>` uses `ComResult<T, NcStatus>` in Rust.
+A method declared `-> T` returns `T` directly. See the
+[method result contract](../../docs/abi.md#explicit-method-results).
+Method-root
 optional interface slots use the [tagged optional borrow contract](../../docs/contracts/IDL_MODULES.md#interface-borrows-and-method-results). See the
 [generic value guide](../../docs/contracts/IDL_GENERIC_VALUES.md) and
 [compiled example](examples/generic_values.ncidl) for collection constructors,

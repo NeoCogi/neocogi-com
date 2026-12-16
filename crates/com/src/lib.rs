@@ -138,6 +138,8 @@ pub use neocogi_com::lifetime;
 pub use neocogi_com::testing;
 pub use neocogi_com::ComBox;
 pub use neocogi_com::{ComOption, ComResult};
+#[doc(hidden)]
+pub use neocogi_com::NcMethodResult;
 pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakBorrow, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]

@@ -86,6 +86,7 @@ pub(super) fn method(input: ParseStream<'_>, attributes: &[Attribute]) -> syn::R
             receiver,
             parameters,
             output,
+            fallible: false,
             scoped,
             return_passing: None,
         },

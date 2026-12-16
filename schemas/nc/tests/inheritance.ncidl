@@ -32,7 +32,7 @@ interface IButton: ContractIWidget + IAudit {
 /// A second level verifies recursive vtables and inherited wrapper lookup.
 interface IToggle: IButton {
     /// Copies a base value through a checked borrowed argument.
-    fn copy_value(&self, source: &ContractIWidget);
+    fn copy_value(&self, source: &ContractIWidget) -> ComResult<(), Status>;
 }
 
 #[id("cdd59aae-c8a3-57cb-a507-36da69d84fda")]

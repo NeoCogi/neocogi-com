@@ -1,4 +1,5 @@
 //! Fault injection wraps a real owning NCB COM session; data/framing stays real.
+use neocogi_com_sdk::ComResult;
 use neocogi_com_sdk::{ComBox, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, NC_E_INVALID_ARG, NC_E_BUSY, NC_E_CLOSED, NC_E_NOT_FOUND, NC_E_OUT_OF_RANGE};
 use neocogi_com_sdk::serialization::{IDeserializer, IDeserializerAbi, Limits};
 
@@ -87,166 +88,214 @@ impl FaultSource {
 }
 impl IDeserializer for FaultSource {
     /// Delegates to the real NCB session after failure admission.
-    fn enter_value(&mut self) -> Result<(), NcStatus> {
-        self.admit()?;
-        self.inner.enter_value()?;
-        self.depth += 1;
-        Ok(())
+    fn enter_value(&mut self) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.enter_value().into_result()?;
+            self.depth += 1;
+            Ok(())
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn leave_value(&mut self) -> Result<(), NcStatus> {
-        if self.wrong_record_count() {
-            self.record_calls.push("leave_value");
-        }
-        self.admit()?;
-        if self.sequence_depth == Some(self.depth) {
-            self.inject(Stage::SequenceLeave)?;
-        }
-        if self.depth == 1 {
-            self.inject(Stage::Leave)?;
-            self.inject(Stage::RecordLeaveFailure)?;
-        }
-        self.inner.leave_value()?;
-        self.depth -= 1;
-        Ok(())
+    fn leave_value(&mut self) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            if self.wrong_record_count() {
+                self.record_calls.push("leave_value");
+            }
+            self.admit()?;
+            if self.sequence_depth == Some(self.depth) {
+                self.inject(Stage::SequenceLeave)?;
+            }
+            if self.depth == 1 {
+                self.inject(Stage::Leave)?;
+                self.inject(Stage::RecordLeaveFailure)?;
+            }
+            self.inner.leave_value().into_result()?;
+            self.depth -= 1;
+            Ok(())
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_unit()?;
-        self.units += 1;
-        Ok(())
+    fn deserialize_unit(&mut self) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_unit().into_result()?;
+            self.units += 1;
+            Ok(())
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_bool(&mut self) -> Result<bool, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_bool()
+    fn deserialize_bool(&mut self) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_bool().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_u8(&mut self) -> Result<u8, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_u8()
+    fn deserialize_u8(&mut self) -> ComResult<u8, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_u8().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_u16()
+    fn deserialize_u16(&mut self) -> ComResult<u16, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_u16().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_u32(&mut self) -> Result<u32, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_u32()
+    fn deserialize_u32(&mut self) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_u32().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_u64(&mut self) -> Result<u64, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_u64()
+    fn deserialize_u64(&mut self) -> ComResult<u64, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_u64().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_i8(&mut self) -> Result<i8, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_i8()
+    fn deserialize_i8(&mut self) -> ComResult<i8, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_i8().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_i16(&mut self) -> Result<i16, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_i16()
+    fn deserialize_i16(&mut self) -> ComResult<i16, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_i16().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_i32(&mut self) -> Result<i32, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_i32()
+    fn deserialize_i32(&mut self) -> ComResult<i32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_i32().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_i64(&mut self) -> Result<i64, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_i64()
+    fn deserialize_i64(&mut self) -> ComResult<i64, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_i64().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_f32(&mut self) -> Result<f32, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_f32()
+    fn deserialize_f32(&mut self) -> ComResult<f32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_f32().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn deserialize_f64(&mut self) -> Result<f64, NcStatus> {
-        self.admit()?;
-        self.inner.deserialize_f64()
+    fn deserialize_f64(&mut self) -> ComResult<f64, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.deserialize_f64().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn string_len(&mut self) -> Result<u32, NcStatus> {
-        self.admit()?;
-        self.inner.string_len()
+    fn string_len(&mut self) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.string_len().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn copy_string(&mut self, output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
-        self.admit()?;
-        self.inner.copy_string(output.forward()?)
+    fn copy_string(&mut self, output: NcOutputWriter<'_, u8>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.copy_string(output.forward()?).into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn read_option(&mut self) -> Result<bool, NcStatus> {
-        self.admit()?;
-        self.inner.read_option()
+    fn read_option(&mut self) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.read_option().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
-        self.admit()?;
-        let count = self.inner.read_record(maximum)?;
-        if self.wrong_record_count() {
-            assert_eq!(count, 0);
-            return Ok(1);
-        }
-        Ok(count)
+    fn read_record(&mut self, maximum: u32) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            let count = self.inner.read_record(maximum).into_result()?;
+            if self.wrong_record_count() {
+                assert_eq!(count, 0);
+                return Ok(1);
+            }
+            Ok(count)
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
-        self.admit()?;
-        self.inner.field(name)
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.field(name).into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
-        self.inject(Stage::Begin)?;
-        let count = self.inner.read_sequence()?;
-        if self.stage == Stage::SequenceLeave {
-            self.sequence_depth = Some(self.depth);
-        }
-        Ok(count)
+    fn read_sequence(&mut self) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.inject(Stage::Begin)?;
+            let count = self.inner.read_sequence().into_result()?;
+            if self.stage == Stage::SequenceLeave {
+                self.sequence_depth = Some(self.depth);
+            }
+            Ok(count)
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn read_map(&mut self) -> Result<u32, NcStatus> {
-        self.admit()?;
-        self.inner.read_map()
+    fn read_map(&mut self) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.read_map().into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
-        self.admit()?;
-        self.inner.variant_is(index, name, has_payload)
+    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            self.admit()?;
+            self.inner.variant_is(index, name, has_payload).into_result()
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        if self.wrong_record_count() {
-            self.record_calls.push(match message.as_slice() {
-                b"unconsumed record fields" => "remainder failure",
-                b"invalid persistent value" => "generic failure",
-                _ => "unexpected failure",
-            });
-            return match self.stage {
-                Stage::RecordLeaveFailure => Err(NC_E_BUSY),
-                _ => Ok(()),
-            };
-        }
-        if let Some(status) = self.failed {
-            return Err(status);
-        }
-        let status = self.inner.fail(status, message).err().unwrap_or(NC_E_INVALID_ARG);
-        self.failed = Some(status);
-        Err(status)
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            if self.wrong_record_count() {
+                self.record_calls.push(match message.as_slice() {
+                    b"unconsumed record fields" => "remainder failure",
+                    b"invalid persistent value" => "generic failure",
+                    _ => "unexpected failure",
+                });
+                return match self.stage {
+                    Stage::RecordLeaveFailure => Err(NC_E_BUSY),
+                    _ => Ok(()),
+                };
+            }
+            if let Some(status) = self.failed {
+                return Err(status);
+            }
+            let status = self.inner.fail(status, message).into_result().err().unwrap_or(NC_E_INVALID_ARG);
+            self.failed = Some(status);
+            Err(status)
+        })
     }
     /// Delegates to the real NCB session after failure admission.
-    fn finish(&mut self) -> Result<(), NcStatus> {
-        if self.wrong_record_count() {
-            self.record_calls.push("finish");
-        }
-        self.inject(Stage::Finish)?;
-        self.inner.finish()
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            if self.wrong_record_count() {
+                self.record_calls.push("finish");
+            }
+            self.inject(Stage::Finish)?;
+            self.inner.finish().into_result()
+        })
     }
 }

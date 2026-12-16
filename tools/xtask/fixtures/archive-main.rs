@@ -4,7 +4,7 @@ use neocogi_com_sdk::{com_object, NcStatus};
 /// Concrete implementation for a generated counter call in an archive-only assembly.
 struct Value;
 impl Counter for Value {
-    fn read(&self) -> Result<u32, NcStatus> { Ok(42) }
+    fn read(&self) -> u32 { 42 }
 }
 #[neocogi_com_sdk::plugin(name = "proof.archive.implementation")]
 /// Acquire the consumer's implementation through the generated runtime contract.
@@ -18,9 +18,9 @@ fn main() {
     // SAFETY: this extracted-only consumer links its complete implementation graph.
     let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let counter = plugin.acquire_root::<CounterAbi>().unwrap();
-    assert_eq!(counter.read(), Ok(42));
+    assert_eq!(counter.read(), 42);
     assert_eq!(runtime.abi_version(), neocogi_com_sdk::NC_COM_ABI_VERSION);
     assert_eq!(neocogi_com_host::initialize_runtime().plugins().unwrap().len(), 1);
-    assert_eq!(counter.read(), Ok(42));
+    assert_eq!(counter.read(), 42);
     println!("archive host: value=42; plugins=1");
 }

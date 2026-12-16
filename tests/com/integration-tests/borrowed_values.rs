@@ -4,7 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{com_object, ComBox, NcStatus, NcValueRef};
+use neocogi_com_sdk::{ComResult, com_object, ComBox, NcStatus, NcValueRef};
 use std::sync::LazyLock;
 
 extern crate self as fixture_borrowed_values;
@@ -19,15 +19,19 @@ struct Receiver {
 
 impl IValueReceiver for Receiver {
     /// Decode before publishing so the only retained state owns its backing data.
-    fn retain(&mut self, value: NcValueRef<'_, Message>) -> Result<(), NcStatus> {
-        self.saved = Some(value.to_owned()?);
-        Ok(())
+    fn retain(&mut self, value: NcValueRef<'_, Message>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            self.saved = Some(value.to_owned()?);
+            Ok(())
+        })
     }
 
     /// Compare owned values without handing internal storage back across the ABI.
-    fn matches(&self, expected: NcValueRef<'_, Message>) -> Result<bool, NcStatus> {
-        let expected = expected.to_owned()?;
-        Ok(self.saved.as_ref().is_some_and(|saved| saved.entries == expected.entries))
+    fn matches(&self, expected: NcValueRef<'_, Message>) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            let expected = expected.to_owned()?;
+            Ok(self.saved.as_ref().is_some_and(|saved| saved.entries == expected.entries))
+        })
     }
 }
 
@@ -43,16 +47,16 @@ fn owned_message_outlives_producer_guard_and_source() {
     let expected = Message {
         entries: vec!["first".into(), "second".into()],
     };
-    assert!(!receiver.matches(NcValueRef::new(&expected).unwrap()).unwrap());
+    assert!(!receiver.matches(NcValueRef::new(&expected).unwrap()).into_result().unwrap());
     {
         let mut source = expected.clone();
-        receiver.retain(NcValueRef::new(&source).unwrap()).unwrap();
+        receiver.retain(NcValueRef::new(&source).unwrap()).into_result().unwrap();
         // The call has consumed its guard. Mutating and dropping the source must
         // not change either the receiver's sequence or its nested string storage.
         source.entries[0].replace_range(.., "changed");
         source.entries.clear();
     }
-    assert!(receiver.matches(NcValueRef::new(&expected).unwrap()).unwrap());
+    assert!(receiver.matches(NcValueRef::new(&expected).unwrap()).into_result().unwrap());
 }
 
 /// Static application data still needs temporary producer wire storage per call.
@@ -64,8 +68,8 @@ fn static_source_is_allowed_without_granting_a_static_receiver_borrow() {
     // The restriction belongs to COM parameter declarations. A producer guard
     // may carry a static source lifetime while it owns temporary wire storage.
     let guard: NcValueRef<'static, Message> = NcValueRef::new(&*SOURCE).unwrap();
-    receiver.retain(guard).unwrap();
-    assert!(receiver.matches(NcValueRef::new(&*SOURCE).unwrap()).unwrap());
+    receiver.retain(guard).into_result().unwrap();
+    assert!(receiver.matches(NcValueRef::new(&*SOURCE).unwrap()).into_result().unwrap());
 }
 
 /// Empty and repeated calls each acquire a complete replacement independent of prior guards.
@@ -76,8 +80,8 @@ fn empty_and_repeated_messages_replace_owned_state() {
         let expected = Message { entries };
         {
             let source = expected.clone();
-            receiver.retain(NcValueRef::new(&source).unwrap()).unwrap();
+            receiver.retain(NcValueRef::new(&source).unwrap()).into_result().unwrap();
         }
-        assert!(receiver.matches(NcValueRef::new(&expected).unwrap()).unwrap());
+        assert!(receiver.matches(NcValueRef::new(&expected).unwrap()).into_result().unwrap());
     }
 }

@@ -128,8 +128,8 @@ fn printed_object_bindings_keep_storage_and_support_names_private() {
         generated += &format!(
             r#"
             impl<Result> IValue for {name}<Result> {{
-                fn value(&self) -> ::core::result::Result<u32, NcStatus> {{
-                    ::core::result::Result::Ok(self.value)
+                fn value(&self) -> u32 {{
+                    self.value
                 }}
             }}
         "#
@@ -139,12 +139,12 @@ fn printed_object_bindings_keep_storage_and_support_names_private() {
         #[test]
         fn printed_implementations_execute_real_calls() {
             let shared = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Shared { value: 73, _state: () });
-            assert_eq!(shared.value(), ::core::result::Result::Ok(73));
+            assert_eq!(shared.value(), 73);
             let exclusive = neocogi_com_sdk::ComBox::<neocogi_com_sdk::IUnknown>::new(Exclusive { value: 91, _state: () });
             let projection = exclusive.query_ref::<IValueAbi>().unwrap();
-            assert_eq!(projection.value(), ::core::result::Result::Ok(91));
+            assert_eq!(projection.value(), 91);
             let owner = exclusive.query::<IValueAbi>().unwrap();
-            assert_eq!(owner.value(), ::core::result::Result::Ok(91));
+            assert_eq!(owner.value(), 91);
         }
     "#;
     fs::write(consumer.directory.path().join("src/lib.rs"), generated).unwrap();

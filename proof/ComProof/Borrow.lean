@@ -444,8 +444,8 @@ theorem shared_no_writer (valid : Valid context .shared place mode tree)
           simpa [claims] using And.intro (childIH childValid) (olderIH olderValid)
   | writing => cases valid
 
-/-- A shared-only tree can be used under an exclusive source that has lent out
-shared references. The caller gets the original authority back after it drains. -/
+/-- A shared-only tree can be used under a mutable reference with outstanding
+shared reborrows. The original mutable reference becomes usable when those reborrows end. -/
 theorem shared_valid_under (valid : Valid context .shared place mode tree) :
     Valid context access place mode tree := by
   cases valid with

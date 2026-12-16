@@ -78,6 +78,7 @@ module Wire =
     /// distinguishes WrongIdentity from StaleDigest. Native errors use magnitudes.
     type Error =
         | Native of uint32
+        | Application of int32
         | MalformedPair
         | InvalidTag
         | MissingIdentity
@@ -194,6 +195,13 @@ module Wire =
             | RequiredBoxed read -> Some (Boxed (read ()))
             | RequiredWeak read -> Some (WeakShared (read ()))
         readResult (classifyNativeStatus status) readSelected (Option.map Owned >> Accepted)
+
+    /// A native failure leaves the tag unread. Only the selected arm is initialized.
+    let completeMethodResult status readTag readOk readErr =
+        readResult (classifyNativeStatus status) readTag (function
+            | 0L -> readOk ()
+            | 1L -> Rejected (Application (readErr ()), None)
+            | _ -> Rejected (InvalidTag, None))
 
     let completeTaggedShared status readTag readOwner =
         readResult (classifyNativeStatus status) readTag (function
@@ -1729,6 +1737,17 @@ module WireExamples =
         for slot in [Wire.RequiredShared unread; Wire.RequiredBoxed unread; Wire.RequiredWeak unread; Wire.OptionalShared unread] do
             check "negative method status gates every owner slot"
                 (Output.complete (Wire.completeNativeOwner -4 slot) [unreachable] = Output.Failure (Output.Error.Result (Wire.Native 4u), None))
+        check "negative method status skips the result tag"
+            (Wire.completeMethodResult -4 unread unread unread = Wire.Rejected (Wire.Native 4u, None))
+        check "invalid method tag skips both payloads"
+            (Wire.completeMethodResult 0 (fun () -> 9L) unread unread = Wire.Rejected (Wire.InvalidTag, None))
+        check "the success arm preserves owner cleanup on late failure"
+            (Output.complete (Wire.completeMethodResult 1 (fun () -> 0L) (fun () -> sharedResult) unread) [countError] =
+               Output.Failure (Output.Error.CountOutOfRange, Some token))
+        for status in [-4; 0; 1] do
+            check "a delivered application error skips every buffer and preserves the status"
+                (Output.complete (Wire.completeMethodResult 0 (fun () -> 1L) unread (fun () -> status)) [unreachable] =
+                   Output.Failure (Output.Error.Result (Wire.Application status), None))
         // The active tag selects the output after native success. A unit
         // variant still completes both companion prefixes.
         let absent = Wire.completeTaggedShared 1 (fun () -> 0L) unread

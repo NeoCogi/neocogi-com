@@ -16,12 +16,20 @@ fn main() {
         panic!("observed must return a closed enum")
     };
     let id = module.declaration(returned.segments.last().unwrap()).unwrap().id;
+    // Derive the Rust specialization name from the bound input so a rename
+    // of the test enum cannot leave a stale specialization ID in the fixture.
+    let read = capability.methods.iter().find(|method| method.name == "read_borrow").unwrap();
+    let neocogi_idl::IdlType::Named(input) = &read.parameters[0].ty else {
+        panic!("read_borrow must take a closed enum")
+    };
     let mut bindings = neocogi_idl::generate_rust(&graph, "nc.tests.native_c_abi").unwrap();
+    bindings.push_str(&format!("pub use {} as NativeBorrow;\n", input.rust_path()));
     let uuid = id.to_string().replace('-', "");
     bindings.push_str(&format!("pub type OptionalValueBorrow = __nc_idl_type_definition_0_{uuid}_wire;\n"));
     std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("contracts.rs"), bindings).unwrap();
 
     println!("cargo:rerun-if-changed=native/caller.c");
+    println!("cargo:rerun-if-changed=native/method_result.h");
     println!("cargo:rerun-if-changed=native/abi_fixture.h");
     println!("cargo:rerun-if-changed=native/shared_object.c");
     println!("cargo:rerun-if-changed=native/shared_object.h");

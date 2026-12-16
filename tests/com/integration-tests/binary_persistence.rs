@@ -266,33 +266,36 @@ fn owning_ncb_reports_output_allocation_refusal() {
         let probe = Probe::start(Some(ordinal));
         let creation = format.create_serializer(64, 16, 8, 32);
         let report = probe.finish();
-        assert_eq!(creation.err(), Some(NC_E_OUT_OF_MEMORY));
+        assert_eq!(creation.into_result().err(), Some(NC_E_OUT_OF_MEMORY));
         assert_eq!(report.denied, 1);
 
         let probe = Probe::start(Some(ordinal));
         let creation = format.create_deserializer(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, &bytes), 64, 16, 8, 32);
         let report = probe.finish();
-        assert_eq!(creation.err(), Some(NC_E_OUT_OF_MEMORY));
+        assert_eq!(creation.into_result().err(), Some(NC_E_OUT_OF_MEMORY));
         assert_eq!(report.denied, 1);
     }
 
-    let mut writer = format.create_serializer(64, 16, 8, 32).unwrap();
+    let mut writer = format.create_serializer(64, 16, 8, 32).into_result().unwrap();
     let probe = Probe::start(Some(1));
     let write = writer.serialize_u64(8);
     let report = probe.finish();
-    assert_eq!(write, Err(NC_E_OUT_OF_MEMORY));
+    assert_eq!(write, neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_MEMORY));
     assert_eq!(report.denied, 1);
-    assert_eq!(writer.finish(), Err(NC_E_OUT_OF_MEMORY));
+    assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_MEMORY));
 
     let diagnostic = writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-    let metadata = diagnostic.metadata().unwrap();
+    let metadata = diagnostic.metadata().into_result().unwrap();
     assert_eq!(metadata.status, NC_E_OUT_OF_MEMORY);
     assert_eq!(metadata.byte_offset, 4);
     let mut message = NcOutputBuffer::<u8>::new();
     let len = metadata.message_len as usize;
-    diagnostic.copy_message(message.output(0, len)).unwrap();
+    diagnostic.copy_message(message.output(0, len)).into_result().unwrap();
     assert_eq!(message.into_vec(), b"output allocation failed");
-    assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Err(NC_E_INVALID_ARG));
+    assert_eq!(
+        writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(),
+        neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
+    );
 }
 
 #[test]
@@ -302,12 +305,15 @@ fn json_opens_a_parsed_sequence_without_replacing_its_storage() {
     use neocogi_com_sdk::NcCopyFromBufferOffset;
 
     let factory = json::factory();
-    let mut reader = factory.create_deserializer(NcCopyFromBufferOffset::new(0, b"[1,2,3]"), 128, 16, 8, 32).unwrap();
-    reader.enter_value().unwrap();
+    let mut reader = factory
+        .create_deserializer(NcCopyFromBufferOffset::new(0, b"[1,2,3]"), 128, 16, 8, 32)
+        .into_result()
+        .unwrap();
+    reader.enter_value().into_result().unwrap();
     let probe = Probe::start(Some(0));
     let count = reader.read_sequence();
     let report = probe.finish();
-    assert_eq!(count, Ok(3));
+    assert_eq!(count, neocogi_com_sdk::ComResult::Ok(3));
     assert_eq!(report.attempts, 0);
 }
 
@@ -323,53 +329,55 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
         let bytes = br#"{"z":{"$map":[["line\n\uD834\uDD1E",{"$case":"Ready","$value":{"$some":[7]}}]]},"a":42}"#;
         let text = |name: &'static str| neocogi_com_sdk::NcCopyFromBufferOffset::new(0, name.as_bytes());
         let mut reader = format.deserializer(bytes)?;
-        reader.enter_value()?;
-        if reader.read_record(2)? != 2 || !reader.field(text("z"))? {
+        reader.enter_value().into_result()?;
+        if reader.read_record(2).into_result()? != 2 || !reader.field(text("z")).into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.enter_value()?;
-        if reader.read_map()? != 1 {
+        reader.enter_value().into_result()?;
+        if reader.read_map().into_result()? != 1 {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.enter_value()?;
-        let width = reader.string_len()? as usize;
+        reader.enter_value().into_result()?;
+        let width = reader.string_len().into_result()? as usize;
         let mut slots = [core::mem::MaybeUninit::uninit(); 24];
         let mut copied = 0;
         if width > slots.len() {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.copy_string(neocogi_com_sdk::NcOutput::from_slots(0, &mut slots[..width], &mut copied)?)?;
+        reader
+            .copy_string(neocogi_com_sdk::NcOutput::from_slots(0, &mut slots[..width], &mut copied)?)
+            .into_result()?;
         if copied != width {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.leave_value()?;
-        reader.enter_value()?;
-        if !reader.variant_is(0, text("Ready"), true)? {
+        reader.leave_value().into_result()?;
+        reader.enter_value().into_result()?;
+        if !reader.variant_is(0, text("Ready"), true).into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.enter_value()?;
-        if !reader.read_option()? {
+        reader.enter_value().into_result()?;
+        if !reader.read_option().into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.enter_value()?;
-        if reader.read_sequence()? != 1 {
+        reader.enter_value().into_result()?;
+        if reader.read_sequence().into_result()? != 1 {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.enter_value()?;
-        let mapped = reader.deserialize_u16()?;
-        reader.leave_value()?;
-        reader.leave_value()?; // sequence
-        reader.leave_value()?; // option
-        reader.leave_value()?; // variant
-        reader.leave_value()?; // map
-        if !reader.field(text("a"))? {
+        reader.enter_value().into_result()?;
+        let mapped = reader.deserialize_u16().into_result()?;
+        reader.leave_value().into_result()?;
+        reader.leave_value().into_result()?; // sequence
+        reader.leave_value().into_result()?; // option
+        reader.leave_value().into_result()?; // variant
+        reader.leave_value().into_result()?; // map
+        if !reader.field(text("a")).into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
-        reader.enter_value()?;
-        let scalar = reader.deserialize_u16()?;
-        reader.leave_value()?;
-        reader.leave_value()?; // record
-        reader.finish()?;
+        reader.enter_value().into_result()?;
+        let scalar = reader.deserialize_u16().into_result()?;
+        reader.leave_value().into_result()?;
+        reader.leave_value().into_result()?; // record
+        reader.finish().into_result()?;
         Ok((mapped, scalar))
     }
 
@@ -412,44 +420,44 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
 
     // A present name is kept in the parent members, even while its value is consumed.
     let mut reader = format.deserializer(br#"{"a.b":7}"#).unwrap();
-    reader.enter_value().unwrap();
-    reader.read_record(1).unwrap();
+    reader.enter_value().into_result().unwrap();
+    reader.read_record(1).into_result().unwrap();
     let probe = Probe::start(Some(0));
     let selected = reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b"));
     assert_eq!(probe.finish().attempts, 0);
-    assert_eq!(selected, Ok(true));
-    reader.enter_value().unwrap();
-    assert_eq!(reader.deserialize_bool(), Err(NC_E_INVALID_ARG));
+    assert_eq!(selected, neocogi_com_sdk::ComResult::Ok(true));
+    reader.enter_value().into_result().unwrap();
+    assert_eq!(reader.deserialize_bool(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     let diagnostic = reader.query_ref::<neocogi_com_sdk::serialization::ISerializationDiagnosticsAbi>().unwrap();
     let mut path = NcOutputBuffer::<u8>::new();
-    let length = diagnostic.metadata().unwrap().path_len as usize;
-    diagnostic.copy_path(path.output(0, length)).unwrap();
+    let length = diagnostic.metadata().into_result().unwrap().path_len as usize;
+    diagnostic.copy_path(path.output(0, length)).into_result().unwrap();
     assert_eq!(path.into_vec(), br#"$["a.b"]"#);
 
     let mut writer = format.serializer().unwrap();
-    writer.write_record(2).unwrap();
+    writer.write_record(2).into_result().unwrap();
     let key = neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"x");
-    writer.field(key).unwrap();
-    writer.serialize_u16(7).unwrap();
+    writer.field(key).into_result().unwrap();
+    writer.serialize_u16(7).into_result().unwrap();
     let probe = Probe::start(Some(0));
     let duplicate = writer.field(key);
     assert_eq!(probe.finish().attempts, 0);
-    assert_eq!(duplicate, Err(NC_E_INVALID_ARG));
-    assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+    assert_eq!(duplicate, neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
 
     let mut reader = format.deserializer(br#"{"a.b":7}"#).unwrap();
-    reader.enter_value().unwrap();
-    reader.read_record(1).unwrap();
-    assert!(reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b")).unwrap());
-    reader.enter_value().unwrap();
+    reader.enter_value().into_result().unwrap();
+    reader.read_record(1).into_result().unwrap();
+    assert!(reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b")).into_result().unwrap());
+    reader.enter_value().into_result().unwrap();
     let mut path = NcOutputBuffer::from_vec(Vec::with_capacity(24));
     let probe = Probe::start(Some(0));
     let type_error = reader.deserialize_bool();
     let copied = reader
         .query_ref::<neocogi_com_sdk::serialization::ISerializationDiagnosticsAbi>()
-        .and_then(|diagnostic| diagnostic.copy_path(path.output(0, 24)));
+        .and_then(|diagnostic| diagnostic.copy_path(path.output(0, 24)).into_result());
     assert!(probe.finish().denied >= 2);
-    assert_eq!(type_error, Err(NC_E_INVALID_ARG));
+    assert_eq!(type_error, neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     assert_eq!(copied, Ok(1));
     assert_eq!(path.as_slice(), b"$");
 }
@@ -465,8 +473,8 @@ fn codec_diagnostics_use_static_fallback_after_continued_refusal() {
 
     fn details<I: ComInterface>(source: &ComBox<I>, message: &mut NcOutputBuffer<u8>) -> Result<DiagnosticInfo, NcStatus> {
         let diagnostics = source.query_ref::<ISerializationDiagnosticsAbi>()?;
-        let info = diagnostics.metadata()?;
-        diagnostics.copy_message(message.output(0, 64))?;
+        let info = diagnostics.metadata().into_result()?;
+        diagnostics.copy_message(message.output(0, 64)).into_result()?;
         Ok(info)
     }
 
@@ -479,10 +487,10 @@ fn codec_diagnostics_use_static_fallback_after_continued_refusal() {
         ),
     ] {
         let mut writer = format.serializer().unwrap();
-        writer.serialize_u16(7).unwrap();
+        writer.serialize_u16(7).into_result().unwrap();
         let mut reader = format.deserializer(bytes).unwrap();
-        reader.enter_value().unwrap();
-        reader.deserialize_u16().unwrap();
+        reader.enter_value().into_result().unwrap();
+        reader.deserialize_u16().into_result().unwrap();
         let mut write_message = NcOutputBuffer::from_vec(Vec::with_capacity(64));
         let mut read_message = NcOutputBuffer::from_vec(Vec::with_capacity(64));
         let text = neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"optional rich application detail");
@@ -492,16 +500,16 @@ fn codec_diagnostics_use_static_fallback_after_continued_refusal() {
         let writer_details = details(&writer, &mut write_message);
         let reader_details = details(&reader, &mut read_message);
         assert!(probe.finish().denied >= 2);
-        assert_eq!(writer_status, Err(NC_E_CLOSED));
-        assert_eq!(reader_status, Err(NC_E_CLOSED));
+        assert_eq!(writer_status, neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
+        assert_eq!(reader_status, neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
         for (detail, message) in [(writer_details, write_message), (reader_details, read_message)] {
             let detail = detail.unwrap();
             assert_eq!(detail.status, NC_E_CLOSED);
             assert_eq!(detail.byte_offset, offset);
             assert_eq!(message.as_slice(), b"invalid persistent value");
         }
-        assert_eq!(writer.finish(), Err(NC_E_CLOSED));
-        assert_eq!(reader.finish(), Err(NC_E_CLOSED));
+        assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
+        assert_eq!(reader.finish(), neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
     }
 }
 
@@ -518,12 +526,15 @@ fn ncb_schema_messages_use_explicit_statuses() {
         ("length exceeds u32", NC_E_INVALID_ARG),
         ("custom limit diagnostic", NC_E_INVALID_ARG),
     ] {
-        let mut writer = format.create_serializer(64, 16, 8, 32).unwrap();
-        assert_eq!(writer.fail(status, NcCopyFromBufferOffset::new(0, message.as_bytes())), Err(status));
+        let mut writer = format.create_serializer(64, 16, 8, 32).into_result().unwrap();
+        assert_eq!(
+            writer.fail(status, NcCopyFromBufferOffset::new(0, message.as_bytes())),
+            neocogi_com_sdk::ComResult::Err(status)
+        );
         let diagnostic = writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        assert_eq!(diagnostic.metadata().unwrap().status, status);
+        assert_eq!(diagnostic.metadata().into_result().unwrap().status, status);
         let mut copied = NcOutputBuffer::<u8>::new();
-        diagnostic.copy_message(copied.output(0, message.len())).unwrap();
+        diagnostic.copy_message(copied.output(0, message.len())).into_result().unwrap();
         assert_eq!(copied.into_vec(), message.as_bytes());
     }
 }

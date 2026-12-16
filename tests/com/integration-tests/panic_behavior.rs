@@ -4,7 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, com_object};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Output};
 
@@ -20,7 +20,7 @@ test_contracts::panic_behavior!();
 pub struct PanickingObject;
 
 impl IPanics for PanickingObject {
-    fn panic_now(&self) -> Result<(), NcStatus> {
+    fn panic_now(&self) {
         panic!("intentional panic through generated ABI thunk")
     }
 }
@@ -29,9 +29,7 @@ impl IPanics for PanickingObject {
 pub struct DropPanickingObject;
 
 impl IDropPanics for DropPanickingObject {
-    fn touch(&self) -> Result<(), NcStatus> {
-        Ok(())
-    }
+    fn touch(&self) {}
 }
 
 impl Drop for DropPanickingObject {

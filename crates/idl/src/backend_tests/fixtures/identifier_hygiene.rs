@@ -18,13 +18,13 @@ mod keyword_dispatch {
     struct Keywords;
 
     impl IKeywordNames for Keywords {
-        fn raw(&self, macro_rules: KeywordRecord, union: KeywordChoice) -> Result<KeywordRecord, NcStatus> {
+        fn raw(&self, macro_rules: KeywordRecord, union: KeywordChoice) -> KeywordRecord {
             assert!(macro_rules.union);
             assert_eq!((macro_rules.generation, macro_rules.gen_value), (11, 101));
             let KeywordChoice::Named { safe, raw } = union;
             assert!(safe);
             assert_eq!(raw, 1009);
-            Ok(KeywordRecord { union: safe, generation: macro_rules.generation + raw, gen_value: macro_rules.gen_value + 1 })
+            KeywordRecord { union: safe, generation: macro_rules.generation + raw, gen_value: macro_rules.gen_value + 1 }
         }
     }
 
@@ -35,7 +35,7 @@ mod keyword_dispatch {
         let result = implementation.raw(
             KeywordRecord { union: true, generation: 11, gen_value: 101 },
             KeywordChoice::Named { safe: true, raw: 1009 },
-        ).unwrap();
+        );
         assert!(result.union);
         assert_eq!((result.generation, result.gen_value), (1020, 102));
     }
@@ -68,21 +68,21 @@ mod capability_dispatch {
     macro_rules! implement {
         ($implementation:ty) => {
             impl ICapability for $implementation {
-                fn weak_capability(&self) -> Result<ComWeak<ICapabilityAbi>, NcStatus> {
+                fn weak_capability(&self) -> neocogi_com_sdk::ComResult<ComWeak<ICapabilityAbi>, NcStatus> {
                     self.calls.fetch_add(1, Ordering::Relaxed);
-                    Err(NC_E_CLOSED)
+                    neocogi_com_sdk::ComResult::Err(NC_E_CLOSED)
                 }
-                fn clone_value(&self) -> Result<u32, NcStatus> {
+                fn clone_value(&self) -> u32 {
                     self.calls.fetch_add(1, Ordering::Relaxed);
-                    Ok(42)
+                    42
                 }
-                fn raw_value(&self) -> Result<u32, NcStatus> {
+                fn raw_value(&self) -> u32 {
                     self.calls.fetch_add(1, Ordering::Relaxed);
-                    Ok(64)
+                    64
                 }
-                fn helper_names(&self, clone: u32, downgrade: u32, query: u32) -> Result<u32, NcStatus> {
+                fn helper_names(&self, clone: u32, downgrade: u32, query: u32) -> u32 {
                     self.calls.fetch_add(1, Ordering::Relaxed);
-                    Ok(clone + downgrade + query)
+                    clone + downgrade + query
                 }
             }
         };
@@ -97,10 +97,10 @@ mod capability_dispatch {
         macro_rules! check {
             ($receiver:expr) => {{
                 let receiver = $receiver;
-                assert_eq!(receiver.weak_capability().unwrap_err(), NC_E_CLOSED);
-                assert_eq!(receiver.clone_value().unwrap(), 42);
-                assert_eq!(receiver.raw_value().unwrap(), 64);
-                assert_eq!(receiver.helper_names(1, 20, 300).unwrap(), 321);
+                assert_eq!(receiver.weak_capability().into_result().unwrap_err(), NC_E_CLOSED);
+                assert_eq!(receiver.clone_value(), 42);
+                assert_eq!(receiver.raw_value(), 64);
+                assert_eq!(receiver.helper_names(1, 20, 300), 321);
             }};
         }
         let calls = Arc::new(AtomicUsize::new(0));
@@ -123,17 +123,17 @@ mod tests {
     /// Echoes copied values and inspects an owned value received through COM.
     struct Echo;
     impl IValues for Echo {
-        fn record(&self, value: Record) -> Result<Record, NcStatus> {
-            Ok(value)
+        fn record(&self, value: Record) -> Record {
+            value
         }
-        fn choice(&self, value: Choice) -> Result<Choice, NcStatus> {
-            Ok(value)
+        fn choice(&self, value: Choice) -> Choice {
+            value
         }
-        fn owned(&self, value: NcValueRef<'_, Owned>) -> Result<u32, NcStatus> {
-            let value = value.to_owned()?;
+        fn owned(&self, value: NcValueRef<'_, Owned>) -> u32 {
+            let value = value.to_owned().unwrap();
             assert_eq!(value.budget, "budget is application data");
             assert_eq!(value.storage[0].raw_0, 73);
-            Ok(value.raw_0 as u32)
+            value.raw_0 as u32
         }
     }
 
@@ -158,9 +158,9 @@ mod tests {
     #[test]
     fn copied_fields_and_enum_alternatives_round_trip() {
         let echo = ::neocogi_com_sdk::ComArc::<IValuesAbi>::new(Echo);
-        check(echo.record(record()).unwrap());
+        check(echo.record(record()));
         for source in [Choice::Named { first: true, raw_0: 73, budget: 109 }, Choice::Tuple(record()), Choice::Empty] {
-            match echo.choice(source).unwrap() {
+            match echo.choice(source) {
                 Choice::Named { first, raw_0, budget } => {
                     assert!(first);
                     assert_eq!((raw_0, budget), (73, 109));
@@ -186,7 +186,7 @@ mod tests {
             storage: vec![record()],
         };
         let echo = ::neocogi_com_sdk::ComArc::<IValuesAbi>::new(Echo);
-        assert_eq!(echo.owned(NcValueRef::new(&value).unwrap()).unwrap(), 73);
+        assert_eq!(echo.owned(NcValueRef::new(&value).unwrap()), 73);
         let decoded = NcValueRef::new(&value).unwrap().to_owned().unwrap();
         assert!(decoded.first);
         assert_eq!(decoded.raw_0, 73);
@@ -243,16 +243,16 @@ mod tests {
     /// A local Option remains an application type in the implementation signature.
     struct Shadow;
     impl super::shadow::IShadow for Shadow {
-        fn echo(&self, value: u32, other: super::shadow::Option) -> Result<u32, NcStatus> {
+        fn echo(&self, value: u32, other: super::shadow::Option) -> u32 {
             assert!(other.enabled);
-            Ok(value)
+            value
         }
-        fn flags(&self, value: super::shadow::Flags) -> Result<u8, NcStatus> {
-            Ok(value.raw())
+        fn flags(&self, value: super::shadow::Flags) -> neocogi_com_sdk::ComResult<u8, NcStatus> {
+            neocogi_com_sdk::ComResult::Ok(value.raw())
         }
-        fn typed(&self, input: super::shadow::T, other: super::shadow::M) -> Result<super::shadow::T, NcStatus> {
+        fn typed(&self, input: super::shadow::T, other: super::shadow::M) -> super::shadow::T {
             assert_eq!(other.value, 91);
-            Ok(input)
+            input
         }
     }
 
@@ -263,12 +263,12 @@ mod tests {
         };
         assert!(NcValueRef::new(&value).unwrap().to_owned().unwrap().value.enabled);
         let shadow = ::neocogi_com_sdk::ComArc::<super::shadow::IShadowAbi>::new(Shadow);
-        assert_eq!(shadow.echo(73, value.value), Ok(73));
+        assert_eq!(shadow.echo(73, value.value), 73);
         let flags = super::shadow::Flags::ENABLED | super::shadow::Flags::VISIBLE;
         assert_eq!(flags, super::shadow::Flags::KNOWN_BITS);
-        assert_eq!(shadow.flags(flags).unwrap(), 3);
-        assert_eq!(shadow.flags(super::shadow::Flags::from_raw(4)), Err(NC_E_INVALID_TAG));
-        assert_eq!(shadow.typed(super::shadow::T { value: 73 }, super::shadow::M { value: 91 }).unwrap().value, 73);
+        assert_eq!(shadow.flags(flags).into_result().unwrap(), 3);
+        assert_eq!(shadow.flags(super::shadow::Flags::from_raw(4)), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_TAG));
+        assert_eq!(shadow.typed(super::shadow::T { value: 73 }, super::shadow::M { value: 91 }).value, 73);
         assert_eq!(NcValueRef::new(&flags).unwrap().to_owned().unwrap(), flags);
         assert_eq!(super::shadow::State::Ready.canonical_name(), Some("ready"));
         assert_eq!(super::shadow::State::from_raw(255).canonical_name(), None);
@@ -283,29 +283,30 @@ mod tests {
             mut result: NcOutputWriter<'_, Record>,
             this: NcCopyFromBufferOffset<'_, Record>,
             object: u32,
-        ) -> Result<u32, NcStatus> {
+        ) -> ComResult<u32, NcStatus> {
             check(this.as_slice()[0]);
             assert_eq!((status.offset(), result.offset(), this.offset()), (3, 5, 7));
-            status.push(this.as_slice()[0])?;
-            result.push(this.as_slice()[0])?;
-            Ok(object)
+            ComResult::from_fn(|| {
+                status.push(this.as_slice()[0])?;
+                result.push(this.as_slice()[0])?;
+                Ok(object)
+            })
         }
-        fn scalars(&self, this: u32, object: u32, result: u32, status: u32) -> Result<u32, NcStatus> {
-            Ok(this + 10 * object + 100 * result + 1000 * status)
+        fn scalars(&self, this: u32, object: u32, result: u32, status: u32) -> u32 {
+            this + 10 * object + 100 * result + 1000 * status
         }
     }
 
     #[test]
     fn positional_arguments_keep_outputs_and_metadata() {
         let object = ::neocogi_com_sdk::ComArc::<IArgumentsAbi>::new(Arguments);
-        assert_eq!(object.scalars(1, 2, 3, 4).unwrap(), 4321);
+        assert_eq!(object.scalars(1, 2, 3, 4), 4321);
         let mut status = neocogi_com_sdk::NcOutputBuffer::new();
         let mut result = neocogi_com_sdk::NcOutputBuffer::new();
         assert_eq!(
             object
-                .buffers(status.output(3, 1), result.output(5, 1), NcCopyFromBufferOffset::new(7, &[record()]), 89)
-                .unwrap(),
-            89
+                .buffers(status.output(3, 1), result.output(5, 1), NcCopyFromBufferOffset::new(7, &[record()]), 89),
+            ComResult::Ok(89)
         );
         check(status[0]);
         check(result[0]);
@@ -330,8 +331,8 @@ mod private_arguments {
     /// Single owner returned on rejection and destroyed on successful consumption.
     struct Token;
     impl IToken for Token {
-        fn value(&self) -> Result<u32, NcStatus> {
-            Ok(73)
+        fn value(&self) -> u32 {
+            73
         }
     }
     #[com_object(IParameters)]
@@ -350,7 +351,7 @@ mod private_arguments {
             __nc_arg_0_offset: u32,
             __nc_arg_0_len: u32,
             __nc_arg_0_ptr: u32,
-        ) -> Result<u32, NcStatus> {
+        ) -> u32 {
             assert_eq!(data.offset(), 9);
             assert_eq!(data.as_slice(), &[true, false]);
             assert_eq!((__nc_data_values, __nc_data_offset, __nc_data_len, __nc_data_ptr), (1, 2, 3, 4));
@@ -358,12 +359,12 @@ mod private_arguments {
                 (__nc_arg_0, __nc_arg_0_values, __nc_arg_0_offset, __nc_arg_0_len, __nc_arg_0_ptr),
                 (5, 6, 7, 8, 9)
             );
-            Ok(73)
+            73
         }
-        fn owner(&self, status: neocogi_com_sdk::ComBox<ITokenAbi>, result: bool) -> Result<u32, NcStatus> {
+        fn owner(&self, status: neocogi_com_sdk::ComBox<ITokenAbi>, result: bool) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
             match result {
-                true => Ok(status.value().unwrap()),
-                false => Err(NC_E_INVALID_ARG),
+                true => neocogi_com_sdk::ComResult::Ok(status.value()),
+                false => neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG),
             }
         }
     }
@@ -371,12 +372,11 @@ mod private_arguments {
     fn buffer_helpers_and_owning_rejection_are_independent_of_parameter_names() {
         let implementation = ::neocogi_com_sdk::ComArc::<IParametersAbi>::new(Parameters);
         assert_eq!(
-            implementation.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9),
-            Ok(73)
+            implementation.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9), 73
         );
         let token = || ::neocogi_com_sdk::ComBox::<ITokenAbi>::new(Token);
-        assert_eq!(implementation.owner(token(), false), Err(NC_E_INVALID_ARG));
-        assert_eq!(implementation.owner(token(), true).unwrap(), 73);
+        assert_eq!(implementation.owner(token(), false), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+        assert_eq!(implementation.owner(token(), true).into_result().unwrap(), 73);
     }
 }
 
@@ -414,10 +414,9 @@ mod semantic_primitive_shadow {
     struct Echo;
     impl IShadow for Echo {
         fn echo(&self, value: ::core::primitive::u32, other: ::core::primitive::bool)
-            -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus>
-        {
+            -> ::core::primitive::u32 {
             assert!(other);
-            Ok(value + 17)
+            value + 17
         }
     }
 
@@ -429,7 +428,7 @@ mod semantic_primitive_shadow {
         assert_eq!(ABI_FINGERPRINT, super::support_shadow::ABI_FINGERPRINT);
         assert_eq!(IShadowAbi::IDL_INTERFACE.methods[0].returns, MethodType::Value(ValueType::Scalar(ScalarType::U32)));
         let echo = ::neocogi_com_sdk::ComArc::<IShadowAbi>::new(Echo);
-        let result: ::core::primitive::u32 = echo.echo(0xf000_0049, true).unwrap();
+        let result: ::core::primitive::u32 = echo.echo(0xf000_0049, true);
         assert_eq!(result, 0xf000_005a);
     }
 }
@@ -449,7 +448,7 @@ mod primitive_shadow {
             struct Echo;
             macro_rules! echo {
                 ($method:ident, $ty:ty) => {
-                    fn $method(&self, value: $ty) -> ::core::result::Result<$ty, NcStatus> { Ok(value) }
+                    fn $method(&self, value: $ty) -> $ty { value }
                 };
             }
             impl IPrimitives for Echo {
@@ -465,17 +464,15 @@ mod primitive_shadow {
                 echo!(float_word, p::f32);
                 echo!(float_wide, p::f64);
                 fn buffers(&self, text: NcCopyFromBufferOffset<'_, p::u8>, input: NcCopyFromBufferOffset<'_, p::bool>,
-                    mut output: NcOutputWriter<'_, p::bool>) -> ::core::result::Result<p::u32, NcStatus>
-                {
+                    mut output: NcOutputWriter<'_, p::bool>) -> neocogi_com_sdk::ComResult<p::u32, NcStatus> {
                     assert_eq!(text.offset(), 7);
                     assert_eq!(text.as_slice(), b"COM");
                     assert_eq!(input.offset(), 11);
                     assert_eq!(output.offset(), 0);
-                    output.extend_from_slice(input.as_slice())?;
-                    Ok(0xf000_0049)
+                    output.extend_from_slice(input.as_slice()).map(|()| 0xf000_0049).into()
                 }
-                fn record(&self, value: PrimitiveRecord) -> ::core::result::Result<PrimitiveRecord, NcStatus> { Ok(value) }
-                fn choice(&self, value: PrimitiveChoice) -> ::core::result::Result<PrimitiveChoice, NcStatus> { Ok(value) }
+                fn record(&self, value: PrimitiveRecord) -> PrimitiveRecord { value }
+                fn choice(&self, value: PrimitiveChoice) -> PrimitiveChoice { value }
             }
 
             /// Metadata, widths and real dispatch all select compiler-owned types.
@@ -503,23 +500,23 @@ mod primitive_shadow {
                 assert_eq!(input.ty, MethodType::InputBuffer(ValueType::Scalar(S::Bool)));
                 assert_eq!(output.ty, MethodType::OutputBuffer(ValueType::Scalar(S::Bool)));
                 let echo = ::neocogi_com_sdk::ComArc::<IPrimitivesAbi>::new(Echo);
-                assert!(echo.boolean(true).unwrap());
-                assert_eq!(echo.signed_byte(-101).unwrap(), -101);
-                assert_eq!(echo.signed_short(-30001).unwrap(), -30001);
-                assert_eq!(echo.signed_word(-2_000_000_001).unwrap(), -2_000_000_001);
-                assert_eq!(echo.signed_wide(-9_000_000_000_000_001).unwrap(), -9_000_000_000_000_001);
-                assert_eq!(echo.unsigned_byte(201).unwrap(), 201);
-                assert_eq!(echo.unsigned_short(60001).unwrap(), 60001);
-                assert_eq!(echo.unsigned_word(0xf000_0049).unwrap(), 0xf000_0049);
-                assert_eq!(echo.unsigned_wide(0xf000_0000_0000_0049).unwrap(), 0xf000_0000_0000_0049);
-                assert_eq!(echo.float_word(1.25).unwrap(), 1.25);
-                assert_eq!(echo.float_wide(-9.5).unwrap(), -9.5);
+                assert!(echo.boolean(true));
+                assert_eq!(echo.signed_byte(-101), -101);
+                assert_eq!(echo.signed_short(-30001), -30001);
+                assert_eq!(echo.signed_word(-2_000_000_001), -2_000_000_001);
+                assert_eq!(echo.signed_wide(-9_000_000_000_000_001), -9_000_000_000_000_001);
+                assert_eq!(echo.unsigned_byte(201), 201);
+                assert_eq!(echo.unsigned_short(60001), 60001);
+                assert_eq!(echo.unsigned_word(0xf000_0049), 0xf000_0049);
+                assert_eq!(echo.unsigned_wide(0xf000_0000_0000_0049), 0xf000_0000_0000_0049);
+                assert_eq!(echo.float_word(1.25), 1.25);
+                assert_eq!(echo.float_wide(-9.5), -9.5);
                 let input = [true, false, true];
                 let mut output = NcOutputBuffer::new();
                 assert_eq!(echo.buffers(NcCopyFromBufferOffset::new(7, b"COM"),
-                    NcCopyFromBufferOffset::new(11, &input), output.output(0, 3)).unwrap(), 0xf000_0049);
+                    NcCopyFromBufferOffset::new(11, &input), output.output(0, 3)), neocogi_com_sdk::ComResult::Ok(0xf000_0049));
                 assert_eq!(output.as_slice(), input);
-                let record = echo.record(PrimitiveRecord { enabled: true, value: 0xf000_0049 }).unwrap();
+                let record = echo.record(PrimitiveRecord { enabled: true, value: 0xf000_0049 });
                 assert!(record.enabled);
                 assert_eq!(record.value, 0xf000_0049);
                 let choices = [PrimitiveChoice::Named { value: 73 },
@@ -528,7 +525,7 @@ mod primitive_shadow {
                     let wire = encode_inline(&choice).unwrap();
                     let tag: p::i64 = wire.tag;
                     assert_eq!(tag, index as p::i64);
-                    match echo.choice(choice).unwrap() {
+                    match echo.choice(choice) {
                         PrimitiveChoice::Named { value } => assert_eq!(value, 73),
                         PrimitiveChoice::Tuple(value) => { assert!(value.enabled); assert_eq!(value.value, 91); }
                         PrimitiveChoice::Empty => assert_eq!(index, 2),

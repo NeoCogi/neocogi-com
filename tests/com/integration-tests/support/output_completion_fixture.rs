@@ -23,8 +23,8 @@ struct Item {
     drops: Arc<AtomicUsize>,
 }
 impl IItem for Item {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(42)
+    fn value(&self) -> u32 {
+        42
     }
 }
 impl Drop for Item {
@@ -54,7 +54,7 @@ impl IComplete for Receiver {
         mut flags: NcOutputWriter<'_, bool>,
         reject: bool,
         deny_after_entry: bool,
-    ) -> Result<Choice, NcStatus> {
+    ) -> neocogi_com_sdk::ComResult<Choice, NcStatus> {
         if deny_after_entry {
             allocation_probe::deny_remaining();
         }
@@ -66,31 +66,33 @@ impl IComplete for Receiver {
             flags.push(true).unwrap();
         }
         match reject {
-            true => Err(NC_E_INVALID_ARG),
+            true => neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG),
             false => {
                 self.children = [Some(first), Some(second)];
-                Ok(Choice::Filled(Details { flags: [false, true] }))
+                neocogi_com_sdk::ComResult::Ok(Choice::Filled(Details { flags: [false, true] }))
             }
         }
     }
     /// Direct writable integers require neither staging nor output allocation.
-    fn direct(&mut self, first: ComBox<IItemAbi>, mut values: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
-        self.calls.fetch_add(1, SeqCst);
-        if values.offset() == 1 {
-            values.push(33)?;
-            return Err(NC_E_CLOSED);
-        }
-        for _ in 0..values.capacity() {
-            values.push(9).unwrap();
-        }
-        self.children[0] = Some(first);
-        Ok(42)
+    fn direct(&mut self, first: ComBox<IItemAbi>, mut values: NcOutputWriter<'_, u64>) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
+        neocogi_com_sdk::ComResult::from_fn(|| {
+            self.calls.fetch_add(1, SeqCst);
+            if values.offset() == 1 {
+                values.push(33)?;
+                return Err(NC_E_CLOSED);
+            }
+            for _ in 0..values.capacity() {
+                values.push(9)?;
+            }
+            self.children[0] = Some(first);
+            Ok(42)
+        })
     }
     /// Returns a value that exceeds the logical output limit after storing the input.
-    fn excessive(&mut self, first: ComBox<IItemAbi>) -> Result<Excessive, NcStatus> {
+    fn excessive(&mut self, first: ComBox<IItemAbi>) -> neocogi_com_sdk::ComResult<Excessive, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
         self.children[0] = Some(first);
-        Ok(excessive_payload())
+        neocogi_com_sdk::ComResult::Ok(excessive_payload())
     }
 
     /// Stores the moved input and transfers the previous owner after writing short prefixes.
@@ -99,22 +101,24 @@ impl IComplete for Receiver {
         item: ComBox<IItemAbi>,
         mut words: NcOutputWriter<'_, u64>,
         mut flags: NcOutputWriter<'_, bool>,
-    ) -> Result<ComBox<IItemAbi>, NcStatus> {
-        self.calls.fetch_add(1, SeqCst);
-        words.push(37)?;
-        flags.push(true)?;
-        self.children[0].replace(item).ok_or(NC_E_INVALID_ARG)
+    ) -> neocogi_com_sdk::ComResult<ComBox<IItemAbi>, NcStatus> {
+        neocogi_com_sdk::ComResult::from_fn(|| {
+            self.calls.fetch_add(1, SeqCst);
+            words.push(37)?;
+            flags.push(true)?;
+            self.children[0].replace(item).ok_or(NC_E_INVALID_ARG)
+        })
     }
 
     fn visit_input<R>(
         &self,
         item: ComBox<IItemAbi>,
         flags: NcCopyFromBufferOffset<'_, ComOption<()>>,
-        callback: impl for<'borrow> FnOnce(Result<neocogi_com_sdk::ComOption<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
+        callback: impl for<'borrow> FnOnce(neocogi_com_sdk::ComResult<neocogi_com_sdk::ComOption<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
     ) -> R {
         self.calls.fetch_add(1, SeqCst);
         let present = matches!(flags.as_slice().first(), Some(ComOption::Some(())));
-        callback(Ok(present.then(|| item.as_com_ref()).into()))
+        callback(neocogi_com_sdk::ComResult::Ok(present.then(|| item.as_com_ref()).into()))
     }
 }
 
@@ -134,19 +138,21 @@ fn items() -> ([ComBox<IItemAbi>; 2], Arc<AtomicUsize>) {
     ([make(), make()], drops)
 }
 
-/// A failing implementation can write numeric storage while the ordinary result stays untouched.
+/// A delivered error discards the count even if the implementation wrote numeric storage.
 #[test]
-fn failure_discards_prefix_but_leaves_result_slot_unwritten() {
+fn delivered_error_discards_prefix_and_initializes_result() {
     let (mut receiver, calls) = receiver();
     let ([first, spare], drops) = items();
     let raw = receiver.as_com_mut().as_raw();
     let mut word = 0;
     let mut written = 99;
-    let mut result = 17;
+    let mut result = neocogi_com_sdk::NcMethodResult::ok(17);
     // SAFETY: this provides a live exclusive receiver, transfers the boxed argument
     // once, and supplies separate writable wire, count and result storage.
     let status = unsafe { ((*raw.vtable).direct)(raw.object, first, 1, 1, &mut word, &mut written, &mut result) };
-    assert_eq!((status, word, written, result), (NC_E_CLOSED, 33, 0, 17));
+    assert_eq!((status, word, written), (NC_OK, 33, 0));
+    // SAFETY: native success initialized this tagged result.
+    assert_eq!(unsafe { result.take() }, Err(NC_E_CLOSED));
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 1);
     drop(spare);
@@ -160,18 +166,21 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
     let visits = AtomicUsize::new(0);
     let visit = |borrow: neocogi_com_sdk::ComOption<ComRef<'_, IItemAbi>>| {
         visits.fetch_add(1, SeqCst);
-        Option::<ComRef<'_, IItemAbi>>::from(borrow).unwrap().value().unwrap()
+        Option::<ComRef<'_, IItemAbi>>::from(borrow).unwrap().value()
     };
     // The ABI represents unit with a byte, so this input requires conversion.
     let flags = NcCopyFromBufferOffset::new(0, &[ComOption::Some(())]);
     let probe = Probe::start(Some(0));
     let failed = ICompleteAbi::with_visit_input(receiver.as_com_ref(), first, flags, visit);
     assert!(probe.finish().attempts > 0);
-    assert_eq!(failed, Err(neocogi_com_sdk::NC_E_OUT_OF_MEMORY));
+    assert_eq!(failed, neocogi_com_sdk::ComResult::Err(neocogi_com_sdk::NC_E_OUT_OF_MEMORY));
     assert_eq!(calls.load(SeqCst), 0);
     assert_eq!(visits.load(SeqCst), 0);
     assert_eq!(drops.load(SeqCst), 1);
-    assert_eq!(ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit), Ok(42));
+    assert_eq!(
+        ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit),
+        neocogi_com_sdk::ComResult::Ok(42)
+    );
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(visits.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 2);
@@ -205,7 +214,7 @@ fn generated_preparation_failures_drop_both_owners() {
         let probe = Probe::start(Some(ordinal));
         let result = receiver.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, false);
         let report = probe.finish();
-        let status = result.unwrap_err();
+        let status = result.into_result().unwrap_err();
         assert_eq!(status, NC_E_OUT_OF_MEMORY, "allocation {ordinal}");
         assert_eq!(report.denied, 1);
         assert_eq!(calls.load(SeqCst), 0);
@@ -231,7 +240,7 @@ fn generated_admission_rejection_discards_seeded_outputs_in_either_order() {
             false,
             false,
         );
-        let status = result.unwrap_err();
+        let status = result.into_result().unwrap_err();
         assert_eq!(status, NC_E_OUT_OF_RANGE);
         assert_eq!(calls.load(SeqCst), 0);
         assert!(choices.is_empty() && flags.is_empty());
@@ -249,7 +258,7 @@ fn generated_move_completes_with_all_further_allocation_denied() {
     let probe = Probe::start(None);
     let result = receiver.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, true);
     let report = probe.finish();
-    assert_eq!(result.unwrap(), Choice::Filled(Details { flags: [false, true] }));
+    assert_eq!(result.into_result().unwrap(), Choice::Filled(Details { flags: [false, true] }));
     assert_eq!(report.attempts, 4);
     assert_eq!(report.denied, 0);
     assert_eq!(choices.as_slice(), &[Choice::Filled(Details { flags: [true, false] }); 2]);
@@ -270,7 +279,7 @@ fn implementation_rejection_drops_owners_without_publishing_outputs() {
     let probe = Probe::start(None);
     let result = receiver.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), true, true);
     let report = probe.finish();
-    let status = result.unwrap_err();
+    let status = result.into_result().unwrap_err();
     assert_eq!(status, NC_E_INVALID_ARG);
     assert_eq!(report.denied, 0);
     assert_eq!(calls.load(SeqCst), 1);
@@ -291,7 +300,7 @@ fn maximum_variant_cost_is_admitted_before_dispatch_on_both_sides() {
     let probe = Probe::start(Some(0));
     let result = receiver.complete(first, second, choices.output(0, count), flags.output(0, 0), false, false);
     let report = probe.finish();
-    let status = result.unwrap_err();
+    let status = result.into_result().unwrap_err();
     assert_eq!(status, NC_E_OUT_OF_RANGE);
     assert_eq!(report.attempts, 0);
 
@@ -340,7 +349,7 @@ fn excessive_copied_result_fails_after_implementation_retains_owner() {
     let probe = Probe::start(Some(0));
     let result = receiver.excessive(first);
     let report = probe.finish();
-    assert_eq!(result.unwrap_err(), NC_E_OUT_OF_RANGE);
+    assert_eq!(result.into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
     assert_eq!(report.attempts, 0);
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 0);
@@ -364,7 +373,7 @@ unsafe extern "C" fn invalid_moved_output(
     flags_written: *mut u64,
     _reject: u8,
     _deny: u8,
-    result: *mut <Choice as ComValue>::AbiRepr,
+    result: *mut neocogi_com_sdk::NcMethodResult<<Choice as ComValue>::AbiRepr>,
 ) -> NcStatus {
     assert_eq!((choices_len, flags_len), (1, 1));
     // SAFETY: the fixture transfers independent boxed owners. Output buffers
@@ -376,7 +385,7 @@ unsafe extern "C" fn invalid_moved_output(
         *flags = 7;
         *choices_written = 1;
         *flags_written = 1;
-        *result = encode_inline(&Choice::Idle).unwrap();
+        result.write(neocogi_com_sdk::NcMethodResult::ok(encode_inline(&Choice::Idle).unwrap()));
     }
     NC_OK
 }
@@ -396,7 +405,7 @@ fn invalid_moved_output_returns_error_without_publishing_buffers() {
     let mut choices = seeded_output(Choice::Idle);
     let mut flags = seeded_output(true);
     let failure = outputs.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, false);
-    assert_eq!(failure, Err(NC_E_INVALID_ARG));
+    assert_eq!(failure, neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     assert_eq!(drops.load(SeqCst), 2);
     assert!(choices.is_empty());
     assert!(flags.is_empty());
@@ -415,9 +424,9 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
     flags_capacity: u64,
     flags: *mut u8,
     flags_written: *mut u64,
-    result: *mut ComBox<IItemAbi>,
+    result: *mut neocogi_com_sdk::NcMethodResult<ComBox<IItemAbi>>,
 ) -> NcStatus {
-    let mut returned = core::mem::MaybeUninit::<ComBox<IItemAbi>>::uninit();
+    let mut returned = core::mem::MaybeUninit::<neocogi_com_sdk::NcMethodResult<ComBox<IItemAbi>>>::uninit();
     // SAFETY: the fixture dispatches with the real receiver, moved owner and
     // distinct caller-prepared storage expected by this exact thunk.
     let status = unsafe {
@@ -446,7 +455,7 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
             flags.write(7);
         }
         // SAFETY: Native success initialized the complete boxed owner.
-        let mut owner = unsafe { returned.assume_init() };
+        let mut owner = unsafe { returned.assume_init().take() }.unwrap();
         if INVALID_IDENTITY {
             let mut proposed = owner.into_raw();
             proposed.vtable = core::ptr::from_ref(&lifetime::IUNKNOWN_VTABLE).cast();
@@ -456,7 +465,7 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
                 Err(status) => return status,
             };
         }
-        unsafe { result.write(owner) };
+        unsafe { result.write(neocogi_com_sdk::NcMethodResult::ok(owner)) };
     }
     status
 }
@@ -509,13 +518,13 @@ fn boxed_return_drops_on_late_output_error() {
 
         assert_eq!(calls.load(SeqCst), 1);
         if let Some(status) = expected_error {
-            assert_eq!(result.unwrap_err(), status);
+            assert_eq!(result.into_result().unwrap_err(), status);
             assert_eq!(written, 0);
             assert!(flags.is_empty());
         } else {
-            let returned = result.unwrap();
+            let returned = result.into_result().unwrap();
             assert_eq!(returned.as_raw().object, old_object);
-            assert_eq!(returned.value(), Ok(42));
+            assert_eq!(returned.value(), 42);
             assert_eq!(written, 1);
             // SAFETY: the checked stack count publishes the first slot on success.
             assert_eq!(unsafe { words[0].assume_init() }, 37);
@@ -540,7 +549,7 @@ fn generated_direct_buffers_and_empty_converted_buffers_need_no_allocation() {
     let probe = Probe::start(Some(0));
     let result = receiver.direct(first, NcOutput::from_slots(0, &mut values, &mut values_written).unwrap());
     let report = probe.finish();
-    assert_eq!(result.unwrap(), 42);
+    assert_eq!(result.into_result().unwrap(), 42);
     assert_eq!(report.attempts, 0);
     assert_eq!(values_written, 3);
     assert_eq!(unsafe { values.map(|value| value.assume_init()) }, [9; 3]);
@@ -555,7 +564,7 @@ fn generated_direct_buffers_and_empty_converted_buffers_need_no_allocation() {
     let probe = Probe::start(Some(0));
     let result = receiver.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, true);
     let report = probe.finish();
-    assert!(result.is_ok());
+    assert!(result.into_result().is_ok());
     assert_eq!(report.attempts, 0);
     drop(receiver);
     assert_eq!(drops.load(SeqCst), 2);

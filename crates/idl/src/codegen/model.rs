@@ -17,7 +17,9 @@ pub struct AbiMethod {
     pub receiver: AbiReceiver,
     /// Parameters in source and vtable order.
     pub args: Vec<AbiArg>,
-    /// Successful payload; failure is always represented by `NcStatus`.
+    /// Whether both Rust sides expose the native failure channel through ComResult.
+    pub fallible: bool,
+    /// Successful payload, including ordinary application enums.
     pub ok: AbiReturn,
 }
 
@@ -132,6 +134,8 @@ pub enum AbiReturnKind {
     },
     /// Enum with a borrowed case delivered through a synchronous callback.
     ScopedBorrow {
+        /// True when ComResult itself supplies the borrow case.
+        direct: bool,
         /// C tagged union and checked conversions, emitted once per enum.
         wire: proc_macro2::TokenStream,
         /// At least one borrowed case requires exclusive access.
@@ -186,4 +190,35 @@ pub struct InterfacePlan {
     pub scoped_prefixes: Vec<neocogi_com::NcGuid>,
     /// One authoritative ownership/wire plan for traits, calls and descriptions.
     pub methods: Vec<AbiMethod>,
+}
+
+impl AbiMethod {
+    /// Both Rust sides expose precisely the declared type. Only a bundled
+    /// method-root status result can also receive a native call failure.
+    pub(super) fn rust_result(&self, nc: &syn::Path, value: impl quote::ToTokens) -> proc_macro2::TokenStream {
+        if self.fallible {
+            quote::quote! { #nc::ComResult<#value, #nc::NcStatus> }
+        } else {
+            quote::quote! { #value }
+        }
+    }
+
+    /// Plain unit uses Rust's implicit unit return on both sides.
+    pub(super) fn return_clause(&self, nc: &syn::Path, value: &Type) -> proc_macro2::TokenStream {
+        if matches!(self.ok.kind, AbiReturnKind::Void) {
+            return proc_macro2::TokenStream::new();
+        }
+        let result = self.rust_result(nc, value);
+        quote::quote! { -> #result }
+    }
+
+    /// Every tagged method result has storage, including an explicit unit success.
+    pub(super) fn wire_type(&self, nc: &syn::Path) -> Type {
+        let wire = &self.ok.abi_ty;
+        if self.fallible {
+            syn::parse_quote!(#nc::NcMethodResult<#wire>)
+        } else {
+            wire.clone()
+        }
+    }
 }

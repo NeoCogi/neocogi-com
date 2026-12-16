@@ -138,14 +138,17 @@ specialization names. In ordinary value slots, the C record is
 checks the tag before reading the active payload. The same rule applies to
 elements in fixed arrays and call buffers.
 
-For `fn read(&self) -> ComResult<u32, Status>`, the generated Rust method returns
-`Result<ComResult<u32, NcStatus>, NcStatus>`. A successful call can return
-`Ok(ComResult::Err(NC_OK))` as data. A failed call returns `Err(status)` and
-leaves the output unread. Core supplies `From` conversions in both directions
-with the standard Rust enums. In a function returning Rust `Result`, use
-`let reply = service.read()?` for the call status, then `reply.into_result()?`
-for its payload outcome. The conversion moves the selected payload unchanged.
-Ignoring a `ComResult` triggers Rust's unused-result warning.
+For `fn read(&self) -> ComResult<u32, Status>`, Rust receives
+`ComResult<u32, NcStatus>` directly. Both variants arrive in the tagged
+output. A delivered `ComResult::Err(NC_OK)` remains an error. A negative
+native status leaves the output unread and produces `ComResult::Err(status)`.
+A nested result or a result with another error type remains ordinary data.
+A plain method has no generated error wrapper.
+
+Core supplies conversions to and from the standard Rust enums. In a Rust
+function returning `Result`, use `let value = service.read().into_result()?`.
+A provider can use `ComResult::from_fn` to run a closure that uses Rust's
+`?` operator. Ignoring a `ComResult` triggers Rust's unused-result warning.
 
 The [compiled example](../../crates/idl/examples/generic_values.ncidl) covers
 copied optional results, optional text, optional live capabilities, and
@@ -316,7 +319,7 @@ bytes. The origin proof stops at nominal references rather than unfolding fields
 
 `ComOption<()>` and other unit-containing closed values use the ordinary checked
 unit byte codec. They can occupy copied method positions when every other field
-is copied. This data identity is distinct from a method's status-only unit result;
+is copied. This data identity is distinct from a plain method's status-only unit result;
 see the [recursive value rules](RECURSIVE_VALUE_CONTRACT.md).
 
 ## Free types across Cargo dependencies

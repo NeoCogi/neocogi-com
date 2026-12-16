@@ -2,7 +2,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComArc, IUnknown, NC_E_INVALID_ARG, NC_OK, NcStatus, com_object};
+use neocogi_com_sdk::{ComResult, ComArc, IUnknown, NC_E_INVALID_ARG, NC_OK, NcStatus, com_object};
 
 extern crate self as fixture_status_contract;
 test_contracts::status_contract!();
@@ -11,16 +11,16 @@ test_contracts::status_contract!();
 pub struct InvalidStatusObject;
 
 impl IInvalidStatus for InvalidStatusObject {
-    fn plain(&self, status: NcStatus) -> Result<u32, NcStatus> {
-        Err(status)
+    fn plain(&self, status: NcStatus) -> ComResult<u32, NcStatus> {
+        ComResult::Err(status)
     }
 
-    fn object(&self, status: NcStatus) -> Result<ComArc<IUnknown>, NcStatus> {
-        Err(status)
+    fn object(&self, status: NcStatus) -> ComResult<ComArc<IUnknown>, NcStatus> {
+        ComResult::Err(status)
     }
 
-    fn void(&self, status: NcStatus) -> Result<(), NcStatus> {
-        Err(status)
+    fn void(&self, status: NcStatus) -> ComResult<(), NcStatus> {
+        ComResult::Err(status)
     }
 }
 
@@ -36,39 +36,28 @@ fn error_status_cases() -> [(NcStatus, NcStatus); 5] {
 }
 
 #[test]
-fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() {
+fn delivered_errors_preserve_the_exact_payload_for_every_return_shape() {
+    use neocogi_com_sdk::NcMethodResult;
+
     let invalid = ComArc::<IInvalidStatusAbi>::new(InvalidStatusObject);
     let raw = invalid.as_raw();
-
-    for (invalid_error, expected) in error_status_cases() {
-        let mut plain_out = 0xfeed_beef;
-        // SAFETY: the queried pair is live and plain_out is writable u32 storage.
-        let status = unsafe { ((*raw.vtable).plain)(raw.object, invalid_error, &mut plain_out) };
-        assert_eq!(status, expected);
-        assert_eq!(plain_out, 0xfeed_beef);
-        assert_eq!(invalid.plain(invalid_error), Err(expected));
-
-        let sentinel = neocogi_com_sdk::NcRawSharedBorrow::<IUnknown> {
-            view: neocogi_com_sdk::ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: core::ptr::null(),
-            },
-        };
-        let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
-        // SAFETY: object_out is writable pair storage. Its sentinel is old output,
-        // never an owned input or a capability the failing thunk may dereference.
-        let status = unsafe { ((*raw.vtable).object)(raw.object, invalid_error, core::ptr::from_mut(&mut object_out).cast()) };
-        assert_eq!(status, expected);
-        assert_eq!(object_out.view, sentinel.view);
-        match invalid.object(invalid_error) {
-            Ok(_) => panic!("Result::Err unexpectedly produced an object"),
-            Err(status) => assert_eq!(status, expected),
+    for (payload, _) in error_status_cases() {
+        let mut plain = NcMethodResult::ok(17);
+        let mut object = NcMethodResult::err(NC_OK);
+        let mut unit = NcMethodResult::ok(0);
+        // SAFETY: this pair is live and each tagged slot is distinct and writable.
+        // Native success initializes precisely the selected arm of each record.
+        unsafe {
+            assert_eq!(((*raw.vtable).plain)(raw.object, payload, &mut plain), NC_OK);
+            assert_eq!(((*raw.vtable).object)(raw.object, payload, &mut object), NC_OK);
+            assert_eq!(((*raw.vtable).void)(raw.object, payload, &mut unit), NC_OK);
+            assert_eq!(plain.take(), Err(payload));
+            assert!(matches!(object.take(), Err(status) if status == payload));
+            assert_eq!(unit.take(), Err(payload));
         }
-
-        // SAFETY: raw remains the live queried pair; this call has no output slots.
-        let status = unsafe { ((*raw.vtable).void)(raw.object, invalid_error) };
-        assert_eq!(status, expected);
-        assert_eq!(invalid.void(invalid_error), Err(expected));
+        assert_eq!(invalid.plain(payload), ComResult::Err(payload));
+        assert!(matches!(invalid.object(payload), ComResult::Err(status) if status == payload));
+        assert_eq!(invalid.void(payload), ComResult::Err(payload));
     }
 }
 
@@ -96,15 +85,15 @@ fn generated_thunks_normalize_receiver_borrow_errors() {
     }
 
     impl IInvalidStatus for ReceiverWithBorrowError {
-        fn plain(&self, _status: NcStatus) -> Result<u32, NcStatus> {
+        fn plain(&self, _status: NcStatus) -> ComResult<u32, NcStatus> {
             panic!("borrowing the receiver must fail before entering plain");
         }
 
-        fn object(&self, _status: NcStatus) -> Result<ComArc<IUnknown>, NcStatus> {
+        fn object(&self, _status: NcStatus) -> ComResult<ComArc<IUnknown>, NcStatus> {
             panic!("borrowing the receiver must fail before entering object");
         }
 
-        fn void(&self, _status: NcStatus) -> Result<(), NcStatus> {
+        fn void(&self, _status: NcStatus) -> ComResult<(), NcStatus> {
             panic!("borrowing the receiver must fail before entering void");
         }
     }
@@ -118,33 +107,21 @@ fn generated_thunks_normalize_receiver_borrow_errors() {
         // SAFETY: target and static VTABLE stay live across the synchronous calls.
         let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw(raw) };
 
-        let mut plain_out = 0xfeed_beef;
-        // SAFETY: raw points to the live receiver and plain_out is writable.
-        let status = unsafe { ((*raw.vtable).plain)(raw.object, NC_OK, &mut plain_out) };
-        assert_eq!(status, expected);
-        assert_eq!(plain_out, 0xfeed_beef);
-        assert_eq!(view.plain(NC_OK), Err(expected));
-
-        let sentinel = neocogi_com_sdk::NcRawSharedBorrow::<IUnknown> {
-            view: neocogi_com_sdk::ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: core::ptr::null(),
-            },
-        };
-        let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
-        // SAFETY: object_out is writable. The borrow error leaves it untouched.
-        let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, core::ptr::from_mut(&mut object_out).cast()) };
-        assert_eq!(status, expected);
-        assert_eq!(object_out.view, sentinel.view);
-        match view.object(NC_OK) {
-            Ok(_) => panic!("receiver borrow error unexpectedly produced an object"),
-            Err(status) => assert_eq!(status, expected),
+        let mut plain = neocogi_com_sdk::NcMethodResult::ok(0xfeed_beef);
+        let mut object = neocogi_com_sdk::NcMethodResult::err(NC_OK);
+        let mut unit = neocogi_com_sdk::NcMethodResult::ok(0);
+        // SAFETY: the slots contain known sentinels, preserved on borrow refusal.
+        unsafe {
+            assert_eq!(((*raw.vtable).plain)(raw.object, NC_OK, &mut plain), expected);
+            assert_eq!(((*raw.vtable).object)(raw.object, NC_OK, &mut object), expected);
+            assert_eq!(((*raw.vtable).void)(raw.object, NC_OK, &mut unit), expected);
+            assert_eq!(plain.take(), Ok(0xfeed_beef));
+            assert!(matches!(object.take(), Err(NC_OK)));
+            assert_eq!(unit.take(), Ok(0));
         }
-
-        // SAFETY: the receiver stays live and void takes no output pointer.
-        let status = unsafe { ((*raw.vtable).void)(raw.object, NC_OK) };
-        assert_eq!(status, expected);
-        assert_eq!(view.void(NC_OK), Err(expected));
+        assert_eq!(view.plain(NC_OK), ComResult::Err(expected));
+        assert!(matches!(view.object(NC_OK), ComResult::Err(status) if status == expected));
+        assert_eq!(view.void(NC_OK), ComResult::Err(expected));
     }
 }
 

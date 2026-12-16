@@ -42,7 +42,7 @@ structure Frame where
   next : Nat
   /-- Invocations are issued once, including calls that return without a result. -/
   issued : List Nat := []
-  /-- Invocations that lent a present result, including completed inner calls. -/
+  /-- Invocations that returned a present borrow, including completed inner calls. -/
   delivered : List Nat := []
   deriving BEq, DecidableEq, Repr, Inhabited
 

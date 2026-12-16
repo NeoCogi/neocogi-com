@@ -174,7 +174,7 @@ struct PluginDescriptorCallbackContext<F, R> {
 /// Adapts the inspection ABI's plugin-descriptor callback to a Rust closure.
 ///
 /// # Safety
-/// The host must synchronously lend a validated descriptor and pass back the
+/// The host must pass a borrowed, validated descriptor synchronously and pass back the
 /// exact live, exclusively borrowed context supplied by the SDK. Other callers
 /// of the general inspection API may choose their own nullable context.
 unsafe extern "C" fn receive_plugin_descriptor<F, R>(plugin: *const NcPluginDescriptor, user_data: *mut core::ffi::c_void) -> NcStatus

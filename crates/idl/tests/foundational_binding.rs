@@ -304,14 +304,14 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
         #[neocogi_com_sdk::com_object(leaf::IChild)] struct Implementation;
         impl leaf::IChild for Implementation {{}}
         impl mid::Fact for Implementation {{
-            fn value(&self) -> Result<mid::{boxed},neocogi_com_sdk::NcStatus> {{ Ok(mid::{boxed} {{ nested:mid::{inner} {{ value:91 }} }}) }}
+            fn value(&self) -> mid::{boxed} {{ mid::{boxed} {{ nested:mid::{inner} {{ value:91 }} }} }}
         }}
         impl mid::IBase for Implementation {{
-            fn get(&self) -> Result<mid::{boxed}, neocogi_com_sdk::NcStatus> {{ Ok(mid::{boxed} {{ nested:mid::{inner} {{ value:73 }} }}) }}
+            fn get(&self) -> mid::{boxed} {{ mid::{boxed} {{ nested:mid::{inner} {{ value:73 }} }} }}
         }}
         #[neocogi_com_sdk::com_object(interfaces(mid::Fact), ownership=exclusive)] struct Snapshot;
         impl mid::Fact for Snapshot {{
-            fn value(&self) -> Result<mid::{boxed},neocogi_com_sdk::NcStatus> {{ Ok(mid::{boxed} {{ nested:mid::{inner} {{ value:91 }} }}) }}
+            fn value(&self) -> mid::{boxed} {{ mid::{boxed} {{ nested:mid::{inner} {{ value:91 }} }} }}
         }}
         #[test] fn supplying_metadata_and_real_calls() {{
             let child = leaf::IChildAbi::IDL_INTERFACE;
@@ -336,8 +336,8 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
                 assert_eq!(std::ptr::eq(value, other), {local});
                 assert_eq!(child.names.value_name(value.id), Some(value.qualified_name));
             }}
-            assert_eq!(::neocogi_com_sdk::ComArc::<leaf::IChildAbi>::new(Implementation).get().unwrap().nested.value,73);
-            assert_eq!(::neocogi_com_sdk::ComBox::<mid::FactAbi>::new(Snapshot).value().unwrap().nested.value,91);
+            assert_eq!(::neocogi_com_sdk::ComArc::<leaf::IChildAbi>::new(Implementation).get().nested.value,73);
+            assert_eq!(::neocogi_com_sdk::ComBox::<mid::FactAbi>::new(Snapshot).value().nested.value,91);
             assert_eq!(leaf::IChildAbi::IDL_INTERFACE.methods.len(),2);
         }}
     "#

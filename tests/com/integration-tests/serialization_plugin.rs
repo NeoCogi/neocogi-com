@@ -70,7 +70,10 @@ fn exercise_staged_plugin(artifact: &Path) {
         weight: 0.125,
     };
     for name in ["ncb", "json", "json-graph"] {
-        let format = Format::new(root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).unwrap(), Limits::default());
+        let format = Format::new(
+            root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).into_result().unwrap(),
+            Limits::default(),
+        );
         let bytes = format.serialize(&value).unwrap();
         assert_eq!(format.deserialize::<State>(&bytes).unwrap(), value);
         persistence_round_trip(&runtime, &format);
@@ -88,7 +91,7 @@ fn exercise_staged_plugin(artifact: &Path) {
             compare_json_grammar(&format);
         }
     }
-    let default = Format::new(root.default_format().unwrap(), Limits::default());
+    let default = Format::new(root.default_format().into_result().unwrap(), Limits::default());
     assert!(default.serialize(&value).unwrap().starts_with(b"NCB\x01"));
 }
 
@@ -104,21 +107,27 @@ fn reject_invalid_assembly(format: &Format) {
                 .query_mut::<ISerializationSequenceAssemblyAbi>()
                 .unwrap()
                 .begin_sequence_assembly(false, false)
+                .into_result()
                 .unwrap()
         );
-        serializer.as_com_mut().serialize_u32(100).unwrap();
+        serializer.as_com_mut().serialize_u32(100).into_result().unwrap();
         if deferred {
-            serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().serialize_deferred_u32(0).unwrap();
+            serializer
+                .query_mut::<ISerializationSequenceAssemblyAbi>()
+                .unwrap()
+                .serialize_deferred_u32(0)
+                .into_result()
+                .unwrap();
         } else {
-            serializer.as_com_mut().serialize_u32(200).unwrap();
+            serializer.as_com_mut().serialize_u32(200).into_result().unwrap();
         }
         let mut assembly = serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap();
         assert_eq!(
             assembly.end_sequence_assembly(NcCopyFromBufferOffset::new(0, order), NcCopyFromBufferOffset::new(0, &[])),
-            Err(NC_E_INVALID_ARG)
+            neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
         );
-        assert_eq!(serializer.as_com_mut().finish(), Err(NC_E_INVALID_ARG));
-        assert!(serializer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+        assert_eq!(serializer.as_com_mut().finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+        assert!(serializer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
     }
 }
 
@@ -162,7 +171,7 @@ fn compare_json_grammar(format: &Format) {
             let expected = serde_json::from_slice::<serde_json::Value>(&bytes).is_ok();
             let source = format.deserializer(&bytes).unwrap();
             let diagnostic = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-            let accepted = diagnostic.metadata().is_err();
+            let accepted = diagnostic.metadata().into_result().is_err();
             assert_eq!(accepted, expected, "position {index}, byte {replacement}: {:?}", bytes);
         }
         bytes[index] = original[index];

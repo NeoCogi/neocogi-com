@@ -4,7 +4,7 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::testing;
-use neocogi_com_sdk::{com_object, ComArc, IUnknown, NcStatus, ComWeak, NC_E_CLOSED};
+use neocogi_com_sdk::{ComResult, com_object, ComArc, IUnknown, NcStatus, ComWeak, NC_E_CLOSED};
 use std::{
     cell::{Cell, OnceCell},
     rc::Rc,
@@ -30,12 +30,11 @@ struct Value {
     _origin: Rc<OnceCell<ComWeak<IDerivedAbi>>>,
 }
 impl IValue for Value {
-    fn value(&self) -> Result<u32, NcStatus> {
-        if self.closed.get() { Err(NC_E_CLOSED) } else { Ok(42) }
+    fn value(&self) -> ComResult<u32, NcStatus> {
+        if self.closed.get() { ComResult::Err(NC_E_CLOSED) } else { ComResult::Ok(42) }
     }
-    fn close(&self) -> Result<(), NcStatus> {
+    fn close(&self) {
         self.closed.set(true);
-        Ok(())
     }
 }
 impl IDerived for Value {}
@@ -70,7 +69,7 @@ fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
     let weak_base = base.downgrade();
     assert!(weak_root.same_object(&weak_derived));
     assert!(weak_base.same_object(&weak_derived));
-    assert_eq!(weak_derived.upgrade().unwrap().unwrap().value().unwrap(), 42);
+    assert_eq!(weak_derived.upgrade().unwrap().unwrap().value().into_result().unwrap(), 42);
     drop((owner, derived, base));
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert!(weak_root.upgrade().unwrap().is_none());
@@ -98,9 +97,9 @@ fn logical_close_does_not_expire_a_retained_object() {
         _origin: Rc::default(),
     });
     let weak = owner.downgrade();
-    owner.close().unwrap();
+    owner.close();
     let promoted = weak.upgrade().unwrap().unwrap();
-    assert_eq!(promoted.value(), Err(NC_E_CLOSED));
+    assert_eq!(promoted.value(), ComResult::Err(NC_E_CLOSED));
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 0, "promotion owns one real strong reference");
     drop(promoted);
@@ -122,7 +121,7 @@ fn weak_self_connection_after_allocation_drops_without_a_cycle() {
     assert!(origin.set(owner.downgrade()).is_ok());
     let weak = origin.get().unwrap().clone();
     drop(origin);
-    assert_eq!(weak.upgrade().unwrap().unwrap().value().unwrap(), 42);
+    assert_eq!(weak.upgrade().unwrap().unwrap().value().into_result().unwrap(), 42);
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert!(weak.upgrade().unwrap().is_none());
@@ -139,8 +138,8 @@ struct SharedValue {
     drops: Arc<AtomicUsize>,
 }
 impl IShared for SharedValue {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(self.published.load(Ordering::Acquire))
+    fn value(&self) -> u32 {
+        self.published.load(Ordering::Acquire)
     }
 }
 impl Drop for SharedValue {
@@ -166,7 +165,7 @@ fn shared_promotion_races_final_release_without_resurrection() {
             peer_barrier.wait();
             for _ in 0..32 {
                 match peer_weak.upgrade().unwrap() {
-                    Some(value) => assert_eq!(value.value().unwrap(), 7),
+                    Some(value) => assert_eq!(value.value(), 7),
                     None => break,
                 }
             }
@@ -321,7 +320,7 @@ fn typed_promotion_balances_owners_and_expiration() {
     drop(owner);
     drop(first);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
-    assert_eq!(second.value(), Ok(42));
+    assert_eq!(second.value(), ComResult::Ok(42));
     drop(second);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert!(weak.upgrade().unwrap().is_none());
@@ -336,11 +335,11 @@ struct AlignedValue {
 }
 impl IValue for AlignedValue {
     /// Reads through the generated shared receiver on over-aligned storage.
-    fn value(&self) -> Result<u32, NcStatus> {
+    fn value(&self) -> ComResult<u32, NcStatus> {
         self.value.value()
     }
     /// Domain closure remains independent of the allocation's alignment and lifetime.
-    fn close(&self) -> Result<(), NcStatus> {
+    fn close(&self) {
         self.value.close()
     }
 }
@@ -359,7 +358,7 @@ fn aligned_objects_keep_typed_weak_lifetimes() {
     let weak = owner.query::<IValueAbi>().unwrap().downgrade();
     let promoted = weak.upgrade().unwrap().unwrap();
     drop(owner);
-    assert_eq!(promoted.value().unwrap(), 42);
+    assert_eq!(promoted.value().into_result().unwrap(), 42);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(promoted);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -419,7 +418,7 @@ fn weak_identity_sent_after_configuration_observes_the_complete_value() {
         drops: drops.clone(),
     });
     let origin = owner.downgrade();
-    let peer = std::thread::spawn(move || origin.upgrade().unwrap().unwrap().value().unwrap());
+    let peer = std::thread::spawn(move || origin.upgrade().unwrap().unwrap().value());
     assert_eq!(peer.join().unwrap(), 0x12345678);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(owner);

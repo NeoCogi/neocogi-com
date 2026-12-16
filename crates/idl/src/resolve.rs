@@ -380,7 +380,7 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
                 }
             }
             for field in stored_fields(declaration) {
-                if !field.interface_loan {
+                if !field.interface_borrow {
                     let leaf = field_leaf(field.ty);
                     // Check unused templates here. Concrete named storage is
                     // diagnosed together with methods after graph construction.
@@ -861,22 +861,28 @@ fn validate_module(
         if let Some(specialization) = &declaration.specialization {
             if !matches!(declaration.kind, DeclarationKind::Interface(_))
                 && specialization.arguments.iter().enumerate().any(|(index, argument)| {
-                    reaches_interface_loan(argument, entries, borrow_values)
-                        && !is_direct_borrow_argument(specialization, index, argument, entries)
+                    reaches_interface_borrow(argument, entries, borrow_values) && !is_direct_borrow_argument(specialization, index, argument, entries)
                 })
             {
                 let name = crate::type_display::application(specialization, None, true);
-                diagnostics.push(Diagnostic::new("EIDL060", format!("{name} requires an owned field type argument"))
-                    .primary(&declaration.span, "an interface loan can only be passed at a method root"));
+                diagnostics.push(
+                    Diagnostic::new("EIDL060", format!("{name} requires an owned field type argument"))
+                        .primary(&declaration.span, "an interface borrow is only valid at a method root"),
+                );
             }
         }
         for field in stored_fields(declaration) {
             let span = declaration.specialization.as_ref().map_or(field.span, |_| &declaration.span);
-            let validation = if field.interface_loan {
+            let validation = if field.interface_borrow {
                 let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else { unreachable!() };
                 validate_object_target(target, entries, &field.context, span)
-            } else if reaches_interface_loan(field.ty, entries, borrow_values) {
-                Err(source_error("EIDL060", span, format!("{} requires an owned field", field.context), "an interface loan can only be passed at a method root"))
+            } else if reaches_interface_borrow(field.ty, entries, borrow_values) {
+                Err(source_error(
+                    "EIDL060",
+                    span,
+                    format!("{} requires an owned field", field.context),
+                    "an interface borrow is only valid at a method root",
+                ))
             } else {
                 let usage = if declaration.specialization.is_some() {
                     ValueUse::Substituted
@@ -1518,7 +1524,7 @@ pub(crate) fn value_fields(declaration: &Declaration) -> Vec<&IdlType> {
 /// One stored field use retains source context independently of its type binding.
 struct StoredField<'a> {
     /// A sole tuple field can borrow an interface at a method root.
-    interface_loan: bool,
+    interface_borrow: bool,
     /// A direct shared owner can move when this case is returned.
     shared_owner: bool,
     /// Authored or substituted value type under this field's storage rules.
@@ -1536,7 +1542,7 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
             .fields
             .iter()
             .map(|field| StoredField {
-                interface_loan: false,
+                interface_borrow: false,
                 shared_owner: false,
                 ty: &field.ty,
                 span: &field.span,
@@ -1554,7 +1560,7 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
                         .iter()
                         .enumerate()
                         .map(|(index, ty)| StoredField {
-                            interface_loan: matches!(fields.as_slice(), [IdlType::Borrowed(_) | IdlType::BorrowedMut(_)]),
+                            interface_borrow: matches!(fields.as_slice(), [IdlType::Borrowed(_) | IdlType::BorrowedMut(_)]),
                             shared_owner: matches!(fields.as_slice(), [IdlType::ComArc(_)]),
                             ty,
                             span: &variant.span,
@@ -1564,7 +1570,7 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
                     VariantFields::Named(fields) => fields
                         .iter()
                         .map(|field| StoredField {
-                            interface_loan: false,
+                            interface_borrow: false,
                             shared_owner: false,
                             ty: &field.ty,
                             span: &field.span,
@@ -1585,7 +1591,7 @@ pub(crate) fn borrowed_enum(declaration: &Declaration) -> bool {
 }
 
 /// A value template can substitute a direct borrow for a parameter used as
-/// the sole tuple field of a variant. A nested loan is never a value argument.
+/// the sole tuple field of a variant. A nested borrow is never a value argument.
 fn is_direct_borrow_argument(
     specialization: &crate::Specialization,
     index: usize,
@@ -1606,7 +1612,7 @@ fn is_direct_borrow_argument(
 
 /// Storage carries the declaration's generic arguments even when a field does
 /// not use its parameter. Interface handles keep their separate call contracts.
-fn reaches_interface_loan(ty: &IdlType, entries: &[ModuleEntry], borrowed_values: &BTreeSet<&str>) -> bool {
+fn reaches_interface_borrow(ty: &IdlType, entries: &[ModuleEntry], borrowed_values: &BTreeSet<&str>) -> bool {
     match ty {
         IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => return true,
         IdlType::Named(_) | IdlType::Array { .. } | IdlType::Vector(_) => {}
@@ -2162,7 +2168,7 @@ fn callable_enum_cases(
             for field in stored_fields(definition) {
                 // Storage validation already reports unsized text with the
                 // template and request spans. Avoid a second copied-slot error.
-                if !field.interface_loan && !field.shared_owner && !matches!(field_leaf(field.ty), IdlType::Named(name) if name.is_str()) {
+                if !field.interface_borrow && !field.shared_owner && !matches!(field_leaf(field.ty), IdlType::Named(name) if name.is_str()) {
                     let span = definition.specialization.as_ref().map_or(field.span, |_| &definition.span);
                     let validation = validate_value_type(field.ty, entries, values, values_with_empty_arrays, &field.context, span);
                     collect_field_diagnostics(diagnostics, validation, definition, field.span);
@@ -2184,10 +2190,17 @@ fn validate_result(
     let ty = &method.output;
     let passing = method.return_passing();
     let span = type_span(ty).unwrap_or(&method.span);
-    if method.is_scoped() && !matches!(passing, Some(ReturnPassing::TaggedBorrow { scoped: true, .. })) {
+    let direct_scoped = method.is_scoped() && method.is_fallible() && matches!(passing, Some(ReturnPassing::BorrowedResult { .. }));
+    if method.is_scoped() && !direct_scoped && !matches!(passing, Some(ReturnPassing::TaggedBorrow { scoped: true, .. })) {
         return Err(scoped_result_shape_error(method, context));
     }
-    if matches!(passing, Some(ReturnPassing::BorrowedResult { mutable: true, .. } | ReturnPassing::TaggedBorrow { mutable: true, scoped: false })) && method.receiver != crate::Receiver::Mutable {
+    if !direct_scoped
+        && matches!(
+            passing,
+            Some(ReturnPassing::BorrowedResult { mutable: true, .. } | ReturnPassing::TaggedBorrow { mutable: true, scoped: false })
+        )
+        && method.receiver != crate::Receiver::Mutable
+    {
         return Err(source_error(
             "EIDL062",
             span,
@@ -2524,7 +2537,14 @@ fn encode_methods(
     for method in methods {
         // Uninstantiated templates have no directional passing yet. The
         // authored annotation still distinguishes their callback contract.
-        encoder.tag(u8::from(method.scoped));
+        // Retire the implicit-status grammar (0 and 1). Sign the delivery
+        // form and failure contract even when the native slot types coincide.
+        encoder.tag(match (method.is_scoped(), method.is_fallible()) {
+            (false, false) => 2,
+            (true, false) => 3,
+            (false, true) => 4,
+            (true, true) => 5,
+        });
         encoder.text(&method.name, &entries[scope.module].name)?;
         encoder.tag(match method.receiver {
             crate::Receiver::Shared => 0,
@@ -2618,7 +2638,7 @@ enum TypeTag {
     BoxedOwnerBorrow = 31,
     /// A tagged result with shared ownership transferred by its active case.
     TaggedSharedOwner = 32,
-    /// A tagged enum whose active case can lend an interface through a call.
+    /// A tagged enum whose active case can carry an interface borrow for the call.
     TaggedBorrowIn = 33,
     /// A tagged enum whose borrow carries the receiver's lifetime.
     TaggedBorrowOut = 34,

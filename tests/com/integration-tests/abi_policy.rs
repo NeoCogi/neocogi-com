@@ -53,11 +53,11 @@ mod external_fields {
     struct ExternalFields;
 
     impl IExternalFields for ExternalFields {
-        fn echo(&self, value: Sample) -> Result<Sample, NcStatus> {
-            Ok(value)
+        fn echo(&self, value: Sample) -> Sample {
+            value
         }
-        fn sum(&self, values: NcCopyFromBufferOffset<'_, Sample>) -> Result<f32, NcStatus> {
-            Ok(values.as_slice().iter().flat_map(|value| value.pairs).map(|pair| pair.x + pair.y).sum())
+        fn sum(&self, values: NcCopyFromBufferOffset<'_, Sample>) -> neocogi_com_sdk::ComResult<f32, NcStatus> {
+            neocogi_com_sdk::ComResult::Ok(values.as_slice().iter().flat_map(|value| value.pairs).map(|pair| pair.x + pair.y).sum())
         }
     }
 
@@ -67,8 +67,8 @@ mod external_fields {
         let value = Sample {
             pairs: [ContractPair { x: 1.25, y: -2.5 }, ContractPair { x: 4.0, y: 0.125 }],
         };
-        assert_eq!(interface.echo(value).unwrap(), value);
-        assert_eq!(interface.sum(NcCopyFromBufferOffset::new(0, &[value, value])).unwrap(), 5.75);
+        assert_eq!(interface.echo(value), value);
+        assert_eq!(interface.sum(NcCopyFromBufferOffset::new(0, &[value, value])).into_result().unwrap(), 5.75);
     }
 
     #[test]
@@ -102,16 +102,15 @@ struct DescribedValueObject {
 
 impl IPolicyValue for DescribedValueObject {
     /// Reads the class's current integer through its required interface.
-    fn value(&self) -> Result<i32, NcStatus> {
-        Ok(self.value.get())
+    fn value(&self) -> i32 {
+        self.value.get()
     }
 }
 
 impl DescribedValue for DescribedValueObject {
     /// Updates the private value through its shared receiver.
-    fn replace(&self, value: i32) -> Result<(), NcStatus> {
+    fn replace(&self, value: i32) {
         self.value.set(value);
-        Ok(())
     }
 }
 
@@ -121,8 +120,8 @@ struct ValueFactoryObject;
 
 impl ValueFactory for ValueFactoryObject {
     /// Allocates the concrete value directly and returns its typed projection.
-    fn create(&self, value: i32) -> Result<ComArc<DescribedValueAbi>, NcStatus> {
-        Ok(ComArc::new(DescribedValueObject { value: std::cell::Cell::new(value) }))
+    fn create(&self, value: i32) -> ComArc<DescribedValueAbi> {
+        ComArc::new(DescribedValueObject { value: std::cell::Cell::new(value) })
     }
 }
 
@@ -136,10 +135,10 @@ fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_co
 #[test]
 fn idl_descriptions_separate_shape_from_construction() {
     let factory: ComArc<ValueFactoryAbi> = ComArc::new(ValueFactoryObject);
-    let value = factory.create(11).unwrap();
-    assert_eq!(value.value().unwrap(), 11);
-    value.replace(29).unwrap();
-    assert_eq!(value.value().unwrap(), 29);
+    let value = factory.create(11);
+    assert_eq!(value.value(), 11);
+    value.replace(29);
+    assert_eq!(value.value(), 29);
     assert_eq!(DescribedValueAbi::IDL_INTERFACE.qualified_name, "nc.tests.abi_policy.DescribedValue");
 }
 
@@ -153,8 +152,8 @@ fn factory_bootstrap_transfers_the_exact_typed_root() {
     // SAFETY: Successful acquisition transferred exactly one live reference.
     let factory = unsafe { neocogi_com_sdk::testing::try_shared_from_raw::<ValueFactoryAbi>(unknown.cast()) }
         .expect("acquisition did not return the exact declared factory table");
-    let value = factory.create(41).expect("interface method failed");
-    assert_eq!(value.value().expect("value method failed"), 41);
+    let value = factory.create(41);
+    assert_eq!(value.value(), 41);
 }
 
 /// Confirms plugin metadata derives the signed root identity from IDL.
@@ -211,6 +210,7 @@ fn generated_method_order_and_signatures_are_stable() {
         assert_eq!(method.declaration_ordinal as usize, index);
     }
     let int = MethodType::Value(ValueType::Scalar(ScalarType::I32));
+    assert_eq!([add.fallible, flush.fallible, retain.fallible], [false, false, true]);
     let [a, b] = add.parameters else { panic!("expected two operands") };
     assert_eq!((a.name, a.ty, b.name, b.ty, add.returns), ("a", int, "b", int, int));
     assert!(flush.parameters.is_empty());
@@ -228,5 +228,9 @@ const _: fn(&IPolicyServiceVTable) = |table| {
     use neocogi_com_sdk::ComRaw;
     let _: unsafe extern "C" fn(*mut c_void, i32, i32, *mut i32) -> NcStatus = table.add;
     let _: unsafe extern "C" fn(*mut c_void) -> NcStatus = table.flush;
-    let _: unsafe extern "C" fn(*mut c_void, ComRaw<IPolicyValueAbi>, *mut ComArc<IPolicyValueAbi>) -> NcStatus = table.retain;
+    let _: unsafe extern "C" fn(
+        *mut c_void,
+        ComRaw<IPolicyValueAbi>,
+        *mut neocogi_com_sdk::NcMethodResult<neocogi_com_sdk::NcRawSharedOwner<IPolicyValueAbi>>,
+    ) -> NcStatus = table.retain;
 };

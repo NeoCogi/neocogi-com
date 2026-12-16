@@ -1,10 +1,10 @@
 #[id("99919feb-3792-5ced-a2d0-1e437ab649d3")]
-/// A callable contract lent by either a stack adapter or a shared owner.
+/// A callable contract borrowed from either a stack adapter or a shared owner.
 interface ICounter {
     /// Reports an implementation-specific sentinel.
     fn value(&self) -> u32;
     /// Writes prefixes and may transfer an independent optional result.
-    fn malformed_output(&self, good: &mut [bool], bad: &mut [bool], scenario: u8) -> ComOption<ComArc<IDerivedCounter>>;
+    fn malformed_output(&self, good: &mut [bool], bad: &mut [bool], scenario: u8) -> ComResult<ComOption<ComArc<IDerivedCounter>>, Status>;
 }
 
 #[id("f3727294-c877-5182-8b97-57135e01736c")]
@@ -18,7 +18,7 @@ interface IOwnerValue {
 }
 
 interface IOwnerBorrowProbe {
-    fn share(&self, source: &ComArc<IOwnerValue>) -> u32;
-    fn expired(&self, source: &ComWeak<IOwnerValue>) -> bool;
-    fn exclusive(&self, source: &ComBox<IOwnerValue>) -> u32;
+    fn share(&self, source: &ComArc<IOwnerValue>) -> ComResult<u32, Status>;
+    fn expired(&self, source: &ComWeak<IOwnerValue>) -> ComResult<bool, Status>;
+    fn exclusive(&self, source: &ComBox<IOwnerValue>) -> ComResult<u32, Status>;
 }

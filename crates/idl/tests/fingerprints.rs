@@ -137,15 +137,13 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         graph.module("proof.base").unwrap().abi_fingerprint,
         [
-            168, 220, 241, 79, 43, 85, 53, 137, 71, 203, 163, 113, 132, 136, 127, 177,
-            33, 154, 98, 202, 16, 113, 164, 179, 233, 137, 76, 241, 68, 199, 23, 92,
+            17, 168, 233, 169, 129, 90, 5, 41, 83, 14, 137, 89, 110, 7, 70, 86, 254, 226, 124, 250, 170, 144, 236, 156, 47, 176, 167, 138, 183, 25, 214, 178,
         ]
     );
     assert_eq!(
         graph.module("proof.derived").unwrap().abi_fingerprint,
         [
-            46, 0, 45, 134, 91, 26, 200, 52, 252, 92, 96, 193, 237, 7, 248, 130,
-            5, 234, 239, 99, 223, 196, 243, 238, 195, 128, 174, 143, 187, 97, 162, 24,
+            105, 94, 120, 234, 30, 37, 43, 55, 188, 183, 93, 128, 97, 232, 62, 52, 34, 237, 246, 48, 189, 120, 155, 165, 180, 25, 17, 79, 234, 217, 168, 39,
         ]
     );
     let declaration = graph
@@ -159,8 +157,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            207, 135, 248, 89, 133, 104, 183, 218, 110, 115, 113, 113, 115, 154, 1, 138,
-            173, 63, 83, 184, 52, 245, 178, 226, 135, 246, 219, 204, 104, 67, 180, 146,
+            28, 182, 111, 3, 41, 145, 59, 59, 184, 93, 67, 82, 221, 158, 122, 43, 232, 94, 192, 69, 183, 44, 19, 245, 7, 137, 19, 173, 77, 143, 137, 251,
         ]
     );
     let declaration = graph
@@ -174,8 +171,8 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            122, 73, 184, 219, 28, 138, 58, 208, 82, 115, 185, 170, 59, 73, 38, 64,
-            126, 94, 146, 48, 10, 131, 198, 24, 124, 108, 75, 67, 127, 51, 136, 193,
+            207, 183, 65, 50, 223, 197, 119, 44, 206, 212, 229, 22, 42, 143, 161, 96, 150, 123, 192, 186, 116, 137, 159, 109, 222, 73, 205, 108, 208, 96, 255,
+            148,
         ]
     );
     let declaration = graph
@@ -189,8 +186,8 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            12, 86, 123, 180, 122, 172, 196, 114, 246, 155, 124, 2, 48, 139, 151, 117,
-            15, 169, 63, 192, 134, 251, 101, 3, 113, 149, 193, 242, 110, 167, 224, 135,
+            162, 252, 66, 228, 207, 244, 156, 216, 141, 146, 13, 135, 148, 176, 153, 205, 156, 28, 25, 176, 0, 201, 57, 191, 17, 12, 9, 167, 168, 250, 234,
+            202,
         ]
     );
     let declaration = graph
@@ -204,8 +201,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            122, 192, 253, 20, 122, 212, 78, 97, 67, 109, 104, 58, 18, 203, 59, 34,
-            119, 80, 16, 245, 41, 16, 237, 198, 106, 19, 141, 159, 240, 161, 82, 108,
+            205, 249, 139, 208, 76, 253, 35, 228, 83, 239, 126, 144, 195, 27, 37, 176, 78, 191, 243, 194, 193, 0, 140, 79, 58, 30, 93, 223, 37, 107, 130, 252,
         ]
     );
 }
@@ -218,7 +214,7 @@ fn previous_draft_signatures_fail_exact_interface_admission() {
 
     let graph = resolve_modules(vec![
         parse_module(
-            Path::new("proof/loans.ncidl"),
+            Path::new("proof/borrows.ncidl"),
             r#"
             interface ISink<T> { fn take(&self, value: T); }
             interface IBoxSink { fn take(&self, value: ComBox<INcString>); }
@@ -228,27 +224,32 @@ fn previous_draft_signatures_fail_exact_interface_admission() {
         .unwrap(),
     ])
     .unwrap();
-    let module = graph.module("proof.loans").unwrap();
+    let module = graph.module("proof.borrows").unwrap();
+    // Resolve the same source under the earlier signature grammar and the
+    // previous implicit-result grammar. Both must fail exact admission.
     const PREVIOUS_DIRECT: [u8; 32] = [
-        227, 90, 40, 71, 207, 102, 81, 228, 153, 147, 97, 11, 134, 34, 138, 240,
-        224, 93, 131, 41, 162, 250, 64, 83, 251, 142, 2, 55, 183, 215, 220, 202,
+        11, 119, 56, 98, 215, 170, 72, 187, 165, 68, 109, 228, 243, 10, 196, 82, 229, 19, 226, 76, 52, 228, 40, 4, 154, 150, 228, 148, 246, 22, 141, 0,
+    ];
+    const IMPLICIT_DIRECT: [u8; 32] = [
+        27, 127, 34, 245, 235, 125, 75, 12, 124, 138, 126, 168, 67, 128, 228, 46, 117, 153, 51, 115, 173, 95, 222, 11, 117, 114, 178, 150, 42, 229, 22, 196,
     ];
     const CURRENT_DIRECT: [u8; 32] = [
-        34, 11, 146, 31, 127, 35, 207, 172, 232, 56, 250, 77, 234, 132, 226, 142,
-        216, 178, 47, 59, 253, 89, 255, 11, 162, 230, 141, 159, 200, 125, 147, 174,
+        203, 9, 67, 239, 76, 51, 115, 153, 80, 143, 239, 238, 87, 3, 240, 158, 237, 156, 225, 31, 71, 203, 213, 84, 235, 1, 177, 178, 87, 40, 103, 248,
     ];
     const PREVIOUS_CLOSED: [u8; 32] = [
-        255, 240, 220, 101, 242, 236, 133, 32, 5, 213, 143, 196, 102, 70, 132, 128,
-        49, 77, 196, 230, 136, 98, 138, 228, 121, 234, 111, 153, 73, 135, 33, 96,
+        184, 231, 196, 208, 232, 14, 252, 127, 100, 29, 60, 16, 34, 129, 128, 217, 83, 227, 16, 52, 0, 19, 116, 175, 117, 109, 2, 3, 7, 117, 171, 134,
+    ];
+    const IMPLICIT_CLOSED: [u8; 32] = [
+        19, 193, 221, 68, 215, 144, 97, 13, 184, 91, 238, 74, 95, 8, 1, 59, 143, 209, 239, 181, 247, 211, 68, 175, 90, 22, 11, 122, 248, 108, 34, 50,
     ];
     const CURRENT_CLOSED: [u8; 32] = [
-        100, 249, 63, 184, 96, 17, 123, 30, 171, 206, 160, 157, 203, 109, 73, 34,
-        125, 209, 235, 82, 29, 251, 234, 157, 88, 241, 170, 210, 34, 150, 182, 54,
+        159, 156, 148, 98, 168, 48, 216, 216, 109, 232, 181, 205, 41, 243, 190, 136, 149, 248, 29, 54, 22, 230, 151, 191, 20, 57, 253, 129, 128, 216, 33, 86,
     ];
-
     for (name, previous, signature) in [
         ("IBoxSink", &PREVIOUS_DIRECT, &CURRENT_DIRECT),
-        ("ISinkInstance0cd4bba881e3511a8eef3596b56f4352", &PREVIOUS_CLOSED, &CURRENT_CLOSED),
+        ("IBoxSink", &IMPLICIT_DIRECT, &CURRENT_DIRECT),
+        ("ISinkInstance47c8c4d8fed455709f365bc0d639aa8a", &PREVIOUS_CLOSED, &CURRENT_CLOSED),
+        ("ISinkInstance47c8c4d8fed455709f365bc0d639aa8a", &IMPLICIT_CLOSED, &CURRENT_CLOSED),
     ] {
         let current = module.declaration(name).unwrap();
         assert_eq!(&current.abi_signature, signature);

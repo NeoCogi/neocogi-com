@@ -26,8 +26,9 @@ may use a null pointer. When the generated thunk reaches this argument, it
 zeros `written` and checks capacity. An earlier rejection can leave this
 count untouched. The writer tracks its fresh writes in a private count.
 
-On rejection after zeroing, `written` stays zero and the ordinary result
-slot stays untouched. The caller ignores any partially written buffer
+On native failure after zeroing, `written` stays zero and the ordinary result
+slot stays untouched. The `Err` arm of an outer `ComResult<T, Status>` also leaves `written` zero
+and initializes only the tag and error payload. The caller ignores any partially written buffer
 contents. On success, after any required result encoding, the thunk
 publishes the private count and any ordinary result.
 

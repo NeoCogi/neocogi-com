@@ -8,12 +8,11 @@ mod exclusive_tests {
     struct Value(u32);
     impl IValue for Value {
         /// Read succeeds only while the exclusive owner still exists.
-        fn value(&self) -> Result<u32, NcStatus> {
-            Ok(self.0)
+        fn value(&self) -> u32 {
+            self.0
         }
-        fn set(&mut self, value: u32) -> Result<(), NcStatus> {
+        fn set(&mut self, value: u32) {
             self.0 = value;
-            Ok(())
         }
     }
     /// Private forwarding observation prevents aliasing identical promoted tables.
@@ -34,11 +33,11 @@ mod exclusive_tests {
     struct Creator;
     impl Factory for Creator {
         /// Selects the result projection by consuming the freshly allocated owner.
-        fn create(&self) -> Result<ComBox<IValueAbi>, NcStatus> {
+        fn create(&self) -> ComBox<IValueAbi> {
             let raw = ComBox::<IValueAbi>::new(Value(42)).into_raw();
             // SAFETY: copied metadata has the exact generated identity/thunks for
             // this concrete Value. Transfer the sole owner, without retaining it.
-            Ok(unsafe { ComBox::from_raw(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) })
+            unsafe { ComBox::from_raw(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) }
         }
     }
     #[com_object(IContainer, ownership = exclusive)]
@@ -48,26 +47,23 @@ mod exclusive_tests {
     }
     impl IContainer for Container {
         /// Replaces ownership without exposing a detached previous child.
-        fn insert(&mut self, child: ComBox<IValueAbi>) -> Result<(), NcStatus> {
+        fn insert(&mut self, child: ComBox<IValueAbi>) {
             self.child = Some(child);
-            Ok(())
         }
-        fn child(&self) -> Result<ComOption<ComRef<'_, IValueAbi>>, NcStatus> {
-            Ok(self.child.as_ref().map(ComBox::as_com_ref).into())
+        fn child(&self) -> ComOption<ComRef<'_, IValueAbi>> {
+            self.child.as_ref().map(ComBox::as_com_ref).into()
         }
-        fn child_mut(&mut self) -> Result<ComOption<ComMut<'_, IValueAbi>>, NcStatus> {
-            Ok(self.child.as_mut().map(ComBox::as_com_mut).into())
+        fn child_mut(&mut self) -> ComOption<ComMut<'_, IValueAbi>> {
+            self.child.as_mut().map(ComBox::as_com_mut).into()
         }
-        fn edit(&self, child: ComOption<ComMut<'_, IValueAbi>>) -> Result<(), NcStatus> {
+        fn edit(&self, child: ComOption<ComMut<'_, IValueAbi>>) {
             if let ComOption::Some(mut child) = child {
-                child.set(57)?;
+                child.set(57);
             }
-            Ok(())
         }
         /// Ordinary destruction replaces fallible domain closure.
-        fn remove(&mut self) -> Result<(), NcStatus> {
+        fn remove(&mut self) {
             self.child = None;
-            Ok(())
         }
     }
     /// No Rust-only shortcut participates in factory creation, insertion, or lookup.
@@ -76,29 +72,29 @@ mod exclusive_tests {
         let factory = ::neocogi_com_sdk::ComArc::<FactoryAbi>::new(Creator);
         let mut parent = ::neocogi_com_sdk::ComBox::<IContainerAbi>::new(Container { child: None });
         let copied_calls = COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst);
-        let child = factory.create().unwrap();
+        let child = factory.create();
         assert_eq!(child.as_raw().vtable, &COPIED_VALUE_TABLE as *const _);
         let selected = child.as_raw();
         let canonical = ComBox::<IValueAbi>::new(Value(0));
         assert_ne!(selected.vtable, canonical.as_raw().vtable);
         let projection = child.query_ref::<IValueAbi>().unwrap();
         assert_eq!(projection.as_raw(), selected);
-        assert_eq!(projection.value(), Ok(42));
+        assert_eq!(projection.value(), 42);
         assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls + 1);
-        parent.insert(child).unwrap();
-        let borrow = Option::<ComRef<'_, IValueAbi>>::from(parent.child().unwrap()).unwrap();
+        parent.insert(child);
+        let borrow = Option::<ComRef<'_, IValueAbi>>::from(parent.child()).unwrap();
         assert_eq!(borrow.as_raw(), selected);
-        assert_eq!(borrow.value(), Ok(42));
-        let mut borrow = Option::<ComMut<'_, IValueAbi>>::from(parent.child_mut().unwrap()).unwrap();
+        assert_eq!(borrow.value(), 42);
+        let mut borrow = Option::<ComMut<'_, IValueAbi>>::from(parent.child_mut()).unwrap();
         assert_eq!(borrow.as_raw(), selected);
-        borrow.set(62).unwrap();
-        assert_eq!(Option::<ComRef<'_, IValueAbi>>::from(parent.child().unwrap()).unwrap().value(), Ok(62));
-        let mut other = factory.create().unwrap();
-        parent.edit(ComOption::None).unwrap();
-        parent.edit(ComOption::Some(other.as_com_mut())).unwrap();
-        assert_eq!(other.value(), Ok(57));
-        parent.remove().unwrap();
-        assert!(matches!(parent.child(), Ok(ComOption::None)));
+        borrow.set(62);
+        assert_eq!(Option::<ComRef<'_, IValueAbi>>::from(parent.child()).unwrap().value(), 62);
+        let mut other = factory.create();
+        parent.edit(ComOption::None);
+        parent.edit(ComOption::Some(other.as_com_mut()));
+        assert_eq!(other.value(), 57);
+        parent.remove();
+        assert!(matches!(parent.child(), ComOption::None));
         use neocogi_com_sdk::idl_metadata::MethodType;
         let owner = MethodType::ExclusiveObject(IValueAbi::IDL_INTERFACE.identity.iid);
         assert_eq!(FactoryAbi::IDL_INTERFACE.methods[0].returns, owner);
@@ -119,9 +115,9 @@ mod exclusive_tests {
             parts: vec![Part::Owned(ComBox::<IValueAbi>::new(Value(11)))],
         };
         let Bundle { mut parts, layouts: [Layout { part }] } = bundle;
-        assert_eq!(part.value(), Ok(7));
+        assert_eq!(part.value(), 7);
         let Some(Part::Owned(boxed)) = parts.pop() else { panic!("owned variant") };
-        assert_eq!(boxed.value(), Ok(11));
+        assert_eq!(boxed.value(), 11);
         let TypeShape::Struct(fields) = Layout::IDL_TYPE.shape else { panic!("layout metadata") };
         assert_eq!(fields[0].ty, ValueType::BoxedObject(IValueAbi::IDL_INTERFACE.identity));
     }

@@ -29,7 +29,7 @@ struct Gain {
 /// Converts the historical one-field record into the current two-field class.
 ///
 /// # Safety
-/// The host lends one live reader and a writable output slot for this call.
+/// The host provides one live borrowed reader and a writable output slot for this call.
 unsafe extern "C" fn migrate_gain(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
     let migrate = || {
         // SAFETY: The host supplies an exclusive reader for the historical shape.

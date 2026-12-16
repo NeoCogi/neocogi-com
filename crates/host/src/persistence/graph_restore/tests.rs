@@ -2,7 +2,7 @@
 
 use super::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
-use neocogi_com_sdk::{ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputBuffer, __ComSharedInner, com_object, guid_from_qualified_name};
+use neocogi_com_sdk::{ComResult, ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputBuffer, __ComSharedInner, com_object, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter,
     Persisted, WeakSlot, read_arc_for, restore_arc,
@@ -114,14 +114,14 @@ macro_rules! persistence_facet {
                             Ok(())
                         }
                         2 => {
-                            writer.write_record(1)?;
-                            writer.field(NcCopyFromBufferOffset::new(1, b"offset"))?;
+                            writer.write_record(1).into_result()?;
+                            writer.field(NcCopyFromBufferOffset::new(1, b"offset")).into_result()?;
                             unreachable!("an offset field must fail during discovery")
                         }
                         3 => {
-                            writer.write_record(1)?;
-                            writer.field(text("invalid_case"))?;
-                            writer.write_variant(0, NcCopyFromBufferOffset::new(0, &[0xff]), false)?;
+                            writer.write_record(1).into_result()?;
+                            writer.field(text("invalid_case")).into_result()?;
+                            writer.write_variant(0, NcCopyFromBufferOffset::new(0, &[0xff]), false).into_result()?;
                             unreachable!("an invalid UTF-8 case must fail during discovery")
                         }
                         // Host checks must reject an incomplete or extra record
@@ -133,7 +133,7 @@ macro_rules! persistence_facet {
                             let _ = writer.write_record(0);
                             Ok(())
                         }
-                        _ => IPersistable::write(self, writer),
+                        _ => IPersistable::write(self, writer).into_result(),
                     }
                 }
         }
@@ -194,36 +194,36 @@ impl Document {
         }
         types.sort_unstable_by_key(|id| id.to_uuid_bytes());
         let index = |guid: NcGuid| types.iter().position(|&candidate| candidate == guid).unwrap() as u32;
-        out.write_sequence(3)?;
+        out.write_sequence(3).into_result()?;
         Serializer::new(out.as_com_mut()).write(types.as_slice())?;
         if matches!(self.scenario, Scenario::UnknownType) {
-            out.write_sequence(0)?;
+            out.write_sequence(0).into_result()?;
             return reference(out, 0, "ArcRef", ROOT_ID);
         }
-        out.write_sequence(2)?;
+        out.write_sequence(2).into_result()?;
         let mut definitions: [(NcGuid, NcGuid); 2] = [(LEAF_ID, leaf), (ROOT_ID, root)];
         if matches!(self.scenario, Scenario::ForwardArc) {
             definitions.swap(0, 1);
         }
         for (id, class) in definitions {
-            out.write_record(3)?;
-            out.field(text("id"))?;
+            out.write_record(3).into_result()?;
+            out.field(text("id")).into_result()?;
             Serializer::new(out.as_com_mut()).write(&id)?;
-            out.field(text("type_index"))?;
-            out.serialize_u32(index(class))?;
-            out.field(text("fields"))?;
+            out.field(text("type_index")).into_result()?;
+            out.serialize_u32(index(class)).into_result()?;
+            out.field(text("fields")).into_result()?;
             if id == LEAF_ID {
-                out.write_record(1)?;
-                out.field(text("parent"))?;
+                out.write_record(1).into_result()?;
+                out.field(text("parent")).into_result()?;
                 let id = if matches!(self.scenario, Scenario::MissingWeak) { WRONG_ID } else { ROOT_ID };
                 reference(out, 1, "WeakRef", id)?;
             } else {
-                out.write_record(3)?;
-                out.field(text("first"))?;
+                out.write_record(3).into_result()?;
+                out.field(text("first")).into_result()?;
                 reference(out, 0, "ArcRef", LEAF_ID)?;
-                out.field(text("second"))?;
+                out.field(text("second")).into_result()?;
                 reference(out, 0, "ArcRef", LEAF_ID)?;
-                out.field(text("inline"))?;
+                out.field(text("inline")).into_result()?;
                 inline_box(out, index(boxed), 37)?;
             }
         }
@@ -236,19 +236,19 @@ impl Document {
 }
 
 fn reference(out: &mut ComMut<'_, ISerializerAbi>, tag: u32, name: &str, target: NcGuid) -> Result<(), NcStatus> {
-    out.write_variant(tag, text(name), true)?;
+    out.write_variant(tag, text(name), true).into_result()?;
     Serializer::new(out.as_com_mut()).write(&target)
 }
 
 fn inline_box(out: &mut ComMut<'_, ISerializerAbi>, type_index: u32, gain: u16) -> Result<(), NcStatus> {
-    out.write_variant(2, text("InlineBox"), true)?;
-    out.write_record(2)?;
-    out.field(text("type_index"))?;
-    out.serialize_u32(type_index)?;
-    out.field(text("fields"))?;
-    out.write_record(1)?;
-    out.field(text("gain"))?;
-    out.serialize_u16(gain)
+    out.write_variant(2, text("InlineBox"), true).into_result()?;
+    out.write_record(2).into_result()?;
+    out.field(text("type_index")).into_result()?;
+    out.serialize_u32(type_index).into_result()?;
+    out.field(text("fields")).into_result()?;
+    out.write_record(1).into_result()?;
+    out.field(text("gain")).into_result()?;
+    out.serialize_u16(gain).into_result()
 }
 
 /// A foreign format can accept the caller's limits and open a more permissive session.
@@ -256,11 +256,11 @@ fn inline_box(out: &mut ComMut<'_, ISerializerAbi>, type_index: u32, gain: u16) 
 struct UnboundedFormat(ComArc<ISerializationFormatAbi>);
 
 impl ISerializationFormat for UnboundedFormat {
-    fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
+    fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> ComResult<ComBox<ISerializerAbi>, NcStatus> {
         self.0.create_serializer(1_000_000, 1000, 64, 10000)
     }
 
-    fn create_deserializer(&self, input: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<IDeserializerAbi>, NcStatus> {
+    fn create_deserializer(&self, input: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> ComResult<ComBox<IDeserializerAbi>, NcStatus> {
         self.0.create_deserializer(input, 1_000_000, 1000, 64, 10000)
     }
 }
@@ -268,9 +268,9 @@ impl ISerializationFormat for UnboundedFormat {
 /// An inline boxed root needs no shared definitions.
 fn boxed_document(format: &Format) -> Result<Vec<u8>, NcStatus> {
     encode_document(format, |out| {
-        out.write_sequence(3)?;
+        out.write_sequence(3).into_result()?;
         Serializer::new(out.as_com_mut()).write(&[Boxed::com_typeid().guid])?;
-        out.write_sequence(0)?;
+        out.write_sequence(0).into_result()?;
         inline_box(out, 0, 42)
     })
 }
@@ -282,11 +282,11 @@ fn encode_document(
 ) -> Result<Vec<u8>, NcStatus> {
     let mut codec = format.serializer()?;
     write(&mut codec.as_com_mut())?;
-    codec.as_com_mut().finish()?;
+    codec.as_com_mut().finish().into_result()?;
     let output = codec.query_ref::<ISerializationOutputAbi>()?;
-    let len = output.byte_len()? as usize;
+    let len = output.byte_len().into_result()? as usize;
     let mut bytes = NcOutputBuffer::<u8>::new();
-    if output.copy_to(bytes.output(0, len))? as usize != len || bytes.len() != len {
+    if output.copy_to(bytes.output(0, len)).into_result()? as usize != len || bytes.len() != len {
         return Err(NC_E_INVALID_ARG);
     }
     Ok(bytes.into_vec())
@@ -509,19 +509,19 @@ fn fixed_array_checks_host_limit_before_typed_length() {
         let codec = Format::new(ComArc::new(UnboundedFormat(factory)), Limits { elements: 16, ..Limits::default() });
         for (count, error) in [(2, None), (16, Some(NC_E_INVALID_ARG)), (17, Some(NC_E_OUT_OF_RANGE))] {
             let bytes = encode_document(&codec, |out| {
-                out.write_sequence(3)?;
+                out.write_sequence(3).into_result()?;
                 Serializer::new(out.as_com_mut()).write(&[FixedArray::com_typeid().guid])?;
-                out.write_sequence(0)?;
-                out.write_variant(2, text("InlineBox"), true)?;
-                out.write_record(2)?;
-                out.field(text("type_index"))?;
-                out.serialize_u32(0)?;
-                out.field(text("fields"))?;
-                out.write_record(1)?;
-                out.field(text("bytes"))?;
-                out.write_sequence(count)?;
+                out.write_sequence(0).into_result()?;
+                out.write_variant(2, text("InlineBox"), true).into_result()?;
+                out.write_record(2).into_result()?;
+                out.field(text("type_index")).into_result()?;
+                out.serialize_u32(0).into_result()?;
+                out.field(text("fields")).into_result()?;
+                out.write_record(1).into_result()?;
+                out.field(text("bytes")).into_result()?;
+                out.write_sequence(count).into_result()?;
                 for _ in 0..count {
-                    out.serialize_u8(0)?;
+                    out.serialize_u8(0).into_result()?;
                 }
                 Ok(())
             }).unwrap();
@@ -552,12 +552,12 @@ mod string_scratch {
     }
 
     /// Constructs the class through its real native reader vtable with fixed storage.
-    /// The host lends a live exact reader and valid output storage for one shared credit.
+    /// The host provides a live reader of the exact type and valid output storage for one shared credit.
     unsafe extern "C" fn read<const CAPACITY: usize>(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
         let result = (|| {
             // SAFETY: The registered constructor borrows the host's live reader for this call.
             let mut reader = unsafe { ComMut::try_from_raw(source) }?;
-            if reader.read_record(1)? != 1 {
+            if reader.read_record(1).into_result()? != 1 {
                 return Err(NC_E_INVALID_ARG);
             }
             if CAPACITY == 0 {
@@ -565,21 +565,21 @@ mod string_scratch {
                 // the record's only field. The host has yet to leave the body.
                 return ComArc::<IUnknown>::try_new(ScratchString { value: String::new() });
             }
-            if !reader.field(text("value"))? {
+            if !reader.field(text("value")).into_result()? {
                 return Err(NC_E_INVALID_ARG);
             }
-            reader.enter_value()?;
-            let len = reader.string_len()? as usize;
+            reader.enter_value().into_result()?;
+            let len = reader.string_len().into_result()? as usize;
             let mut scratch = [MaybeUninit::uninit(); CAPACITY];
             let mut published = 0;
-            let copied = reader.copy_string(NcOutput::from_slots(0, &mut scratch, &mut published)?)? as usize;
+            let copied = reader.copy_string(NcOutput::from_slots(0, &mut scratch, &mut published)?).into_result()? as usize;
             if copied != len || published != len {
                 return Err(NC_E_INVALID_ARG);
             }
             // SAFETY: Successful publication identifies the initialized byte prefix.
             let bytes = unsafe { core::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), published) };
             let value = core::str::from_utf8(bytes).map_err(|_| NC_E_INVALID_ARG)?.to_owned();
-            reader.leave_value()?;
+            reader.leave_value().into_result()?;
             ComArc::<IUnknown>::try_new(ScratchString { value })
         })();
         match result {
@@ -686,14 +686,14 @@ mod class_catalog {
     empty_classes!(ArcWithFacet, ArcWithoutFacet, BoxWithFacet, BoxWithoutFacet);
 
     impl IWeakAssignment for ArcWithFacet {
-        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-            Ok(())
+        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> ComResult<(), NcStatus> {
+            ComResult::Ok(())
         }
     }
 
     impl IWeakAssignment for BoxWithFacet {
-        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-            Ok(())
+        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> ComResult<(), NcStatus> {
+            ComResult::Ok(())
         }
     }
 
@@ -866,7 +866,7 @@ mod class_catalog {
             // Retain the failure in the reader and deliberately continue as a
             // native callback that reports success despite that refusal.
             let refusal = reader.fail(NC_E_CLOSED, text("fixture refusal"));
-            if refusal != Err(NC_E_CLOSED) {
+            if refusal != ComResult::Err(NC_E_CLOSED) {
                 return Err(NC_E_INVALID_ARG);
             }
             Ok(())

@@ -11,7 +11,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
-use neocogi_com_sdk::{com_object, ComInterface, ComArc, IUnknown, NcInterfaceId, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE};
+use neocogi_com_sdk::{ComResult, com_object, ComInterface, ComArc, IUnknown, NcInterfaceId, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE};
 
 extern crate self as fixture_diamond;
 test_contracts::diamond!();
@@ -51,15 +51,14 @@ struct Diamond<T: 'static> {
 impl<T: 'static> ITop for Diamond<T> {}
 impl<T: 'static> IA0 for Diamond<T> {
     /// Reads through the allocation's shared lease.
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(*self.value.try_borrow().map_err(|_| NC_E_BUSY)?)
+    fn value(&self) -> ComResult<u32, NcStatus> {
+        self.value.try_borrow().map(|value| *value).map_err(|_| NC_E_BUSY).into()
     }
 }
 impl<T: 'static> IB0 for Diamond<T> {
     /// Updates directly through the allocation's exclusive lease.
-    fn set_value(&self, value: u32) -> Result<(), NcStatus> {
-        *self.value.try_borrow_mut().map_err(|_| NC_E_BUSY)? = value;
-        Ok(())
+    fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
+        self.value.try_borrow_mut().map(|mut slot| *slot = value).map_err(|_| NC_E_BUSY).into()
     }
 }
 
@@ -108,7 +107,7 @@ fn repeated_diamond_adds_no_per_object_interface_storage() {
         _lifetime: (),
     });
     let top = object.query::<ITopAbi>().unwrap();
-    assert_eq!(top.value(), Ok(7)); // Calls the inherited physical vtable prefix.
+    assert_eq!(top.value(), ComResult::Ok(7)); // Calls the inherited physical vtable prefix.
 }
 
 /// Calls the native selector independently of the Rust typed query path.
@@ -154,11 +153,11 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
     assert_ne!(writer.as_raw().vtable.cast::<neocogi_com_sdk::IUnknownVTable>(), reader.as_raw().vtable.cast());
     assert!(reader.as_com_ref().same_object(writer.as_com_ref()));
     let weak = reader.downgrade();
-    writer.set_value(42).unwrap();
-    assert_eq!(reader.value(), Ok(42));
+    writer.set_value(42).into_result().unwrap();
+    assert_eq!(reader.value(), ComResult::Ok(42));
     drop((object, writer));
     assert_eq!(drops.load(Ordering::SeqCst), 0);
-    assert_eq!(reader.value(), Ok(42));
+    assert_eq!(reader.value(), ComResult::Ok(42));
     drop(reader);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert!(weak.upgrade().unwrap().is_none());
@@ -172,7 +171,7 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
     let reader = object.query::<IA0Abi>().unwrap();
     drop((object, reader));
     assert_eq!(drops.load(Ordering::SeqCst), 1);
-    writer.set_value(53).unwrap();
+    writer.set_value(53).into_result().unwrap();
     drop(writer);
     assert_eq!(drops.load(Ordering::SeqCst), 2);
 }
@@ -187,17 +186,17 @@ fn every_projection_uses_the_same_implementation_field() {
     {
         let mut lease = value.borrow_mut();
         *lease = 17;
-        assert_eq!(top.value(), Err(NC_E_BUSY));
-        assert_eq!(reader.value(), Err(NC_E_BUSY));
-        assert_eq!(writer.set_value(19), Err(NC_E_BUSY));
+        assert_eq!(top.value(), ComResult::Err(NC_E_BUSY));
+        assert_eq!(reader.value(), ComResult::Err(NC_E_BUSY));
+        assert_eq!(writer.set_value(19), ComResult::Err(NC_E_BUSY));
     }
     {
         let lease = value.borrow();
-        assert_eq!(reader.value(), Ok(*lease));
-        assert_eq!(writer.set_value(19), Err(NC_E_BUSY));
+        assert_eq!(reader.value(), ComResult::Ok(*lease));
+        assert_eq!(writer.set_value(19), ComResult::Err(NC_E_BUSY));
     }
-    writer.set_value(19).unwrap();
-    assert_eq!(top.value(), Ok(19));
+    writer.set_value(19).into_result().unwrap();
+    assert_eq!(top.value(), ComResult::Ok(19));
 }
 
 /// Different modules can use the same local trait spelling with distinct identities.
@@ -265,15 +264,14 @@ struct OverlappingRoots {
 }
 impl IA0 for OverlappingRoots {
     /// Reads the counter through either the explicit root or inherited prefix.
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(*self.value.try_borrow().map_err(|_| NC_E_BUSY)?)
+    fn value(&self) -> ComResult<u32, NcStatus> {
+        self.value.try_borrow().map(|value| *value).map_err(|_| NC_E_BUSY).into()
     }
 }
 impl IB0 for OverlappingRoots {
     /// Mutates the same state without a per-projection receiver object.
-    fn set_value(&self, value: u32) -> Result<(), NcStatus> {
-        *self.value.try_borrow_mut().map_err(|_| NC_E_BUSY)? = value;
-        Ok(())
+    fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
+        self.value.try_borrow_mut().map(|mut slot| *slot = value).map_err(|_| NC_E_BUSY).into()
     }
 }
 impl IA1 for OverlappingRoots {}
@@ -285,7 +283,7 @@ fn explicit_roots_reuse_their_inherited_contracts() {
     let root = object.query::<IA0Abi>().unwrap();
     let child = object.query::<IA1Abi>().unwrap();
     assert_eq!(child.query::<IA0Abi>().unwrap().as_raw(), root.as_raw());
-    assert_eq!(child.value(), Ok(7));
+    assert_eq!(child.value(), ComResult::Ok(7));
     assert_eq!(OverlappingRoots::COM_INTERFACE_COUNT, 5);
     assert_eq!(
         payload_offset(OverlappingRoots { value: std::cell::RefCell::new(0) }),
@@ -323,6 +321,6 @@ fn generic_aligned_state_keeps_direct_object_access_correct() {
         0
     );
     *value.borrow_mut() = 29;
-    assert_eq!(top.value(), Ok(29));
+    assert_eq!(top.value(), ComResult::Ok(29));
     assert_eq!(marker.get(), 11);
 }

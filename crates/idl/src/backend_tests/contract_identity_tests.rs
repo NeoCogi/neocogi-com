@@ -62,31 +62,31 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
         #[neocogi_com_sdk::com_object(plain::clock::Clock)]
         struct Clock;
         impl plain::clock::Clock for Clock {
-            fn read(&self) -> Result<plain::units::Duration, NcStatus> {
-                Ok(plain::units::Duration { ticks: 41 })
+            fn read(&self) -> plain::units::Duration {
+                plain::units::Duration { ticks: 41 }
             }
         }
         #[neocogi_com_sdk::com_object(changed::clock::Clock)]
         struct ChangedClock;
         impl changed::clock::Clock for ChangedClock {
-            fn read(&self) -> Result<changed::units::Duration, NcStatus> {
-                Ok(changed::units::Duration { milliseconds: 42 })
+            fn read(&self) -> changed::units::Duration {
+                changed::units::Duration { milliseconds: 42 }
             }
         }
         #[neocogi_com_sdk::com_object(renamed::clock::ClockMilliseconds)]
         struct MillisecondClock;
         impl renamed::clock::ClockMilliseconds for MillisecondClock {
-            fn read(&self) -> Result<renamed::units::Duration, NcStatus> {
-                Ok(renamed::units::Duration { ticks: 43 })
+            fn read(&self) -> renamed::units::Duration {
+                renamed::units::Duration { ticks: 43 }
             }
         }
         #[test]
         fn exact_identity_calls() {
             let root = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Clock);
             let peer = root.query::<legacy::clock::ClockAbi>().unwrap();
-            assert_eq!(peer.read().unwrap().ticks, 41);
-            assert_eq!(root.query::<plain::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
-            assert_eq!(root.query::<explicit::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
+            assert_eq!(peer.read().ticks, 41);
+            assert_eq!(root.query::<plain::clock::ClockAbi>().unwrap().read().ticks, 41);
+            assert_eq!(root.query::<explicit::clock::ClockAbi>().unwrap().read().ticks, 41);
 
             let identity = legacy::clock::ClockAbi::INTERFACE_ID;
             assert_eq!(identity, plain::clock::ClockAbi::INTERFACE_ID);
@@ -102,10 +102,10 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
             assert!(matches!(root.query::<changed::clock::ClockAbi>(), Err(NC_E_ABI_VERSION)));
             assert!(matches!(root.query::<renamed::clock::ClockMillisecondsAbi>(), Err(NC_E_NOINTERFACE)));
             let changed = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(ChangedClock);
-            assert_eq!(changed.query::<changed::clock::ClockAbi>().unwrap().read().unwrap().milliseconds, 42);
+            assert_eq!(changed.query::<changed::clock::ClockAbi>().unwrap().read().milliseconds, 42);
             assert!(matches!(changed.query::<plain::clock::ClockAbi>(), Err(NC_E_ABI_VERSION)));
             let renamed = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(MillisecondClock);
-            assert_eq!(renamed.query::<renamed::clock::ClockMillisecondsAbi>().unwrap().read().unwrap().ticks, 43);
+            assert_eq!(renamed.query::<renamed::clock::ClockMillisecondsAbi>().unwrap().read().ticks, 43);
             assert!(matches!(renamed.query::<plain::clock::ClockAbi>(), Err(NC_E_NOINTERFACE)));
         }
     "#,
@@ -154,13 +154,13 @@ fn cargo_build_apis_report_deprecated_versions_without_rejecting_calls() {
         mod contract { include!(env!("BINDINGS")); }
         #[neocogi_com_sdk::com_object(contract::Reader)] struct Reader;
         impl contract::Reader for Reader {
-            fn read(&self) -> Result<contract::Value, neocogi_com_sdk::NcStatus> {
-                Ok(contract::Value { count: 17 })
+            fn read(&self) -> contract::Value {
+                contract::Value { count: 17 }
             }
         }
         #[test] fn warning_contract_call() {
             let reader = ::neocogi_com_sdk::ComArc::<contract::ReaderAbi>::new(Reader);
-            assert_eq!(reader.read().unwrap().count, 17);
+            assert_eq!(reader.read().count, 17);
         }
     "#,
     )

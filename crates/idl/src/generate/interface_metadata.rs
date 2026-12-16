@@ -148,11 +148,7 @@ pub(super) fn scoped_prefixes(graph: &Generation<'_>, module: &ResolvedModule, d
         let DeclarationKind::Interface(interface) = &parent.declaration.kind else {
             return Err(GenerateError::new("scoped prefix target is not an interface"));
         };
-        if interface
-            .methods
-            .iter()
-            .any(|method| matches!(method.return_passing(), Some(crate::model::ReturnPassing::TaggedBorrow { scoped: true, .. })))
-        {
+        if interface.methods.iter().any(crate::Method::is_scoped) {
             prefixes.push(parent.identity.id);
         }
         next = interface.bases.first().map(|base| resolve(graph, parent.module, base)).transpose()?;

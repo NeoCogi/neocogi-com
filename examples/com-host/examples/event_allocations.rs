@@ -70,7 +70,7 @@ fn count<T>(operation: impl FnOnce() -> T) -> (T, usize) {
 /// Emits and drains scalar events; assertion formatting only runs on a failure.
 fn deliver(object: &ComArc<ExampleObjectAbi>, messages: &std::sync::mpsc::Receiver<neocogi_example_com_host::contracts::ExtentNotification>) {
     for width in 0..10_000 {
-        object.resize(Extent { width, height: 1 }).unwrap();
+        object.resize(Extent { width, height: 1 }).into_result().unwrap();
         let message = messages.try_recv().unwrap();
         let origin = message.source;
         let event = message.extent;
@@ -94,18 +94,28 @@ fn main(runtime: RuntimeHandle) {
     let plugin = unsafe { runtime.register_plugin_descriptor(nc_example_com::plugin_descriptor()) }.unwrap();
     let factory = plugin.acquire_root::<ExampleFactoryAbi>().unwrap();
     let unobserved = neocogi_example_com_host::contracts::ExtentBinding::Unobserved;
-    let (silent, unobserved_construction) = count(|| factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&unobserved).unwrap()).unwrap());
+    let (silent, unobserved_construction) = count(|| {
+        factory
+            .create(Extent { width: 0, height: 0 }, NcValueRef::new(&unobserved).unwrap())
+            .into_result()
+            .unwrap()
+    });
     println!("unobserved factory construction: {unobserved_construction} allocations");
     let ((), silent_delivery) = count(|| {
         for width in 0..10_000 {
-            silent.resize(Extent { width, height: 1 }).unwrap();
+            silent.resize(Extent { width, height: 1 }).into_result().unwrap();
         }
     });
     assert_eq!(silent_delivery, 0, "unobserved domain updates need no snapshot allocation");
     println!("10,000 unobserved updates: {silent_delivery} allocations");
     let ((queue, messages), binding) = count(notification_channel::channel);
     let events = neocogi_example_com_host::contracts::ExtentBinding::Observed(queue);
-    let (object, observed_construction) = count(|| factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&events).unwrap()).unwrap());
+    let (object, observed_construction) = count(|| {
+        factory
+            .create(Extent { width: 0, height: 0 }, NcValueRef::new(&events).unwrap())
+            .into_result()
+            .unwrap()
+    });
     let ((), delivery) = count(|| deliver(&object, &messages));
     println!("common receiver and channel: {binding} allocations");
     println!("observed factory construction: {observed_construction} allocations");

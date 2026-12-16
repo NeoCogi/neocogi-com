@@ -149,7 +149,7 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
         r#"
         extern neocogi.com.serialization;
         use neocogi.com.serialization::ISerializer;
-        interface Emitter { fn emit(&self, output: &mut ISerializer); }
+        interface Emitter { fn emit(&self, output: &mut ISerializer) -> ComResult<(), Status>; }
     "#,
     )
     .unwrap();
@@ -161,8 +161,8 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
         {bindings}
         #[neocogi_com_sdk::com_object(Emitter)] struct Object;
         impl Emitter for Object {{
-            fn emit(&self,output:neocogi_com_sdk::ComMut<'_,ISerializerAbi>)->Result<(),neocogi_com_sdk::NcStatus>{{
-                neocogi_com_sdk::serialization::Serializer::new(output).serialize(&42u32)
+            fn emit(&self,output:neocogi_com_sdk::ComMut<'_,ISerializerAbi>)->neocogi_com_sdk::ComResult<(), neocogi_com_sdk::NcStatus> {{
+                neocogi_com_sdk::serialization::Serializer::new(output).serialize(&42u32).into()
             }}
         }}
         #[test] fn real_format_call(){{
@@ -170,10 +170,10 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
             use neocogi_com_sdk::serialization::{{ISerializationOutputAbi,Limits}};
             let object=::neocogi_com_sdk::ComArc::<EmitterAbi>::new(Object);
             let mut writer=NcbSerializer::create(Limits::default()).unwrap();
-            object.emit(writer.as_com_mut()).unwrap();
+            object.emit(writer.as_com_mut()).into_result().unwrap();
             let output=writer.query_ref::<ISerializationOutputAbi>().unwrap();
             let mut bytes=neocogi_com_sdk::NcOutputBuffer::new();
-            output.copy_to(bytes.output(0,output.byte_len().unwrap() as usize)).unwrap();
+            output.copy_to(bytes.output(0,output.byte_len().into_result().unwrap() as usize)).into_result().unwrap();
             assert_eq!(neocogi_com_serialization::ncb::from_slice::<u32>(bytes.as_slice()).unwrap(),42);
         }}
     "#
@@ -334,9 +334,9 @@ fn generated_thunks_normalize_value_conversion_errors() {
         #[neocogi_com_sdk::com_object(IService, ownership = exclusive)]
         struct Service(#[com_persist(skip)] Arc<AtomicUsize>);
         impl IService for Service {{
-            fn round_trip(&mut self, _item: ComBox<IItemAbi>, input: codec::CustomCodec) -> Result<codec::CustomCodec, NcStatus> {{
+            fn round_trip(&mut self, _item: ComBox<IItemAbi>, input: codec::CustomCodec) -> codec::CustomCodec {{
                 self.0.fetch_add(1, Ordering::SeqCst);
-                Ok(input)
+                input
             }}
         }}
 

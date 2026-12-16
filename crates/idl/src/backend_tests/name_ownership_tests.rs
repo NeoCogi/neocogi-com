@@ -205,7 +205,7 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
     let empty = contract("interface IEmpty {}");
     assert_eq!(empty.matches("identity as ").count(), 1);
 
-    let source = "interface IBuffered { fn transfer(&self, input: &[bool], output: &mut [bool]) -> u32; }";
+    let source = "interface IBuffered { fn transfer(&self, input: &[bool], output: &mut [bool]) -> ComResult<u32, Status>; }";
     let bindings = contract(source);
     assert_eq!(bindings.matches("identity as __nc_identity").count(), 1);
     assert!(!bindings.contains("identity as __nc_arg_0_written"));
@@ -223,11 +223,13 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
         #[neocogi_com_sdk::com_object(IBuffered)]
         struct Buffered;
         impl IBuffered for Buffered {
-            fn transfer(&self, input: NcCopyFromBufferOffset<'_, bool>, mut output: NcOutputWriter<'_, bool>) -> Result<u32, NcStatus> {
-                assert_eq!((input.offset(), output.offset()), (7, 23));
-                assert_eq!(input.as_slice(), &[true, false]);
-                output.extend_from_slice(&[false, true])?;
-                Ok(51)
+            fn transfer(&self, input: NcCopyFromBufferOffset<'_, bool>, mut output: NcOutputWriter<'_, bool>) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
+                neocogi_com_sdk::ComResult::from_fn(|| {
+                    assert_eq!((input.offset(), output.offset()), (7, 23));
+                    assert_eq!(input.as_slice(), &[true, false]);
+                    output.extend_from_slice(&[false, true])?;
+                    Ok(51)
+                })
             }
         }
     "#;
@@ -246,7 +248,7 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
                     let object = ComArc::<IBufferedAbi>::new(Buffered);
                     let input = [true, false];
                     let mut output = NcOutputBuffer::new();
-                    assert_eq!(object.transfer(NcCopyFromBufferOffset::new(7, &input), output.output(23, 2)), Ok(51));
+                    assert_eq!(object.transfer(NcCopyFromBufferOffset::new(7, &input), output.output(23, 2)), neocogi_com_sdk::ComResult::Ok(51));
                     assert_eq!(&output[..], &[false, true]);
                 }}
             "#
@@ -274,8 +276,8 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
             ($object:ident) => {
                 impl<const value: usize, const contracts: usize, const __nc_initial_value: usize> $object<value, contracts, __nc_initial_value> { const COM_VTABLES: u8 = 91; }
                 impl<const value: usize, const contracts: usize, const __nc_initial_value: usize> IValue for $object<value, contracts, __nc_initial_value> {
-                    fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(self.saved.get()) }
-                    fn replace(&self, replacement: u32) -> Result<(), neocogi_com_sdk::NcStatus> { self.saved.set(replacement); Ok(()) }
+                    fn value(&self) -> u32 { self.saved.get() }
+                    fn replace(&self, replacement: u32) { self.saved.set(replacement); }
                 }
             };
         }
@@ -288,9 +290,9 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
         macro_rules! generic {
             ($object:ident) => {
                 impl<usize: Copy + From<::core::primitive::u32> + Into<::core::primitive::u32> + 'static> IValue for $object<usize> {
-                    fn value(&self) -> Result<::core::primitive::u32, neocogi_com_sdk::NcStatus> { Ok(self.saved.get().into()) }
-                    fn replace(&self, replacement: ::core::primitive::u32) -> Result<(), neocogi_com_sdk::NcStatus> {
-                        self.saved.set(replacement.into()); Ok(())
+                    fn value(&self) -> ::core::primitive::u32 { self.saved.get().into() }
+                    fn replace(&self, replacement: ::core::primitive::u32) {
+                        self.saved.set(replacement.into());
                     }
                 }
             };
@@ -309,15 +311,15 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
             #[test] fn real_shared_and_exclusive_calls() {{
                 let shared = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Object::<1,2,3> {{saved: ::std::cell::Cell::new(73)}});
                 let exclusive = ::neocogi_com_sdk::ComBox::<IValueAbi>::new(Exclusive::<1,2,3> {{saved: ::std::cell::Cell::new(91)}});
-                assert_eq!(shared.value().unwrap(), 73); assert_eq!(exclusive.value().unwrap(), 91);
-                shared.replace(17).unwrap(); exclusive.replace(29).unwrap();
-                assert_eq!(shared.value().unwrap(),17); assert_eq!(exclusive.value().unwrap(),29);
+                assert_eq!(shared.value(), 73); assert_eq!(exclusive.value(), 91);
+                shared.replace(17); exclusive.replace(29);
+                assert_eq!(shared.value(),17); assert_eq!(exclusive.value(),29);
                 assert_eq!(Object::<1,2,3>::COM_VTABLES,91); assert_eq!(Exclusive::<1,2,3>::COM_VTABLES,91);
                 let shared = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Generic::<::core::primitive::u32> {{saved: ::std::cell::Cell::new(107)}});
                 let exclusive = ::neocogi_com_sdk::ComBox::<IValueAbi>::new(GenericExclusive::<::core::primitive::u32> {{saved: ::std::cell::Cell::new(109)}});
-                assert_eq!(shared.value(), Ok(107)); assert_eq!(exclusive.value(), Ok(109));
-                shared.replace(127).unwrap(); exclusive.replace(131).unwrap();
-                assert_eq!(shared.value(), Ok(127)); assert_eq!(exclusive.value(), Ok(131));
+                assert_eq!(shared.value(), 107); assert_eq!(exclusive.value(), 109);
+                shared.replace(127); exclusive.replace(131);
+                assert_eq!(shared.value(), 127); assert_eq!(exclusive.value(), 131);
                 let weak_shared = shared.downgrade();
                 drop(shared); drop(exclusive);
                 assert!(weak_shared.upgrade().unwrap().is_none());
@@ -357,7 +359,7 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                     const NC_COM_PLUGIN_DEPENDENCIES: neocogi_com_sdk::NcGuid = neocogi_com_sdk::guid_from_qualified_name("test.naming.Dependency");
                     {bindings}
                     #[neocogi_com_sdk::com_object(interfaces(IRoot))] struct Root;
-                    impl IRoot for Root {{ fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }} }}
+                    impl IRoot for Root {{ fn value(&self) -> u32 {{ 73 }} }}
                     #[neocogi_com_sdk::plugin(name = "test.naming.Plugin", plugin_id({identifier}), version = "1.2.3", dependencies = [NC_COM_PLUGIN_DEPENDENCIES])]
                     fn __nc_acquire_plugin_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<IRootAbi>, neocogi_com_sdk::NcStatus> {{ {acquisition} }}
                 "#
@@ -392,9 +394,9 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                                 // SAFETY: Factory completion established the exact signed root
                                 // and transferred one live reference.
                                 let acquired = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::from_raw(raw.cast()) }};
-                                assert_eq!(acquired.value().unwrap(), 73);
+                                assert_eq!(acquired.value(), 73);
                             }}
-                            assert_eq!(root.query::<IRootAbi>().unwrap().value().unwrap(), 73);
+                            assert_eq!(root.query::<IRootAbi>().unwrap().value(), 73);
                         }}
                     }}
                 "#
@@ -721,9 +723,9 @@ fn value_case(family: ValueFamily, incompatible: bool) -> String {
         #[neocogi_com_sdk::com_object(interfaces(IValue))]
         struct Object;
         impl IValue for Object {{
-            fn observe(&self, value: neocogi_com_sdk::NcValueRef<'_, Record>) -> Result<u32, neocogi_com_sdk::NcStatus> {{
-                let decoded = value.to_owned()?;
-                Ok({read})
+            fn observe(&self, value: neocogi_com_sdk::NcValueRef<'_, Record>) -> u32 {{
+                let decoded = value.to_owned().unwrap();
+                {read}
             }}
         }}
         #[test]
@@ -736,7 +738,7 @@ fn value_case(family: ValueFamily, incompatible: bool) -> String {
             assert_eq!({read}, 73);
             drop(storage);
             let owner = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Object);
-            assert_eq!(owner.observe(neocogi_com_sdk::NcValueRef::new(&native).unwrap()).unwrap(), 73);
+            assert_eq!(owner.observe(neocogi_com_sdk::NcValueRef::new(&native).unwrap()), 73);
         }}
     "#
     )
@@ -823,7 +825,7 @@ fn core_support_cannot_be_replaced_by_application_traits_or_macros() {
             }}
             {declaration}
             #[neocogi_com_sdk::com_object(interfaces(IValue))] struct Object;
-            impl IValue for Object {{ fn echo(&self, value: u32) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(value) }} }}
+            impl IValue for Object {{ fn echo(&self, value: u32) -> u32 {{ value }} }}
             #[test] fn values_masks_and_metadata_keep_their_meaning() {{
                 ::core::assert!(!Tag::from_raw(99).is_known());
                 ::core::assert_eq!(neocogi_com_sdk::encode_inline(&Tag::from_raw(99)).unwrap_err(), neocogi_com_sdk::NC_E_INVALID_TAG);
@@ -842,7 +844,7 @@ fn core_support_cannot_be_replaced_by_application_traits_or_macros() {
                 ::core::assert_eq!(method.name, "echo");
                 ::core::assert_eq!(method.parameters[0].name, "value");
                 let owner = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Object);
-                ::core::assert_eq!(owner.echo(73).unwrap(), 73);
+                ::core::assert_eq!(owner.echo(73), 73);
             }}
         "#
         );

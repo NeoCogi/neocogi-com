@@ -13,7 +13,8 @@ the group for this call and reports the counts or the first error and cleanup.
 The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
 result transfers. Successful status-only and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
-before this group model. The native call status also covers writable buffers.
+before this group model. A negative native status or a delivered application error skips the group.
+Only a plain success or the success arm of an explicit status result can publish buffers.
 Borrowed and scoped returns require a method without writable outputs. The implementation contract
 initializes the exact required or present owner on success, and the absent tag
 for absent shared success. A negative status leaves the output unread. The model proves when the caller reads and settles that
@@ -25,21 +26,11 @@ owner. Rust and C tests check the actual storage and owner destruction.
 checks the reported count against capacity before decoding. The proofs
 `checkPrefix_ok_iff` and `checkPrefix_agree` describe the validated prefix.
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs)
-generates the following order for the two-output boxed return. `owned_return`
-is a `MaybeUninit<ComBox<IItemAbi>>`. `words` and `flags` are the exclusive
-prepared output guards.
-
-```rust,ignore
-if status.is_err() {
-    return Err(status);
-}
-let returned = unsafe { owned_return.assume_init() };
-let words = unsafe { words.convert_output()? };
-let flags = unsafe { flags.convert_output()? };
-words.publish();
-flags.publish();
-Ok(returned)
-```
+takes the success payload from `NcMethodResult<ComBox<IItemAbi>>` before
+validating the two buffers of a fallible boxed return. A failed native
+status skips the tagged record. A delivered `Err` skips both buffers.
+The wrapper publishes both acquired guards only after both conversions
+succeed, then returns `ComResult::Ok` with the transferred box.
 
 `complete_success_iff` and `complete_first_buffer_error` describe what this
 sequence exposes. On a late error the public output lengths remain zero and Rust drops `returned`. The earlier move into the implementation is
@@ -192,6 +183,13 @@ theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
       .failure (.result (.native (code + 1))) none := by
   rw [Wire.typed_owner_error_ignores_output slot status negative]
   rfl
+
+/-- A delivered application error preserves even a nonnegative payload,
+reads no success value and publishes no prefixes. -/
+theorem method_error_skips_buffers (status : Int32) (readOk : Unit → Wire.ResultCompletion)
+    (prefixes : List Prefix) :
+    complete (Wire.completeMethodResult .success (fun () => 1) readOk (fun () => status)) prefixes =
+      .failure (.result (.application status)) none := rfl
 
 /-- Tag zero selects shared-owner absence and still complete buffers. -/
 theorem complete_native_owner_absent (status : Int32)

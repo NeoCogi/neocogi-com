@@ -201,7 +201,7 @@ fn defaulted_record_completion_reports_the_enclosing_json_path() {
     assert_eq!(error.status, NC_E_INVALID_ARG);
     assert!(error.message.starts_with("unknown or unconsumed record fields"), "{}", error.message);
     assert_eq!(error.path, "$");
-    assert_eq!(source.as_com_mut().finish(), Err(status));
+    assert_eq!(source.as_com_mut().finish(), neocogi_com_sdk::ComResult::Err(status));
     assert_eq!(Error::capture(status, &source), error);
 
     let nested = format.deserialize::<Nested>(br#"{"outer":[{"rogue":true}]}"#).unwrap_err();
@@ -252,21 +252,28 @@ fn json_container_errors_keep_real_paths_and_child_entry_keeps_attempted_index()
     assert_eq!(duplicate.message, "duplicate map key");
     assert_eq!(duplicate.path, "$");
     let mut source = format.deserializer(b"[]").unwrap();
-    source.as_com_mut().enter_value().unwrap();
-    assert_eq!(source.as_com_mut().read_sequence().unwrap(), 0);
-    let status = source.as_com_mut().enter_value().unwrap_err();
+    source.as_com_mut().enter_value().into_result().unwrap();
+    assert_eq!(source.as_com_mut().read_sequence().into_result().unwrap(), 0);
+    let status = source.as_com_mut().enter_value().into_result().unwrap_err();
     let error = Error::capture(status, &source);
     assert_eq!(error.path, "$[0]");
-    assert_eq!(source.as_com_mut().finish(), Err(status));
+    assert_eq!(source.as_com_mut().finish(), neocogi_com_sdk::ComResult::Err(status));
     assert_eq!(Error::capture(status, &source), error);
     // Schema failure after field selection keeps that field's real name.
     let mut source = format.deserializer(br#"{"items":[]}"#).unwrap();
-    source.as_com_mut().enter_value().unwrap();
-    assert_eq!(source.as_com_mut().read_record(1).unwrap(), 1);
-    assert!(source.as_com_mut().field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"items")).unwrap());
+    source.as_com_mut().enter_value().into_result().unwrap();
+    assert_eq!(source.as_com_mut().read_record(1).into_result().unwrap(), 1);
+    assert!(
+        source
+            .as_com_mut()
+            .field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"items"))
+            .into_result()
+            .unwrap()
+    );
     let status = source
         .as_com_mut()
         .fail(NC_E_INVALID_ARG, neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"invalid selected field"))
+        .into_result()
         .unwrap_err();
     assert_eq!(Error::capture(status, &source).path, "$.items");
     // Child budget failures happen before pushing their path, including payloads.

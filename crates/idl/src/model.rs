@@ -257,8 +257,11 @@ pub struct Method {
     pub receiver: Receiver,
     /// Explicit parameters after the receiver.
     pub parameters: Vec<Parameter>,
-    /// Successful value carried by the method's return.
+    /// Authored output before binding. A closed method stores the native success
+    /// type after separating the outer status result, if any.
     pub output: IdlType,
+    /// A resolved method-root application of the bundled `ComResult<T, Status>`.
+    pub(crate) fallible: bool,
     /// An explicitly scoped callback result.
     pub(crate) scoped: bool,
     /// Native passing selected once for an admitted closed method result.
@@ -305,6 +308,12 @@ impl Parameter {
 }
 
 impl Method {
+    /// Whether a closed method explicitly exposes call errors through `ComResult`.
+    /// Parsed methods and open templates keep their authored output until substitution.
+    pub const fn is_fallible(&self) -> bool {
+        self.fallible
+    }
+
     /// Reports whether the source declares callback delivery with `#[scoped]`.
     pub const fn is_scoped(&self) -> bool {
         self.scoped
@@ -355,7 +364,7 @@ pub enum OwnerBorrowKind {
     Shared,
     /// A live weak credit retains the storage without promoting the value.
     Weak,
-    /// A live box lends shared access to its sole-owned initialized value.
+    /// A live box provides shared access to its sole-owned initialized value.
     Boxed,
 }
 
@@ -379,10 +388,12 @@ impl OwnerBorrowKind {
     }
 }
 
-/// Successful native method completion, independent of Rust status projection.
+/// Shape of a successful payload. [`Method::is_fallible`] determines whether
+/// the wire wraps it in a tagged result and [`Method::is_scoped`] selects
+/// delivery by callback instead of an ordinary result slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReturnPassing {
-    /// Native completion is status-only.
+    /// Plain unit has no output. Explicit status results encode unit as a zero byte.
     Unit,
     /// A self-contained copied value out slot.
     Copied,
@@ -394,7 +405,7 @@ pub enum ReturnPassing {
     BoxOwner,
     /// One retained shared weak control token.
     SharedObserver,
-    /// A borrowed out-pair lasting for the source receiver's borrow.
+    /// A borrowed pair lasting for the receiver borrow or the scoped callback.
     BorrowedResult {
         /// The result grants whole-value exclusive access.
         mutable: bool,
@@ -403,7 +414,7 @@ pub enum ReturnPassing {
     TaggedBorrow {
         /// At least one case requires exclusive access.
         mutable: bool,
-        /// Delivery holds the source loan through a synchronous callback.
+        /// Delivery holds the source borrow through a synchronous callback.
         scoped: bool,
     },
 

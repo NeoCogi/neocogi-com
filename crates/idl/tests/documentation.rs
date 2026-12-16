@@ -47,6 +47,24 @@ fn authoring_guide_matches_cargo_module_mangling_and_keywords() {
     }
 }
 
+/// Fallible commands and numeric results both keep their success shape.
+#[test]
+fn output_guide_declares_writer_failures_in_the_schema() {
+    let document = include_str!("../../../docs/contracts/COM_OUTPUT_COMPLETION.md");
+    let source = neocogi_idl::parse_module(Path::new("example/outputs.ncidl"), example(document, "output-results")).unwrap();
+    let graph = neocogi_idl::resolve_modules(vec![source]).unwrap();
+    let container = graph.module("example.outputs").unwrap().declaration_model("IContainer").unwrap();
+    let neocogi_idl::DeclarationKind::Interface(container) = &container.kind else {
+        panic!("expected interface")
+    };
+    let [accept, words] = container.methods.as_slice() else {
+        panic!("two output methods")
+    };
+    assert!(accept.is_fallible() && words.is_fallible());
+    assert_eq!(accept.return_passing(), Some(neocogi_idl::ReturnPassing::Unit));
+    assert!(matches!(words.output, neocogi_idl::IdlType::Scalar(neocogi_idl::ScalarType::U32)));
+}
+
 /// Guide blocks must agree on ownership, enum wire types and executable bootstrap.
 #[test]
 fn readme_factory_contract_and_bootstrap_execute_as_documented() {
@@ -95,6 +113,15 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
     );
     let generated = neocogi_idl::generate_rust(&graph, "example.optional").unwrap();
     implementation.push_str(&format!("mod optional {{\n{generated}\n}}\n"));
+    // Exercise the declared result, provider continuation and caller helper together.
+    let scoped = neocogi_idl::parse_module(Path::new("example/scoped.ncidl"), example(document, "scoped-contract")).unwrap();
+    let graph = neocogi_idl::resolve_modules(vec![scoped]).unwrap();
+    let bindings = neocogi_idl::generate_rust(&graph, "example.scoped").unwrap();
+    implementation.push_str(&format!(
+        "mod scoped {{\n{bindings}\n{}\n{}\n}}\n",
+        example(document, "scoped-provider"),
+        example(document, "scoped-caller")
+    ));
     // The cross-module language example uses explicit Rust locations, just as
     // a Cargo build does. No generated paths or declarations are rewritten.
     let sources = [("language-render", "render"), ("language-widgets", "widgets")]
@@ -139,7 +166,7 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
             assert!(runtime.find_plugin(descriptor.plugin_id).is_none());
             let formats = register_formats(runtime).unwrap();
             assert!(runtime.find_plugin(descriptor.plugin_id).is_some());
-            let default = Format::new(formats.default_format().unwrap(), Limits::default());
+            let default = Format::new(formats.default_format().into_result().unwrap(), Limits::default());
             assert_eq!(default.serialize(&42u32).unwrap(), b"NCB\x01\x2a\0\0\0");
             let json = select_json(&formats);
             if cfg!(feature = "json") {
@@ -174,6 +201,7 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
             "documented_bootstrap",
             "documented_enum_wire_contract",
             "documented_scoped_storage",
+            "scoped::check_shelf",
             "persistence_defaults::documented_format_defaults",
             "format_registration::documented_format_registration",
         ] {
@@ -248,8 +276,8 @@ fn implementation_lifetime_prefix_guide_executes_with_private_helpers() {
         static DROPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         #[neocogi_com_sdk::com_object(Probe)] struct Shared;
         #[neocogi_com_sdk::com_object(Probe, ownership = exclusive)] struct Exclusive;
-        impl Probe for Shared { fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(1) } }
-        impl Probe for Exclusive { fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(2) } }
+        impl Probe for Shared { fn value(&self) -> u32 { 1 } }
+        impl Probe for Exclusive { fn value(&self) -> u32 { 2 } }
         impl Drop for Shared { fn drop(&mut self) { DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst); } }
         impl Drop for Exclusive { fn drop(&mut self) { DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst); } }
         #[test] fn dispatch_and_shared_authority_are_independent() {
@@ -257,8 +285,8 @@ fn implementation_lifetime_prefix_guide_executes_with_private_helpers() {
             let shared = ::neocogi_com_sdk::ComArc::<IUnknown>::new(Shared);
             let exclusive = neocogi_com_sdk::ComBox::<IUnknown>::new(Exclusive);
             let selected = shared.query::<ProbeAbi>().unwrap();
-            assert_eq!(selected.value(), Ok(1));
-            assert_eq!(exclusive.query_ref::<ProbeAbi>().unwrap().value(), Ok(2));
+            assert_eq!(selected.value(), 1);
+            assert_eq!(exclusive.query_ref::<ProbeAbi>().unwrap().value(), 2);
             let prefix = interface_prefix(&<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
             let view = selected.as_raw().cast::<IUnknown>();
             let retained = selected.clone();
@@ -269,7 +297,7 @@ fn implementation_lifetime_prefix_guide_executes_with_private_helpers() {
             }
             drop(selected);
             drop(shared);
-            assert_eq!(retained.value(), Ok(1));
+            assert_eq!(retained.value(), 1);
             assert_eq!(DROPS.load(std::sync::atomic::Ordering::SeqCst), 1);
             drop(retained);
             assert_eq!(DROPS.load(std::sync::atomic::Ordering::SeqCst), 2);

@@ -17,25 +17,25 @@ struct Writer<'a> {
 
 macro_rules! unused_slots {
     ($(fn $method:ident($(_: $ty:ty),*);)*) => {
-        $(fn $method(&mut self $(, _: $ty)*) -> Result<(), NcStatus> {
-            Err(NC_E_INVALID_ARG)
+        $(fn $method(&mut self $(, _: $ty)*) -> crate::ComResult<(), NcStatus> {
+            crate::ComResult::Err(NC_E_INVALID_ARG)
         })*
     };
 }
 
 impl ISerializer for Writer<'_> {
-    fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
+    fn serialize_u8(&mut self, value: u8) -> crate::ComResult<(), NcStatus> {
         self.value.set(value);
-        Ok(())
+        crate::ComResult::Ok(())
     }
 
-    fn write_record(&mut self, _: u32) -> Result<(), NcStatus> {
+    fn write_record(&mut self, _: u32) -> crate::ComResult<(), NcStatus> {
         let native = self.native.get();
         // SAFETY: the test's raw view is this exact live scope. The inherited
         // scalar entry must attempt the same exclusive gate before accessing state.
-        let status = unsafe { ((*native.vtable).base.serialize_u8)(native.object, 99) };
+        let status = unsafe { ((*native.vtable).base.serialize_u8)(native.object, 99, core::mem::MaybeUninit::uninit().as_mut_ptr()) };
         assert_eq!(status, NC_E_BUSY);
-        Ok(())
+        crate::ComResult::Ok(())
     }
 
     unused_slots! {
@@ -81,10 +81,13 @@ fn object_scope_base_slots_use_the_outer_identity_and_same_gate() {
     // SAFETY: this scope and its entire immutable table remain live.
     let id = unsafe { *(*view.vtable).base.unknown.interface_id };
     assert_eq!(id, IObjectWriterAbi::INTERFACE_ID);
-    assert_eq!(writer.serialize_u8(7), Ok(()));
-    assert_eq!(writer.write_record(1), Ok(()));
+    assert_eq!(writer.serialize_u8(7), crate::ComResult::Ok(()));
+    assert_eq!(writer.write_record(1), crate::ComResult::Ok(()));
     assert_eq!(value.get(), 7);
+    let mut unit = core::mem::MaybeUninit::uninit();
     // SAFETY: the outer call returned and released the same exclusive gate.
-    assert_eq!(unsafe { ((*view.vtable).base.serialize_u8)(view.object, 11) }, NC_OK);
+    assert_eq!(unsafe { ((*view.vtable).base.serialize_u8)(view.object, 11, unit.as_mut_ptr()) }, NC_OK);
+    // SAFETY: native success initialized the tagged unit result.
+    assert_eq!(unsafe { unit.assume_init().take() }, Ok(0));
     assert_eq!(value.get(), 11);
 }

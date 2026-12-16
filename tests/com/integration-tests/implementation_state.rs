@@ -4,7 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{com_object, ComArc, NcStatus, NC_E_BUSY};
+use neocogi_com_sdk::{ComResult, com_object, ComArc, NcStatus, NC_E_BUSY};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -81,13 +81,13 @@ fn live_objects_keep_their_interfaces_without_advertising_persistence() {
     #[com_object(ICounter, persist = false)]
     struct Channel(std::sync::mpsc::Sender<u32>);
     impl ICounter for Channel {
-        fn value(&self) -> Result<u32, NcStatus> {
-            Ok(0)
+        fn value(&self) -> ComResult<u32, NcStatus> {
+            ComResult::Ok(0)
         }
 
-        fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+        fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
             self.0.send(value).unwrap();
-            Ok(())
+            ComResult::Ok(())
         }
     }
 
@@ -96,7 +96,7 @@ fn live_objects_keep_their_interfaces_without_advertising_persistence() {
 
     let (tx, rx) = std::sync::mpsc::channel();
     let channel = ComArc::<ICounterAbi>::new(Channel(tx));
-    channel.set_value(42).unwrap();
+    channel.set_value(42).into_result().unwrap();
     assert_eq!(rx.recv().unwrap(), 42);
     let ordinary = NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Channel"));
     assert_eq!(class_id::<Channel>().guid, ordinary.type_id);
@@ -119,12 +119,14 @@ struct Counter {
 }
 
 impl ICounter for Counter {
-    fn value(&self) -> Result<u32, NcStatus> {
-        self.value.try_borrow().map(|value| *value).map_err(|_| NC_E_BUSY)
+    fn value(&self) -> ComResult<u32, NcStatus> {
+        self.value.try_borrow().map(|value| *value).map_err(|_| NC_E_BUSY).into()
     }
-    fn set_value(&self, value: u32) -> Result<(), NcStatus> {
-        *self.value.try_borrow_mut().map_err(|_| NC_E_BUSY)? = value;
-        Ok(())
+    fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            *self.value.try_borrow_mut().map_err(|_| NC_E_BUSY)? = value;
+            Ok(())
+        })
     }
 }
 
@@ -146,18 +148,18 @@ fn local_and_foreign_calls_share_one_field() {
     {
         let mut field = value.borrow_mut();
         *field = 2;
-        assert_eq!(owner.value(), Err(NC_E_BUSY));
-        assert_eq!(alias.set_value(3), Err(NC_E_BUSY));
+        assert_eq!(owner.value(), ComResult::Err(NC_E_BUSY));
+        assert_eq!(alias.set_value(3), ComResult::Err(NC_E_BUSY));
     }
     let field = value.borrow();
-    assert_eq!(owner.value(), Ok(*field));
-    assert_eq!(alias.set_value(3), Err(NC_E_BUSY));
+    assert_eq!(owner.value(), ComResult::Ok(*field));
+    assert_eq!(alias.set_value(3), ComResult::Err(NC_E_BUSY));
     drop(field);
-    owner.set_value(4).unwrap();
+    owner.set_value(4).into_result().unwrap();
     assert_eq!(*value.borrow(), 4);
     drop((value, alias));
     assert_eq!(drops.load(Ordering::Relaxed), 0);
-    assert_eq!(owner.value(), Ok(4));
+    assert_eq!(owner.value(), ComResult::Ok(4));
     drop(owner);
     assert_eq!(drops.load(Ordering::Relaxed), 1);
 }
@@ -177,7 +179,7 @@ fn field_guard_releases_on_unwind() {
         panic!("release the field guard");
     }));
     assert!(failure.is_err());
-    assert_eq!(owner.value(), Ok(7));
+    assert_eq!(owner.value(), ComResult::Ok(7));
     drop(owner);
     assert_eq!(drops.load(Ordering::Relaxed), 1);
 }
@@ -193,8 +195,8 @@ struct Shared {
     drops: std::sync::Arc<AtomicUsize>,
 }
 impl IShared for Shared {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(self.value.load(Ordering::Acquire))
+    fn value(&self) -> u32 {
+        self.value.load(Ordering::Acquire)
     }
 }
 impl Drop for Shared {
@@ -221,7 +223,7 @@ fn signed_weak_promotion_keeps_the_last_strong_owner_on_the_worker() {
         let promoted = worker_weak.upgrade().unwrap().unwrap();
         ready.send(()).unwrap();
         finish.recv().unwrap();
-        assert_eq!(promoted.value(), Ok(42));
+        assert_eq!(promoted.value(), 42);
     });
     admitted.recv().unwrap();
     drop(owner);
@@ -240,7 +242,7 @@ fn signed_weak_promotion_keeps_the_last_strong_owner_on_the_worker() {
 #[allow(non_upper_case_globals)]
 mod generic_constructor_names {
     use super::{Cell, ICounter, ICounterAbi, ICounterVtblFor, NcStatus};
-    use neocogi_com_sdk::{com_object, ComBox, ComArc};
+    use neocogi_com_sdk::{com_object, ComBox, ComArc, ComResult};
     use core::marker::PhantomData;
 
     /// The const argument affects behavior even when the stored value is identical.
@@ -263,12 +265,12 @@ mod generic_constructor_names {
     where
         I: Copy + From<u32> + Into<u32>,
     {
-        fn value(&self) -> Result<u32, NcStatus> {
-            Ok(with_offset::<SCALE>(self.value.get().into()))
+        fn value(&self) -> ComResult<u32, NcStatus> {
+            ComResult::Ok(with_offset::<SCALE>(self.value.get().into()))
         }
-        fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+        fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
             self.value.set(value.into());
-            Ok(())
+            ComResult::Ok(())
         }
     }
 
@@ -287,12 +289,12 @@ mod generic_constructor_names {
     where
         I: Copy + From<u32> + Into<u32>,
     {
-        fn value(&self) -> Result<u32, NcStatus> {
-            Ok(with_offset::<SCALE>(self.value.get().into()))
+        fn value(&self) -> ComResult<u32, NcStatus> {
+            ComResult::Ok(with_offset::<SCALE>(self.value.get().into()))
         }
-        fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+        fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
             self.value.set(value.into());
-            Ok(())
+            ComResult::Ok(())
         }
     }
 
@@ -314,9 +316,9 @@ mod generic_constructor_names {
         assert_eq!(pointer.com_typeid(), unknown.com_typeid());
         assert_eq!(pointer.com_typeid().guid, <Model as neocogi_com_sdk::ComObject>::UNKNOWN_VTABLE.type_id);
         drop(unknown);
-        assert_eq!(pointer.value(), Ok(42));
-        pointer.set_value(36).unwrap();
-        assert_eq!(weak.upgrade().unwrap().unwrap().value(), Ok(43));
+        assert_eq!(pointer.value(), ComResult::Ok(42));
+        pointer.set_value(36).into_result().unwrap();
+        assert_eq!(weak.upgrade().unwrap().unwrap().value(), ComResult::Ok(43));
         drop(pointer);
         assert!(weak.upgrade().unwrap().is_none());
     }
@@ -329,9 +331,9 @@ mod generic_constructor_names {
             value: Cell::new(35),
             marker: PhantomData,
         });
-        assert_eq!(owner.as_com_ref().value(), Ok(42));
-        owner.set_value(36).unwrap();
-        assert_eq!(owner.value(), Ok(43));
+        assert_eq!(owner.as_com_ref().value(), ComResult::Ok(42));
+        owner.set_value(36).into_result().unwrap();
+        assert_eq!(owner.value(), ComResult::Ok(43));
     }
 
     /// Each concrete specialization retains its behavior through the saved class registry.
@@ -349,13 +351,13 @@ mod generic_constructor_names {
                 }
 
                 impl ICounter for $class {
-                    fn value(&self) -> Result<u32, NcStatus> {
-                        Ok(with_offset::<$offset>(self.value.get()))
+                    fn value(&self) -> ComResult<u32, NcStatus> {
+                        ComResult::Ok(with_offset::<$offset>(self.value.get()))
                     }
 
-                    fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+                    fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
                         self.value.set(value);
-                        Ok(())
+                        ComResult::Ok(())
                     }
                 }
             };
@@ -377,7 +379,7 @@ mod generic_constructor_names {
             let bytes = save_arc(&format, &registry, &original, limits).unwrap();
             let restored = restore_arc::<ICounterAbi>(&format, &registry, &bytes, limits).unwrap();
             assert_eq!(restored.com_typeid(), original.com_typeid());
-            assert_eq!(restored.value(), Ok(expected));
+            assert_eq!(restored.value(), ComResult::Ok(expected));
         }
     }
 }
@@ -400,12 +402,12 @@ mod storage_names {
     }
 
     impl<Result> ICounter for Generic<Result> {
-        fn value(&self) -> ::core::result::Result<u32, NcStatus> {
-            Ok(self.value.get())
+        fn value(&self) -> ComResult<u32, NcStatus> {
+            ComResult::Ok(self.value.get())
         }
-        fn set_value(&self, value: u32) -> ::core::result::Result<(), NcStatus> {
+        fn set_value(&self, value: u32) -> ComResult<(), NcStatus> {
             self.value.set(value);
-            Ok(())
+            ComResult::Ok(())
         }
     }
 
@@ -413,7 +415,7 @@ mod storage_names {
     #[test]
     fn generic_names_and_former_storage_companion_are_ordinary_user_names() {
         let foreign = ComArc::<ICounterAbi>::new(Generic { value: Cell::new(3u32), _state: () });
-        foreign.set_value(17).unwrap();
-        assert_eq!(foreign.value(), Ok(17));
+        foreign.set_value(17).into_result().unwrap();
+        assert_eq!(foreign.value(), ComResult::Ok(17));
     }
 }

@@ -7,6 +7,7 @@ use std::{
 extern crate self as neocogi_example_com_plugin;
 /// Independently generated bindings from the common example IDL.
 pub mod contracts;
+use neocogi_com_sdk::ComResult;
 use neocogi_com_sdk::{
     ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef, NcRawSharedOwner, NcStatus,
     SharedBorrow, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
@@ -58,54 +59,65 @@ impl DynamicExampleObject {
 
 impl IMeasured for DynamicExampleObject {
     /// Returns the current dimensions by ABI-safe value copy.
-    fn extent(&self) -> Result<Extent, NcStatus> {
-        Ok(self.extent.get())
+    fn extent(&self) -> Extent {
+        self.extent.get()
     }
     /// Writes only fresh copied records into caller storage, without implementation scratch.
-    fn reports(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, ExtentReport>) -> Result<u32, NcStatus> {
-        if output.capacity() >= 2 {
-            output.extend_from_slice(&[ExtentReport::Current { extent: self.extent.get(), usable: true }, ExtentReport::Empty])?;
-        }
-        Ok(2)
+    fn reports(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, ExtentReport>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            if output.capacity() >= 2 {
+                output.extend_from_slice(&[ExtentReport::Current { extent: self.extent.get(), usable: true }, ExtentReport::Empty])?;
+            }
+            Ok(2)
+        })
     }
 }
 
 impl ExampleObject for DynamicExampleObject {
     /// Keeps the caption field borrowed while the caller uses its borrow source.
-    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(Result<neocogi_com_sdk::ComOption<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
+    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(ComResult<neocogi_com_sdk::ComOption<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
-            Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref).into())),
-            Err(_) => callback(Err(NC_E_BUSY)),
+            Ok(field) => callback(ComResult::Ok(field.as_ref().map(ComArc::as_com_ref).into())),
+            Err(_) => callback(ComResult::Err(NC_E_BUSY)),
         }
     }
 
     /// Copies a caption through the read-only interface into private storage.
-    fn set_caption(&self, caption: neocogi_com_sdk::ComOption<ComRef<'_, INcStringAbi>>) -> Result<(), NcStatus> {
-        let caption = Option::<ComRef<'_, INcStringAbi>>::from(caption).map(|text| text.to_string()).transpose()?.map(|text| NcString::from_utf8_str(&text));
-        let old = std::mem::replace(&mut *self.caption.try_borrow_mut().map_err(|_| NC_E_BUSY)?, caption);
-        drop(old);
-        Ok(())
+    fn set_caption(&self, caption: neocogi_com_sdk::ComOption<ComRef<'_, INcStringAbi>>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            let caption = Option::<ComRef<'_, INcStringAbi>>::from(caption)
+                .map(|text| text.to_string())
+                .transpose()?
+                .map(|text| NcString::from_utf8_str(&text));
+            let old = std::mem::replace(&mut *self.caption.try_borrow_mut().map_err(|_| NC_E_BUSY)?, caption);
+            drop(old);
+            Ok(())
+        })
     }
 
     fn layout_info(
         &self,
         mut has_area: neocogi_com_sdk::NcOutputWriter<'_, bool>,
         mut orientation: neocogi_com_sdk::NcOutputWriter<'_, bool>,
-    ) -> Result<neocogi_com_sdk::ComOption<ComArc<INcStringAbi>>, NcStatus> {
-        let extent = self.extent.get();
-        has_area.push(extent.width != 0 && extent.height != 0)?;
-        orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
-        Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone().into())
+    ) -> ComResult<neocogi_com_sdk::ComOption<ComArc<INcStringAbi>>, NcStatus> {
+        ComResult::from_fn(|| {
+            let extent = self.extent.get();
+            has_area.push(extent.width != 0 && extent.height != 0)?;
+            orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
+            Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone().into())
+        })
     }
 
     /// Commits dimensions before invoking the observer.
-    fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
-        self.extent.set(extent);
-        if let Some(observer) = &self.observer {
-            let source = self.source.get().expect("constructor initialized the notification source").try_clone()?;
-            observer.changed(NcValueRef::new(&ExtentNotification { source, extent })?)?;
-        }
-        Ok(())
+    fn resize(&self, extent: Extent) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            self.extent.set(extent);
+            if let Some(observer) = &self.observer {
+                let source = self.source.get().expect("constructor initialized the notification source").try_clone()?;
+                observer.changed(NcValueRef::new(&ExtentNotification { source, extent })?).into_result()?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -119,27 +131,29 @@ struct DynamicExampleFactory {
 
 impl ExampleFactory for DynamicExampleFactory {
     /// Constructs one typed object without consulting a runtime class table.
-    fn create(&self, extent: Extent, events: NcValueRef<'_, crate::contracts::ExtentBinding>) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
-        let observer = match events.to_owned()? {
-            ExtentBinding::Unobserved => None,
-            ExtentBinding::Observed(observer) => Some(observer),
-        };
-        DynamicExampleObject::new(extent, observer).allocate()
+    fn create(&self, extent: Extent, events: NcValueRef<'_, crate::contracts::ExtentBinding>) -> ComResult<ComArc<ExampleObjectAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            let observer = match events.to_owned()? {
+                ExtentBinding::Unobserved => None,
+                ExtentBinding::Observed(observer) => Some(observer),
+            };
+            DynamicExampleObject::new(extent, observer).allocate()
+        })
     }
 }
 
 impl ICompositionFactory for DynamicExampleFactory {
     /// Creates the child, moves it into the mount and transfers the mount.
-    fn composition(&self) -> Result<ComBox<IMountedCompositionAbi>, NcStatus> {
+    fn composition(&self) -> ComBox<IMountedCompositionAbi> {
         let child = ComBox::new(EditableWidget {
             extent: Extent { width: 8, height: 6 },
             destroyed_widgets: Rc::clone(&self.destroyed_widgets),
         });
-        Ok(ComBox::new(MountedComposition { child }))
+        ComBox::new(MountedComposition { child })
     }
 
-    fn destroyed_widgets(&self) -> Result<u32, NcStatus> {
-        Ok(self.destroyed_widgets.get())
+    fn destroyed_widgets(&self) -> u32 {
+        self.destroyed_widgets.get()
     }
 }
 
@@ -151,12 +165,12 @@ struct MountedComposition {
 }
 
 impl IMountedComposition for MountedComposition {
-    fn widget(&self) -> Result<ComRef<'_, IEditableWidgetAbi>, NcStatus> {
-        Ok(self.child.as_com_ref())
+    fn widget(&self) -> ComRef<'_, IEditableWidgetAbi> {
+        self.child.as_com_ref()
     }
 
-    fn widget_mut(&mut self) -> Result<ComMut<'_, IEditableWidgetAbi>, NcStatus> {
-        Ok(self.child.as_com_mut())
+    fn widget_mut(&mut self) -> ComMut<'_, IEditableWidgetAbi> {
+        self.child.as_com_mut()
     }
 }
 
@@ -171,13 +185,12 @@ struct EditableWidget {
 }
 
 impl IEditableWidget for EditableWidget {
-    fn extent(&self) -> Result<Extent, NcStatus> {
-        Ok(self.extent)
+    fn extent(&self) -> Extent {
+        self.extent
     }
 
-    fn set_extent(&mut self, extent: Extent) -> Result<(), NcStatus> {
+    fn set_extent(&mut self, extent: Extent) {
         self.extent = extent;
-        Ok(())
     }
 }
 
@@ -196,13 +209,13 @@ fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_co
 /// Constructs an extent object and completes its private weak source before publication.
 ///
 /// # Safety
-/// The caller lends an exact exclusive reader and supplies writable result storage.
+/// The caller passes an exact, mutably borrowed reader and supplies writable result storage.
 unsafe extern "C" fn read_extent(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
     if out.is_null() || !out.is_aligned() {
         return NC_E_POINTER;
     }
     let read = || {
-        // SAFETY: the caller lends a live exact scoped reader for this call.
+        // SAFETY: the caller passes a live, mutably borrowed scoped reader for this call.
         let source = unsafe { ComMut::try_from_raw(source) }?;
         let mut reader = ObjectReader::new(source);
         let mut value = reader.read_value::<DynamicExampleObject>()?;

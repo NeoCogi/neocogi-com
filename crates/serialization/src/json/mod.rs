@@ -4,6 +4,7 @@ mod grammar;
 mod members;
 mod syntax;
 
+use neocogi_com_sdk::ComResult;
 use alloc::{borrow::Cow, collections::VecDeque, string::String, vec::Vec};
 use core::fmt::{self, Write as _};
 use neocogi_com_sdk::{ComArc, ComBox, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE};
@@ -158,7 +159,12 @@ impl WriteFrame {
     fn into_node(self) -> Result<Node, NcStatus> {
         match self {
             Self::Record { fields, .. } => Ok(Node::Object(fields.finish())),
-            Self::Ordered { kind: Ordered::Sequence, mut values, last_first, .. } => {
+            Self::Ordered {
+                kind: Ordered::Sequence,
+                mut values,
+                last_first,
+                ..
+            } => {
                 if last_first {
                     values.rotate_right(1);
                 }
@@ -327,7 +333,12 @@ impl Writer {
         };
         let pairs = count.checked_mul(per_pair).ok_or(NC_E_OUT_OF_RANGE)?;
         self.charge(&[attachment, framing, count.saturating_sub(1), pairs])?;
-        self.open(WriteFrame::Ordered { kind, expected, values: Vec::new(), last_first: false })
+        self.open(WriteFrame::Ordered {
+            kind,
+            expected,
+            values: Vec::new(),
+            last_first: false,
+        })
     }
 }
 /// Constructs fixed framing without admitting an application field implicitly.
@@ -591,11 +602,13 @@ fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, 
     })
 }
 impl ISerializationFormat for JsonFormat {
-    fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
-        let writer = Writer::new(limits(bytes, elements, depth, values)?);
-        ComBox::try_new(JsonSerializer {
-            writer,
-            sequence_assembly: self.sequence_assembly,
+    fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> ComResult<ComBox<ISerializerAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            let writer = Writer::new(limits(bytes, elements, depth, values)?);
+            ComBox::try_new(JsonSerializer {
+                writer,
+                sequence_assembly: self.sequence_assembly,
+            })
         })
     }
     fn create_deserializer(
@@ -605,89 +618,97 @@ impl ISerializationFormat for JsonFormat {
         elements: u32,
         depth: u32,
         values: u64,
-    ) -> Result<ComBox<IDeserializerAbi>, NcStatus> {
-        if input.offset() != 0 {
-            return Err(NC_E_INVALID_ARG);
-        }
-        let limits = limits(bytes, elements, depth, values)?;
-        let node = syntax::decode(input.as_slice(), limits);
-        if matches!(&node, Err(failure) if failure.status == NC_E_OUT_OF_MEMORY) {
-            return Err(NC_E_OUT_OF_MEMORY);
-        }
-        ComBox::try_new(JsonDeserializer { reader: Reader::new(node, limits) })
+    ) -> ComResult<ComBox<IDeserializerAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            if input.offset() != 0 {
+                return Err(NC_E_INVALID_ARG);
+            }
+            let limits = limits(bytes, elements, depth, values)?;
+            let node = syntax::decode(input.as_slice(), limits);
+            if matches!(&node, Err(failure) if failure.status == NC_E_OUT_OF_MEMORY) {
+                return Err(NC_E_OUT_OF_MEMORY);
+            }
+            ComBox::try_new(JsonDeserializer { reader: Reader::new(node, limits) })
+        })
     }
 }
 impl ISerializationSequenceAssembly for JsonSerializer {
-    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> Result<bool, NcStatus> {
-        self.writer.phase.admit()?;
-        if !self.sequence_assembly {
-            return Ok(false);
-        }
-        self.writer.run("begin_sequence_assembly", |writer| {
-            // A trailing sibling is meaningful only as another value in the parent sequence.
-            if trailing_first
-                && !matches!(writer.frames.last(), Some(WriteFrame::Ordered { kind: Ordered::Sequence, expected, values, .. }) if expected - values.len() >= 2)
-            {
-                return Err(NC_E_INVALID_ARG);
+    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            self.writer.phase.admit()?;
+            if !self.sequence_assembly {
+                return Ok(false);
             }
-            if writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
-                return Err(NC_E_INVALID_ARG);
-            }
-            if last_first
-                && !matches!(writer.frames.as_slice(), [WriteFrame::Ordered {
-                    kind: Ordered::Sequence, expected: 3, values, last_first: false
-                }] if values.is_empty())
-            {
-                return Err(NC_E_INVALID_ARG);
-            }
-            let attachment = writer.begin_value()?;
-            writer.charge(&[attachment, b"[]".len()])?;
-            writer.frames.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-            if last_first {
-                // The opted-in document must remember this order before the
-                // last successful child completes its counted parent.
-                let [WriteFrame::Ordered { last_first, .. }] = writer.frames.as_mut_slice() else {
-                    unreachable!("last-first document parent was admitted");
+            self.writer.run("begin_sequence_assembly", |writer| {
+                // A trailing sibling is meaningful only as another value in the parent sequence.
+                if trailing_first
+                    && !matches!(writer.frames.last(), Some(WriteFrame::Ordered { kind: Ordered::Sequence, expected, values, .. }) if expected - values.len() >= 2)
+                {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                if writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                if last_first
+                    && !matches!(writer.frames.as_slice(), [WriteFrame::Ordered {
+                        kind: Ordered::Sequence, expected: 3, values, last_first: false
+                    }] if values.is_empty())
+                {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                let attachment = writer.begin_value()?;
+                writer.charge(&[attachment, b"[]".len()])?;
+                writer.frames.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                if last_first {
+                    // The opted-in document must remember this order before the
+                    // last successful child completes its counted parent.
+                    let [WriteFrame::Ordered { last_first, .. }] = writer.frames.as_mut_slice() else {
+                        unreachable!("last-first document parent was admitted");
+                    };
+                    *last_first = true;
+                }
+                writer.frames.push(WriteFrame::Assembly { values: Vec::new(), trailing_first });
+                writer.writing_trailing_sibling = trailing_first;
+                Ok(true)
+            })
+        })
+    }
+
+    fn serialize_deferred_u32(&mut self, index: u32) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_deferred_u32", |writer| {
+                if !writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                writer.scalar(Node::DeferredU32(index))
+            })
+            .into()
+    }
+
+    fn end_sequence_assembly(&mut self, order: NcCopyFromBufferOffset<'_, u32>, resolved: NcCopyFromBufferOffset<'_, u32>) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("end_sequence_assembly", |writer| {
+                let Some(WriteFrame::Assembly { mut values, trailing_first }) = writer.frames.pop() else {
+                    return Err(NC_E_INVALID_ARG);
                 };
-                *last_first = true;
-            }
-            writer.frames.push(WriteFrame::Assembly { values: Vec::new(), trailing_first });
-            writer.writing_trailing_sibling = trailing_first;
-            Ok(true)
-        })
-    }
-
-    fn serialize_deferred_u32(&mut self, index: u32) -> Result<(), NcStatus> {
-        self.writer.run("serialize_deferred_u32", |writer| {
-            if !writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
-                return Err(NC_E_INVALID_ARG);
-            }
-            writer.scalar(Node::DeferredU32(index))
-        })
-    }
-
-    fn end_sequence_assembly(&mut self, order: NcCopyFromBufferOffset<'_, u32>, resolved: NcCopyFromBufferOffset<'_, u32>) -> Result<(), NcStatus> {
-        self.writer.run("end_sequence_assembly", |writer| {
-            let Some(WriteFrame::Assembly { mut values, trailing_first }) = writer.frames.pop() else {
-                return Err(NC_E_INVALID_ARG);
-            };
-            if order.offset() != 0 || resolved.offset() != 0 || order.len().checked_add(usize::from(trailing_first)) != Some(values.len()) {
-                return Err(NC_E_INVALID_ARG);
-            }
-            if resolved.len() > writer.budget.limits.elements {
-                return Err(NC_E_OUT_OF_RANGE);
-            }
-            for value in &mut values {
-                resolve_deferred_u32(value, resolved.as_slice(), 1)?;
-            }
-            let trailing = trailing_first.then(|| values.remove(0));
-            permute(&mut values, order.as_slice())?;
-            writer.store(Node::Array(values))?;
-            if let Some(node) = trailing {
-                writer.store(node)?;
-            }
-            Ok(())
-        })
+                if order.offset() != 0 || resolved.offset() != 0 || order.len().checked_add(usize::from(trailing_first)) != Some(values.len()) {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                if resolved.len() > writer.budget.limits.elements {
+                    return Err(NC_E_OUT_OF_RANGE);
+                }
+                for value in &mut values {
+                    resolve_deferred_u32(value, resolved.as_slice(), 1)?;
+                }
+                let trailing = trailing_first.then(|| values.remove(0));
+                permute(&mut values, order.as_slice())?;
+                writer.store(Node::Array(values))?;
+                if let Some(node) = trailing {
+                    writer.store(node)?;
+                }
+                Ok(())
+            })
+            .into()
     }
 }
 
@@ -741,396 +762,470 @@ fn permute(values: &mut [Node], order: &[u32]) -> Result<(), NcStatus> {
 }
 
 impl ISerializationOutput for JsonSerializer {
-    fn byte_len(&self) -> Result<u64, NcStatus> {
-        if !matches!(self.writer.phase, Phase::Finished) {
-            return Err(NC_E_INVALID_ARG);
-        }
-        Ok(self.writer.output.len() as u64)
+    fn byte_len(&self) -> ComResult<u64, NcStatus> {
+        ComResult::from_fn(|| {
+            if !matches!(self.writer.phase, Phase::Finished) {
+                return Err(NC_E_INVALID_ARG);
+            }
+            Ok(self.writer.output.len() as u64)
+        })
     }
-    fn copy_to(&self, mut output: NcOutputWriter<'_, u8>) -> Result<u64, NcStatus> {
-        self.byte_len()?;
-        if output.offset() != 0 {
-            return Err(NC_E_INVALID_ARG);
-        }
-        output.extend_from_slice(&self.writer.output)?;
-        Ok(self.writer.output.len() as u64)
+    fn copy_to(&self, mut output: NcOutputWriter<'_, u8>) -> ComResult<u64, NcStatus> {
+        ComResult::from_fn(|| {
+            self.byte_len().into_result()?;
+            if output.offset() != 0 {
+                return Err(NC_E_INVALID_ARG);
+            }
+            output.extend_from_slice(&self.writer.output)?;
+            Ok(self.writer.output.len() as u64)
+        })
     }
 }
 
 impl ISerializer for JsonSerializer {
     /// Accepts one declared bool through the common logical budget.
-    fn serialize_bool(&mut self, value: bool) -> Result<(), NcStatus> {
-        self.writer.run("serialize_bool", |w| w.scalar(Node::Bool(value)))
+    fn serialize_bool(&mut self, value: bool) -> ComResult<(), NcStatus> {
+        self.writer.run("serialize_bool", |w| w.scalar(Node::Bool(value))).into()
     }
     /// Accepts one declared u8 through the common logical budget.
-    fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
-        self.writer.run("serialize_u8", |w| w.scalar(Node::Number(Number::Unsigned(value as u64))))
+    fn serialize_u8(&mut self, value: u8) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_u8", |w| w.scalar(Node::Number(Number::Unsigned(value as u64))))
+            .into()
     }
     /// Accepts one declared u16 through the common logical budget.
-    fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
-        self.writer.run("serialize_u16", |w| w.scalar(Node::Number(Number::Unsigned(value as u64))))
+    fn serialize_u16(&mut self, value: u16) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_u16", |w| w.scalar(Node::Number(Number::Unsigned(value as u64))))
+            .into()
     }
     /// Accepts one declared u32 through the common logical budget.
-    fn serialize_u32(&mut self, value: u32) -> Result<(), NcStatus> {
-        self.writer.run("serialize_u32", |w| w.scalar(Node::Number(Number::Unsigned(value as u64))))
+    fn serialize_u32(&mut self, value: u32) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_u32", |w| w.scalar(Node::Number(Number::Unsigned(value as u64))))
+            .into()
     }
     /// Accepts one declared u64 through the common logical budget.
-    fn serialize_u64(&mut self, value: u64) -> Result<(), NcStatus> {
-        self.writer.run("serialize_u64", |w| w.scalar(Node::Number(Number::Unsigned(value))))
+    fn serialize_u64(&mut self, value: u64) -> ComResult<(), NcStatus> {
+        self.writer.run("serialize_u64", |w| w.scalar(Node::Number(Number::Unsigned(value)))).into()
     }
     /// Accepts one declared i8 through the common logical budget.
-    fn serialize_i8(&mut self, value: i8) -> Result<(), NcStatus> {
-        self.writer.run("serialize_i8", |w| w.scalar(Node::Number(Number::Signed(value as i64))))
+    fn serialize_i8(&mut self, value: i8) -> ComResult<(), NcStatus> {
+        self.writer.run("serialize_i8", |w| w.scalar(Node::Number(Number::Signed(value as i64)))).into()
     }
     /// Accepts one declared i16 through the common logical budget.
-    fn serialize_i16(&mut self, value: i16) -> Result<(), NcStatus> {
-        self.writer.run("serialize_i16", |w| w.scalar(Node::Number(Number::Signed(value as i64))))
+    fn serialize_i16(&mut self, value: i16) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_i16", |w| w.scalar(Node::Number(Number::Signed(value as i64))))
+            .into()
     }
     /// Accepts one declared i32 through the common logical budget.
-    fn serialize_i32(&mut self, value: i32) -> Result<(), NcStatus> {
-        self.writer.run("serialize_i32", |w| w.scalar(Node::Number(Number::Signed(value as i64))))
+    fn serialize_i32(&mut self, value: i32) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_i32", |w| w.scalar(Node::Number(Number::Signed(value as i64))))
+            .into()
     }
     /// Accepts one declared i64 through the common logical budget.
-    fn serialize_i64(&mut self, value: i64) -> Result<(), NcStatus> {
-        self.writer.run("serialize_i64", |w| w.scalar(Node::Number(Number::Signed(value))))
+    fn serialize_i64(&mut self, value: i64) -> ComResult<(), NcStatus> {
+        self.writer.run("serialize_i64", |w| w.scalar(Node::Number(Number::Signed(value)))).into()
     }
     /// Accepts one declared f32 through the common logical budget.
-    fn serialize_f32(&mut self, value: f32) -> Result<(), NcStatus> {
-        self.writer.run("serialize_f32", |w| {
-            if !value.is_finite() {
-                return Err(NC_E_INVALID_ARG);
-            }
-            w.scalar(Node::Number(Number::from_float(value as f64)))
-        })
+    fn serialize_f32(&mut self, value: f32) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_f32", |w| {
+                if !value.is_finite() {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                w.scalar(Node::Number(Number::from_float(value as f64)))
+            })
+            .into()
     }
     /// Accepts one declared f64 through the common logical budget.
-    fn serialize_f64(&mut self, value: f64) -> Result<(), NcStatus> {
-        self.writer.run("serialize_f64", |w| {
-            if !value.is_finite() {
-                return Err(NC_E_INVALID_ARG);
-            }
-            w.scalar(Node::Number(Number::from_float(value)))
-        })
-    }
-    fn serialize_unit(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("serialize_unit", |w| w.scalar(Node::Null))
-    }
-    fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.writer.run("serialize_string", |w| {
-            let value = text(value)?;
-            let attachment = w.begin_value()?;
-            w.charge(&[attachment, b"\"\"".len(), value.len()])?;
-            w.store(Node::String(copy_text(value)?))
-        })
-    }
-    fn write_record(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.writer.run("write_record", |w| {
-            let attachment = w.begin_value()?;
-            let count = count as usize;
-            w.budget.collection(count, 1)?;
-            w.charge(&[attachment, b"{}".len(), count.saturating_sub(1)])?;
-            w.open(WriteFrame::Record {
-                expected: count,
-                fields: PendingMembers::default(),
-                selected: None,
+    fn serialize_f64(&mut self, value: f64) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_f64", |w| {
+                if !value.is_finite() {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                w.scalar(Node::Number(Number::from_float(value)))
             })
-        })
+            .into()
     }
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.writer.run("field", |w| {
-            let name = text(name)?;
-            let Some(WriteFrame::Record { expected, fields, selected }) = w.frames.last() else {
-                return Err(NC_E_INVALID_ARG);
-            };
-            if selected.is_some() || fields.len() >= *expected || fields.contains(name) {
-                return Err(NC_E_INVALID_ARG);
-            }
-            w.charge(&[b"\"\":".len(), name.len()])?;
-            let Some(WriteFrame::Record { selected, .. }) = w.frames.last_mut() else {
-                unreachable!("charging bytes leaves the record open");
-            };
-            *selected = Some(copy_text(name)?);
-            Ok(())
-        })
+    fn serialize_unit(&mut self) -> ComResult<(), NcStatus> {
+        self.writer.run("serialize_unit", |w| w.scalar(Node::Null)).into()
     }
-    fn write_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.writer.run("write_sequence", |w| w.ordered(Ordered::Sequence, count))
+    fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("serialize_string", |w| {
+                let value = text(value)?;
+                let attachment = w.begin_value()?;
+                w.charge(&[attachment, b"\"\"".len(), value.len()])?;
+                w.store(Node::String(copy_text(value)?))
+            })
+            .into()
     }
-    fn write_map(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.writer.run("write_map", |w| w.ordered(Ordered::Map, count))
+    fn write_record(&mut self, count: u32) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("write_record", |w| {
+                let attachment = w.begin_value()?;
+                let count = count as usize;
+                w.budget.collection(count, 1)?;
+                w.charge(&[attachment, b"{}".len(), count.saturating_sub(1)])?;
+                w.open(WriteFrame::Record {
+                    expected: count,
+                    fields: PendingMembers::default(),
+                    selected: None,
+                })
+            })
+            .into()
     }
-    fn write_option(&mut self, present: bool) -> Result<(), NcStatus> {
-        self.writer.run("write_option", |w| {
-            let attachment = w.begin_value()?;
-            let framing = if present { br#"{"$some":}"#.len() } else { b"null".len() };
-            w.charge(&[attachment, framing])?;
-            if present {
-                w.open(WriteFrame::Option { child: None })
-            } else {
-                w.store(Node::Null)
-            }
-        })
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("field", |w| {
+                let name = text(name)?;
+                let Some(WriteFrame::Record { expected, fields, selected }) = w.frames.last() else {
+                    return Err(NC_E_INVALID_ARG);
+                };
+                if selected.is_some() || fields.len() >= *expected || fields.contains(name) {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                w.charge(&[b"\"\":".len(), name.len()])?;
+                let Some(WriteFrame::Record { selected, .. }) = w.frames.last_mut() else {
+                    unreachable!("charging bytes leaves the record open");
+                };
+                *selected = Some(copy_text(name)?);
+                Ok(())
+            })
+            .into()
     }
-    fn write_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
-        self.writer.run("write_variant", |w| {
-            let name = text(name)?;
-            let attachment = w.begin_value()?;
-            w.charge(&[attachment, br#"{"$case":""}"#.len(), name.len()])?;
-            let name = copy_text(name)?;
-            if has_payload {
-                w.open(WriteFrame::Variant { name, child: None })
-            } else {
-                w.store(variant(name, None)?)
-            }
-        })
+    fn write_sequence(&mut self, count: u32) -> ComResult<(), NcStatus> {
+        self.writer.run("write_sequence", |w| w.ordered(Ordered::Sequence, count)).into()
     }
-    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.writer.run("fail", |w| {
-            let status = status.normalize_error();
-            w.phase = Phase::Failed(Failure::application(status, text(message)?));
-            Err(status)
-        })
+    fn write_map(&mut self, count: u32) -> ComResult<(), NcStatus> {
+        self.writer.run("write_map", |w| w.ordered(Ordered::Map, count)).into()
     }
-    fn finish(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("finish", |w| {
-            if !w.frames.is_empty() {
-                return Err(NC_E_INVALID_ARG);
-            }
-            let node = w.root.take().ok_or(NC_E_INVALID_ARG)?;
-            SyntaxBudget::new(w.budget.limits).validate(&node, 1)?;
-            w.output = syntax::encode(&node, w.budget.limits.bytes)?;
-            w.phase = Phase::Finished;
-            Ok(())
-        })
+    fn write_option(&mut self, present: bool) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("write_option", |w| {
+                let attachment = w.begin_value()?;
+                let framing = if present { br#"{"$some":}"#.len() } else { b"null".len() };
+                w.charge(&[attachment, framing])?;
+                if present {
+                    w.open(WriteFrame::Option { child: None })
+                } else {
+                    w.store(Node::Null)
+                }
+            })
+            .into()
+    }
+    fn write_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("write_variant", |w| {
+                let name = text(name)?;
+                let attachment = w.begin_value()?;
+                w.charge(&[attachment, br#"{"$case":""}"#.len(), name.len()])?;
+                let name = copy_text(name)?;
+                if has_payload {
+                    w.open(WriteFrame::Variant { name, child: None })
+                } else {
+                    w.store(variant(name, None)?)
+                }
+            })
+            .into()
+    }
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("fail", |w| {
+                let status = status.normalize_error();
+                w.phase = Phase::Failed(Failure::application(status, text(message)?));
+                Err(status)
+            })
+            .into()
+    }
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
+        self.writer
+            .run("finish", |w| {
+                if !w.frames.is_empty() {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                let node = w.root.take().ok_or(NC_E_INVALID_ARG)?;
+                SyntaxBudget::new(w.budget.limits).validate(&node, 1)?;
+                w.output = syntax::encode(&node, w.budget.limits.bytes)?;
+                w.phase = Phase::Finished;
+                Ok(())
+            })
+            .into()
     }
 }
 impl IDeserializer for JsonDeserializer {
-    fn enter_value(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("enter_value", Reader::enter)
+    fn enter_value(&mut self) -> ComResult<(), NcStatus> {
+        self.reader.run("enter_value", Reader::enter).into()
     }
-    fn leave_value(&mut self) -> Result<(), NcStatus> {
-        let operation = if matches!(self.reader.values.last(), Some(ReadValue::Record { .. })) {
-            "leave_record"
-        } else {
-            "leave_value"
-        };
-        self.reader.run(operation, Reader::leave)
-    }
-    fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("deserialize_unit", |r| match r.unread()? {
-            Node::Null => Ok(()),
-            _ => Err(NC_E_INVALID_ARG),
+    fn leave_value(&mut self) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            let operation = if matches!(self.reader.values.last(), Some(ReadValue::Record { .. })) {
+                "leave_record"
+            } else {
+                "leave_value"
+            };
+            self.reader.run(operation, Reader::leave)
         })
     }
-    fn deserialize_bool(&mut self) -> Result<bool, NcStatus> {
-        self.reader.run("deserialize_bool", |r| match r.unread()? {
-            Node::Bool(value) => Ok(value),
-            _ => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_unit(&mut self) -> ComResult<(), NcStatus> {
+        self.reader
+            .run("deserialize_unit", |r| match r.unread()? {
+                Node::Null => Ok(()),
+                _ => Err(NC_E_INVALID_ARG),
+            })
+            .into()
+    }
+    fn deserialize_bool(&mut self) -> ComResult<bool, NcStatus> {
+        self.reader
+            .run("deserialize_bool", |r| match r.unread()? {
+                Node::Bool(value) => Ok(value),
+                _ => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested u8 range.
-    fn deserialize_u8(&mut self) -> Result<u8, NcStatus> {
-        self.reader.run("deserialize_u8", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_u8(&mut self) -> ComResult<u8, NcStatus> {
+        self.reader
+            .run("deserialize_u8", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested u16 range.
-    fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
-        self.reader.run("deserialize_u16", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_u16(&mut self) -> ComResult<u16, NcStatus> {
+        self.reader
+            .run("deserialize_u16", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested u32 range.
-    fn deserialize_u32(&mut self) -> Result<u32, NcStatus> {
-        self.reader.run("deserialize_u32", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_u32(&mut self) -> ComResult<u32, NcStatus> {
+        self.reader
+            .run("deserialize_u32", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested u64 range.
-    fn deserialize_u64(&mut self) -> Result<u64, NcStatus> {
-        self.reader.run("deserialize_u64", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => Ok(value),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_u64(&mut self) -> ComResult<u64, NcStatus> {
+        self.reader
+            .run("deserialize_u64", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => Ok(value),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested i8 range.
-    fn deserialize_i8(&mut self) -> Result<i8, NcStatus> {
-        self.reader.run("deserialize_i8", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_i8(&mut self) -> ComResult<i8, NcStatus> {
+        self.reader
+            .run("deserialize_i8", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested i16 range.
-    fn deserialize_i16(&mut self) -> Result<i16, NcStatus> {
-        self.reader.run("deserialize_i16", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_i16(&mut self) -> ComResult<i16, NcStatus> {
+        self.reader
+            .run("deserialize_i16", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested i32 range.
-    fn deserialize_i32(&mut self) -> Result<i32, NcStatus> {
-        self.reader.run("deserialize_i32", |r| match r.number()? {
-            Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_i32(&mut self) -> ComResult<i32, NcStatus> {
+        self.reader
+            .run("deserialize_i32", |r| match r.number()? {
+                Number::Signed(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Checks exact integer syntax and the requested i64 range.
-    fn deserialize_i64(&mut self) -> Result<i64, NcStatus> {
-        self.reader.run("deserialize_i64", |r| match r.number()? {
-            Number::Signed(value) => Ok(value),
-            Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
-            Number::Float { .. } => Err(NC_E_INVALID_ARG),
-        })
+    fn deserialize_i64(&mut self) -> ComResult<i64, NcStatus> {
+        self.reader
+            .run("deserialize_i64", |r| match r.number()? {
+                Number::Signed(value) => Ok(value),
+                Number::Unsigned(value) => value.try_into().map_err(|_| NC_E_OUT_OF_RANGE),
+                Number::Float { .. } => Err(NC_E_INVALID_ARG),
+            })
+            .into()
     }
     /// Acquire the requested width directly. Only parsed negative integer syntax
     /// produces Signed(0), so its otherwise-lost lexical sign remains available.
-    fn deserialize_f64(&mut self) -> Result<f64, NcStatus> {
-        self.reader.run("deserialize_f64", |r| {
-            Ok(match r.number()? {
-                Number::Signed(0) => -0.0,
-                Number::Signed(value) => value as f64,
-                Number::Unsigned(value) => value as f64,
-                Number::Float { wide, .. } => wide,
+    fn deserialize_f64(&mut self) -> ComResult<f64, NcStatus> {
+        self.reader
+            .run("deserialize_f64", |r| {
+                Ok(match r.number()? {
+                    Number::Signed(0) => -0.0,
+                    Number::Signed(value) => value as f64,
+                    Number::Unsigned(value) => value as f64,
+                    Number::Float { wide, .. } => wide,
+                })
             })
-        })
+            .into()
     }
     /// Integer casts and the parser's cached decimal conversion both round once.
     /// An overflowing narrow result fails here, preserving finite-f64 admission.
-    fn deserialize_f32(&mut self) -> Result<f32, NcStatus> {
-        self.reader.run("deserialize_f32", |r| match r.number()? {
-            Number::Signed(0) => Ok(-0.0),
-            Number::Signed(value) => Ok(value as f32),
-            Number::Unsigned(value) => Ok(value as f32),
-            Number::Float { narrow, .. } => narrow.ok_or(NC_E_OUT_OF_RANGE),
-        })
+    fn deserialize_f32(&mut self) -> ComResult<f32, NcStatus> {
+        self.reader
+            .run("deserialize_f32", |r| match r.number()? {
+                Number::Signed(0) => Ok(-0.0),
+                Number::Signed(value) => Ok(value as f32),
+                Number::Unsigned(value) => Ok(value as f32),
+                Number::Float { narrow, .. } => narrow.ok_or(NC_E_OUT_OF_RANGE),
+            })
+            .into()
     }
-    fn string_len(&mut self) -> Result<u32, NcStatus> {
-        self.reader.run("string_len", |r| {
-            let Node::String(value) = r.unread()? else {
-                return Err(NC_E_INVALID_ARG);
-            };
-            let len = u32::try_from(value.len()).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::String(value);
-            Ok(len)
-        })
-    }
-    fn copy_string(&mut self, mut output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
-        self.reader.run("copy_string", |r| {
-            if output.offset() != 0 {
-                return Err(NC_E_INVALID_ARG);
-            }
-            let ReadValue::String(value) = r.take()? else {
-                return Err(NC_E_INVALID_ARG);
-            };
-            output.extend_from_slice(value.as_bytes())?;
-            Ok(value.len() as u32)
-        })
-    }
-    fn read_option(&mut self) -> Result<bool, NcStatus> {
-        self.reader.run("read_option", |r| {
-            let child = match r.unread()? {
-                Node::Null => None,
-                Node::Object(mut fields) if fields.len() == 1 => Some(fields.remove("$some").ok_or(NC_E_INVALID_ARG)?),
-                _ => return Err(NC_E_INVALID_ARG),
-            };
-            let present = child.is_some();
-            *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Option(child);
-            Ok(present)
-        })
-    }
-    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
-        self.reader.run("read_record", |r| {
-            let Node::Object(fields) = r.unread()? else {
-                return Err(NC_E_INVALID_ARG);
-            };
-            let len = fields.len();
-            if len > maximum as usize {
-                return Err(NC_E_INVALID_ARG);
-            }
-            r.budget.collection(len, 1)?;
-            *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Record { fields, selected: None, missing: None };
-            u32::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)
-        })
-    }
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
-        self.reader.run("field", |r| {
-            let name = text(name)?;
-            match r.values.last_mut() {
-                Some(ReadValue::Record { fields, selected, missing }) if selected.is_none() => {
-                    *selected = fields.available(name);
-                    // A missing name is useful for a later schema diagnostic.
-                    // Optional detail must not change the missing-field result.
-                    *missing = if selected.is_none() { copy_text(name).ok() } else { None };
-                    Ok(selected.is_some())
-                }
-                _ => Err(NC_E_INVALID_ARG),
-            }
-        })
-    }
-    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
-        self.reader.run("read_sequence", |r| r.ordered(Ordered::Sequence))
-    }
-    fn read_map(&mut self) -> Result<u32, NcStatus> {
-        self.reader.run("read_map", |r| r.ordered(Ordered::Map))
-    }
-    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
-        self.reader.run("variant_is", |r| {
-            let name = text(name)?;
-            if matches!(r.values.last(), Some(ReadValue::Unread(_))) {
-                let Node::Object(mut fields) = r.unread()? else {
+    fn string_len(&mut self) -> ComResult<u32, NcStatus> {
+        self.reader
+            .run("string_len", |r| {
+                let Node::String(value) = r.unread()? else {
                     return Err(NC_E_INVALID_ARG);
                 };
-                let Some(Node::String(case)) = fields.remove("$case") else {
-                    return Err(NC_E_INVALID_ARG);
-                };
-                let child = fields.remove("$value");
-                if !fields.is_empty() {
+                let len = u32::try_from(value.len()).map_err(|_| NC_E_OUT_OF_RANGE)?;
+                *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::String(value);
+                Ok(len)
+            })
+            .into()
+    }
+    fn copy_string(&mut self, mut output: NcOutputWriter<'_, u8>) -> ComResult<u32, NcStatus> {
+        self.reader
+            .run("copy_string", |r| {
+                if output.offset() != 0 {
                     return Err(NC_E_INVALID_ARG);
                 }
-                *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Variant { name: case, child, matched: false };
-            }
-            match r.values.last_mut() {
-                Some(ReadValue::Variant { name: case, child, matched }) if !*matched => {
-                    if case != name {
-                        return Ok(false);
+                let ReadValue::String(value) = r.take()? else {
+                    return Err(NC_E_INVALID_ARG);
+                };
+                output.extend_from_slice(value.as_bytes())?;
+                Ok(value.len() as u32)
+            })
+            .into()
+    }
+    fn read_option(&mut self) -> ComResult<bool, NcStatus> {
+        self.reader
+            .run("read_option", |r| {
+                let child = match r.unread()? {
+                    Node::Null => None,
+                    Node::Object(mut fields) if fields.len() == 1 => Some(fields.remove("$some").ok_or(NC_E_INVALID_ARG)?),
+                    _ => return Err(NC_E_INVALID_ARG),
+                };
+                let present = child.is_some();
+                *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Option(child);
+                Ok(present)
+            })
+            .into()
+    }
+    fn read_record(&mut self, maximum: u32) -> ComResult<u32, NcStatus> {
+        self.reader
+            .run("read_record", |r| {
+                let Node::Object(fields) = r.unread()? else {
+                    return Err(NC_E_INVALID_ARG);
+                };
+                let len = fields.len();
+                if len > maximum as usize {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                r.budget.collection(len, 1)?;
+                *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Record { fields, selected: None, missing: None };
+                u32::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)
+            })
+            .into()
+    }
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<bool, NcStatus> {
+        self.reader
+            .run("field", |r| {
+                let name = text(name)?;
+                match r.values.last_mut() {
+                    Some(ReadValue::Record { fields, selected, missing }) if selected.is_none() => {
+                        *selected = fields.available(name);
+                        // A missing name is useful for a later schema diagnostic.
+                        // Optional detail must not change the missing-field result.
+                        *missing = if selected.is_none() { copy_text(name).ok() } else { None };
+                        Ok(selected.is_some())
                     }
-                    if child.is_some() != has_payload {
+                    _ => Err(NC_E_INVALID_ARG),
+                }
+            })
+            .into()
+    }
+    fn read_sequence(&mut self) -> ComResult<u32, NcStatus> {
+        self.reader.run("read_sequence", |r| r.ordered(Ordered::Sequence)).into()
+    }
+    fn read_map(&mut self) -> ComResult<u32, NcStatus> {
+        self.reader.run("read_map", |r| r.ordered(Ordered::Map)).into()
+    }
+    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<bool, NcStatus> {
+        self.reader
+            .run("variant_is", |r| {
+                let name = text(name)?;
+                if matches!(r.values.last(), Some(ReadValue::Unread(_))) {
+                    let Node::Object(mut fields) = r.unread()? else {
+                        return Err(NC_E_INVALID_ARG);
+                    };
+                    let Some(Node::String(case)) = fields.remove("$case") else {
+                        return Err(NC_E_INVALID_ARG);
+                    };
+                    let child = fields.remove("$value");
+                    if !fields.is_empty() {
                         return Err(NC_E_INVALID_ARG);
                     }
-                    *matched = true;
-                    Ok(true)
+                    *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Variant { name: case, child, matched: false };
                 }
-                _ => Err(NC_E_INVALID_ARG),
-            }
-        })
+                match r.values.last_mut() {
+                    Some(ReadValue::Variant { name: case, child, matched }) if !*matched => {
+                        if case != name {
+                            return Ok(false);
+                        }
+                        if child.is_some() != has_payload {
+                            return Err(NC_E_INVALID_ARG);
+                        }
+                        *matched = true;
+                        Ok(true)
+                    }
+                    _ => Err(NC_E_INVALID_ARG),
+                }
+            })
+            .into()
     }
-    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.reader.run("fail", |r| {
-            let status = status.normalize_error();
-            let mut error = Failure::application(status, text(message)?);
-            error.path = r.path(PathSite::SelectedField);
-            r.phase = Phase::Failed(error);
-            Err(status)
-        })
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.reader
+            .run("fail", |r| {
+                let status = status.normalize_error();
+                let mut error = Failure::application(status, text(message)?);
+                error.path = r.path(PathSite::SelectedField);
+                r.phase = Phase::Failed(error);
+                Err(status)
+            })
+            .into()
     }
-    fn finish(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("finish", |r| {
-            if !r.opened || r.root.is_some() || !r.values.is_empty() {
-                return Err(NC_E_INVALID_ARG);
-            }
-            r.phase = Phase::Finished;
-            Ok(())
-        })
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
+        self.reader
+            .run("finish", |r| {
+                if !r.opened || r.root.is_some() || !r.values.is_empty() {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                r.phase = Phase::Finished;
+                Ok(())
+            })
+            .into()
     }
 }
 

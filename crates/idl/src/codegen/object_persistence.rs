@@ -156,11 +156,13 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
             }
 
             impl #nc::persistence::IPersistable for #scope {
-                fn write(&self, #writer: #nc::ComMut<'_, #nc::persistence::IObjectWriterAbi>) -> ::core::result::Result<(), #nc::NcStatus> {
-                    if const { #nc::persistence::schema::has_rust_values(#root.fields) } {
-                        #nc::persistence::schema::check_suppliers(#root.fields)?;
-                    }
-                    <Self as #nc::persistence::Persisted>::write(self, &mut #nc::persistence::ObjectWriter::new(#writer))
+                fn write(&self, #writer: #nc::ComMut<'_, #nc::persistence::IObjectWriterAbi>) -> #nc::ComResult<(), #nc::NcStatus> {
+                    #nc::ComResult::from_fn(|| {
+                        if const { #nc::persistence::schema::has_rust_values(#root.fields) } {
+                            #nc::persistence::schema::check_suppliers(#root.fields)?;
+                        }
+                        <Self as #nc::persistence::Persisted>::write(self, &mut #nc::persistence::ObjectWriter::new(#writer))
+                    })
                 }
             }
         },

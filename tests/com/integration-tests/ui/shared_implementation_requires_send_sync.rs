@@ -1,6 +1,6 @@
 #[allow(unused_imports, unused_macros)]
 mod test_contracts { include!(env!("NC_COM_TEST_CONTRACTS")); }
-use neocogi_com_sdk::{NcStatus, com_object};
+use neocogi_com_sdk::{com_object};
 use std::rc::Rc;
 
 extern crate self as fixture_ui_shared_implementation_requires_send_sync;
@@ -13,8 +13,8 @@ pub struct LocalImplementation {
 }
 
 impl ISharedRequiresSendSync for LocalImplementation {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(*self.value)
+    fn value(&self) -> u32 {
+        *self.value
     }
 }
 

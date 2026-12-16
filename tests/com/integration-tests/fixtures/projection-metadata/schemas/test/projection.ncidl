@@ -26,23 +26,23 @@ interface MetadataRetentionSentinelTop: MetadataRetentionSentinelLeft + Metadata
 /// A standalone value that can be found by GUID on the module's name table.
 struct NameTableRetentionValue { value: u32 }
 
-interface ILoan: builtins::Sync {}
+interface IBorrow: builtins::Sync {}
 
 interface ILookup<T> {
-    fn loan_optional_mut(&mut self, arg: ComOption<T>) -> ComOption<T>;
+    fn borrow_optional_mut(&mut self, arg: ComOption<T>) -> ComOption<T>;
 }
 
-interface ITransferLoan: builtins::Send {}
+interface ITransferBorrow: builtins::Send {}
 
-interface ILoanMethods: ILookup<&mut ILoan> + builtins::Send + builtins::Sync {
-    fn loan_read(&self) -> &ILoan;
-    fn loan_find(&self, arg: &ILoan) -> ComOption<&ILoan>;
-    fn loan_write(&mut self, arg: &mut ILoan) -> &mut ILoan;
+interface IBorrowMethods: ILookup<&mut IBorrow> + builtins::Send + builtins::Sync {
+    fn borrow_read(&self) -> &IBorrow;
+    fn borrow_find(&self, arg: &IBorrow) -> ComOption<&IBorrow>;
+    fn borrow_write(&mut self, arg: &mut IBorrow) -> &mut IBorrow;
     #[scoped]
-    fn loan_visit(&self, arg: ComOption<&ILoan>) -> ComOption<&ILoan>;
+    fn borrow_visit(&self, arg: ComOption<&IBorrow>) -> ComOption<&IBorrow>;
     #[scoped]
-    fn loan_visit_mut(&self) -> ComOption<&mut ILoan>;
-    fn transfer_read(&self) -> &ITransferLoan;
+    fn borrow_visit_mut(&self) -> ComOption<&mut IBorrow>;
+    fn transfer_read(&self) -> &ITransferBorrow;
     #[scoped]
-    fn transfer_visit(&self) -> ComOption<&ITransferLoan>;
+    fn transfer_visit(&self) -> ComOption<&ITransferBorrow>;
 }

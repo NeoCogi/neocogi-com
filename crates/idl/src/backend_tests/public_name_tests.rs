@@ -83,7 +83,7 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
             fn into_unknown(&self) -> u32;
         }
         interface Root { fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> u32; }
-        interface Child: Parent { fn unknown(&self) -> u32; }
+        interface Child: Parent { fn unknown(&self) -> ComResult<u32, Status>; }
         bitenum Flags: u8 { KNOWN_BITS = 1, USER_BITS = 2 }
     "#,
     );
@@ -98,19 +98,19 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
         macro_rules! implement {
             ($ty:ty) => {
                 impl Parent for $ty {
-                    fn query_interface(&self) -> Result<u32, NcStatus> { Ok(11) }
-                    fn add_ref(&self) -> Result<u32, NcStatus> { Ok(12) }
-                    fn release(&self) -> Result<u32, NcStatus> { Ok(13) }
-                    fn into_unknown(&self) -> Result<u32, NcStatus> { Ok(14) }
+                    fn query_interface(&self) -> u32 { 11 }
+                    fn add_ref(&self) -> u32 { 12 }
+                    fn release(&self) -> u32 { 13 }
+                    fn into_unknown(&self) -> u32 { 14 }
                 }
                 impl Root for $ty {
-                    fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> Result<u32, NcStatus> {
+                    fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> u32 {
                         ENTRIES.fetch_add(1, Ordering::SeqCst);
-                        Ok(into + try_into + to_owned + clone_into)
+                        into + try_into + to_owned + clone_into
                     }
                 }
                 impl Child for $ty {
-                    fn unknown(&self) -> Result<u32, NcStatus> { ENTRIES.fetch_add(1, Ordering::SeqCst); Err(NC_E_CLOSED) }
+                    fn unknown(&self) -> neocogi_com_sdk::ComResult<u32, NcStatus> { ENTRIES.fetch_add(1, Ordering::SeqCst); neocogi_com_sdk::ComResult::Err(NC_E_CLOSED) }
                 }
             }
         }
@@ -122,32 +122,32 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
             macro_rules! check_methods {
                 ($view:expr) => {{
                     let view = $view;
-                    assert_eq!(view.query_interface(), Ok(11));
-                    assert_eq!(view.add_ref(), Ok(12));
-                    assert_eq!(view.release(), Ok(13));
-                    assert_eq!(view.into_unknown(), Ok(14));
+                    assert_eq!(view.query_interface(), 11);
+                    assert_eq!(view.add_ref(), 12);
+                    assert_eq!(view.release(), 13);
+                    assert_eq!(view.into_unknown(), 14);
                 }}
             }
             check_methods!(owner.query::<ParentAbi>().unwrap());
             check_methods!(owner.query::<ChildAbi>().unwrap());
             let root = owner.query::<RootAbi>().unwrap();
-            assert_eq!(root.base(1, 2, 3, 67), Ok(73));
-            assert_eq!(root.as_com_ref().base(1, 2, 3, 67), Ok(73));
-            assert_eq!(owner.query::<ChildAbi>().unwrap().unknown(), Err(NC_E_CLOSED));
+            assert_eq!(root.base(1, 2, 3, 67), 73);
+            assert_eq!(root.as_com_ref().base(1, 2, 3, 67), 73);
+            assert_eq!(owner.query::<ChildAbi>().unwrap().unknown(), neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
             let _: ComArc<RootAbi> = root.clone().into();
             let _: Result<ComArc<RootAbi>, std::convert::Infallible> = root.clone().try_into();
             let mut copy = root.to_owned(); root.clone_into(&mut copy);
             assert_eq!(ENTRIES.load(Ordering::SeqCst), 3, "blanket operations are handle operations");
             let weak = root.downgrade();
-            assert_eq!(weak.upgrade().unwrap().unwrap().base(1, 2, 3, 67), Ok(73));
+            assert_eq!(weak.upgrade().unwrap().unwrap().base(1, 2, 3, 67), 73);
             drop(copy);
             drop(root);
             drop(owner);
             assert!(weak.upgrade().unwrap().is_none());
             let boxed = neocogi_com_sdk::ComBox::<RootAbi>::new(Exclusive);
             check_methods!(boxed.query_ref::<ChildAbi>().unwrap());
-            assert_eq!(boxed.base(1, 2, 3, 67), Ok(73));
-            assert_eq!(boxed.query_ref::<ChildAbi>().unwrap().unknown(), Err(NC_E_CLOSED));
+            assert_eq!(boxed.base(1, 2, 3, 67), 73);
+            assert_eq!(boxed.query_ref::<ChildAbi>().unwrap().unknown(), neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
             assert_eq!(ENTRIES.load(Ordering::SeqCst), 6);
             assert_eq!((Flags::KNOWN_BITS | Flags::USER_BITS).raw(), 3);
             let _ = Flags::IDL_TYPE;
@@ -189,8 +189,8 @@ fn dense_labels_preserve_authored_names_and_numeric_calls() {
         #[neocogi_com_sdk::com_object(Echo)]
         struct Mirror;
         impl Echo for Mirror {
-            fn axis(&self, value: Axis) -> Result<Axis, neocogi_com_sdk::NcStatus> { Ok(value) }
-            fn mark(&self, value: Closed) -> Result<Closed, neocogi_com_sdk::NcStatus> { Ok(value) }
+            fn axis(&self, value: Axis) -> Axis { value }
+            fn mark(&self, value: Closed) -> Closed { value }
         }
         #[test]
         fn labels_are_forward_only() {
@@ -203,8 +203,8 @@ fn dense_labels_preserve_authored_names_and_numeric_calls() {
             assert_eq!(Axis::NAMES, ["url_value", "url_value"]);
             assert_eq!(Closed::NAMES, Axis::NAMES);
             for raw in [0, 1] {
-                let axis = echo.axis(Axis::from_raw(raw)).unwrap();
-                let mark = echo.mark(Closed::from_raw(raw)).unwrap();
+                let axis = echo.axis(Axis::from_raw(raw));
+                let mark = echo.mark(Closed::from_raw(raw));
                 assert_eq!((axis.raw(), mark.raw()), (raw, raw));
                 assert_eq!(axis.canonical_name(), Some("url_value"));
                 assert_eq!(mark.canonical_name(), Some("url_value"));
@@ -259,7 +259,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
             #![allow(dead_code)]
             {bindings}
             #[neocogi_com_sdk::com_object(interfaces(Root))] struct Implementation;
-            impl Root for Implementation {{ fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }} }}
+            impl Root for Implementation {{ fn value(&self) -> u32 {{ 73 }} }}
             {plugin}
             #[test] fn acquire_through_actual_descriptor() {{
                 let descriptor = plugin_descriptor();
@@ -275,7 +275,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
                 // SAFETY: factory completion checked the signed Root view and
                 // transferred one live owner.
                 let owner = unsafe {{ neocogi_com_sdk::ComArc::<RootAbi>::from_raw(raw.cast()) }};
-                assert_eq!(owner.value(), Ok(73));
+                assert_eq!(owner.value(), 73);
             }}
         "#
         );
@@ -332,7 +332,7 @@ fn accepted_wrapper_and_prelude_controls_compile_without_std_or_alloc() {
         #![no_std]
         #![allow(dead_code)]
         {bindings}
-        pub fn call(value: neocogi_com_sdk::ComRef<'_, RootAbi>) -> Result<u32, neocogi_com_sdk::NcStatus> {{
+        pub fn call(value: neocogi_com_sdk::ComRef<'_, RootAbi>) -> u32 {{
             value.base(1, 2, 3, 67)
         }}
         pub fn convert(value: neocogi_com_sdk::ComArc<RootAbi>) -> neocogi_com_sdk::ComArc<RootAbi> {{ value.into() }}

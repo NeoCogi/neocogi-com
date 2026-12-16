@@ -1,7 +1,7 @@
 //! Concrete interfaces over generic owned state, without generic contracts or registered constructors.
 #[allow(unused_imports, unused_macros)]
 mod test_contracts { include!(env!("NC_COM_TEST_CONTRACTS")); }
-use neocogi_com_sdk::{com_object, ComArc, NcStatus};
+use neocogi_com_sdk::{com_object, ComArc};
 use std::{cell::Cell, rc::Rc};
 
 extern crate self as fixture_ui_class_generic_owned;
@@ -24,14 +24,13 @@ where
     handler: T,
 }
 impl<T: Handler, const SCALE: u32> IBase for Sink<T, SCALE> {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(self.handler.value())
+    fn value(&self) -> u32 {
+        self.handler.value()
     }
 }
 impl<T: Handler, const SCALE: u32> ISink for Sink<T, SCALE> {
-    fn receive(&self, value: u32) -> Result<(), NcStatus> {
+    fn receive(&self, value: u32) {
         self.handler.receive(value * SCALE);
-        Ok(())
     }
 }
 /// Concrete application state and its final-release observation.
@@ -61,8 +60,8 @@ struct Shared<T: Send + Sync + 'static> {
     _state: T,
 }
 impl<T: Send + Sync + 'static> IBase for Shared<T> {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(42)
+    fn value(&self) -> u32 {
+        42
     }
 }
 impl<T: Send + Sync + 'static> IShared for Shared<T> {}
@@ -77,17 +76,17 @@ fn main() {
         },
     });
     assert_eq!(Sink::<Counter, 3>::COM_INTERFACE_COUNT, 3);
-    pointer.receive(7).unwrap();
-    assert_eq!(pointer.value().unwrap(), 21);
+    pointer.receive(7);
+    assert_eq!(pointer.value(), 21);
     let base = pointer.query::<IBaseAbi>().unwrap();
     drop(pointer);
-    assert_eq!(base.value().unwrap(), 21);
+    assert_eq!(base.value(), 21);
     assert_eq!(drops.get(), 0);
     drop(base);
     assert_eq!(drops.get(), 1);
     let shared = ComArc::<ISharedAbi>::new(Shared { _state: std::sync::Arc::new(9u32) });
     std::thread::spawn(move || {
-        assert_eq!(shared.query::<IBaseAbi>().unwrap().value().unwrap(), 42);
+        assert_eq!(shared.query::<IBaseAbi>().unwrap().value(), 42);
     })
     .join()
     .unwrap();

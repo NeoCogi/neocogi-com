@@ -12,8 +12,8 @@ pub struct NativeValue {
 }
 
 impl INativeValue for NativeValue {
-    fn value(&self) -> Result<i32, NcStatus> {
-        Ok(self.value)
+    fn value(&self) -> i32 {
+        self.value
     }
 }
 
@@ -22,49 +22,49 @@ pub struct NativeCalculator;
 
 /// Inherited calls use the same concrete calculator allocation from C.
 impl INativeValue for NativeCalculator {
-    fn value(&self) -> Result<i32, NcStatus> {
-        Ok(23)
+    fn value(&self) -> i32 {
+        23
     }
 }
 
 impl INativeCalculator for NativeCalculator {
-    fn add(&self, a: i32, b: i32) -> Result<i32, NcStatus> {
-        Ok(a + b)
+    fn add(&self, a: i32, b: i32) -> i32 {
+        a + b
     }
 
-    fn reset(&self) -> Result<(), NcStatus> {
-        Ok(())
-    }
+    fn reset(&self) {}
 
-    fn make_value(&self, value: i32) -> Result<ComArc<INativeValueAbi>, NcStatus> {
+    fn make_value(&self, value: i32) -> ComArc<INativeValueAbi> {
         let unknown = ComArc::<neocogi_com_sdk::IUnknown>::new(NativeValue { value });
-        unknown.query()
+        unknown.query().expect("the object exposes INativeValue")
     }
 
-    fn read_value(&self, value: ComRef<'_, INativeValueAbi>) -> Result<i32, NcStatus> {
+    fn read_value(&self, value: ComRef<'_, INativeValueAbi>) -> i32 {
         value.value()
     }
 
-    fn sum_buffer(&self, input: NcCopyFromBufferOffset<'_, u8>) -> Result<u64, NcStatus> {
-        Ok(input.as_slice().iter().fold(input.offset(), |sum, byte| sum.wrapping_add(u64::from(*byte))))
+    fn sum_buffer(&self, input: NcCopyFromBufferOffset<'_, u8>) -> u64 {
+        input.as_slice().iter().fold(input.offset(), |sum, byte| sum.wrapping_add(u64::from(*byte)))
     }
 
-    fn fill_buffer(&self, mut output: NcOutputWriter<'_, u8>) -> Result<(), NcStatus> {
-        let offset = output.offset();
-        for index in 0..output.capacity() {
-            let index = u64::try_from(index).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            let value = offset.checked_add(index).ok_or(NC_E_OUT_OF_RANGE)?;
-            output.push(u8::try_from(value).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
-        }
-        Ok(())
+    fn fill_buffer(&self, mut output: NcOutputWriter<'_, u8>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+        neocogi_com_sdk::ComResult::from_fn(|| {
+            let offset = output.offset();
+            for index in 0..output.capacity() {
+                let index = u64::try_from(index).map_err(|_| NC_E_OUT_OF_RANGE)?;
+                let value = offset.checked_add(index).ok_or(NC_E_OUT_OF_RANGE)?;
+                output.push(u8::try_from(value).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
+            }
+            Ok(())
+        })
     }
 
-    fn transform(&self, input: NativeAggregate) -> Result<NativeAggregate, NcStatus> {
-        Ok(NativeAggregate {
+    fn transform(&self, input: NativeAggregate) -> NativeAggregate {
+        NativeAggregate {
             tag: input.tag.wrapping_add(1),
             count: input.count.wrapping_add(2),
             value: input.value.wrapping_add(3),
-        })
+        }
     }
 }
 
@@ -72,23 +72,25 @@ impl INativeCalculator for NativeCalculator {
 /// Stateless native implementation reached only after foreign input validation.
 struct Choice;
 impl INativeChoice for Choice {
-    fn echo(&self, value: NativeChoice) -> Result<NativeChoice, NcStatus> {
-        Ok(value)
+    fn echo(&self, value: NativeChoice) -> NativeChoice {
+        value
     }
     /// A short query reports required capacity without initializing any prefix.
-    fn output(&self, mut output: NcOutputWriter<'_, NativeChoice>) -> Result<u32, NcStatus> {
-        if output.capacity() >= 2 {
-            output.extend_from_slice(&[NativeChoice::Flag(true), NativeChoice::Empty])?;
-        }
-        Ok(2)
+    fn output(&self, mut output: NcOutputWriter<'_, NativeChoice>) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
+        neocogi_com_sdk::ComResult::from_fn(|| {
+            if output.capacity() >= 2 {
+                output.extend_from_slice(&[NativeChoice::Flag(true), NativeChoice::Empty])?;
+            }
+            Ok(2)
+        })
     }
 
-    fn copied(&self, _mode: u32) -> Result<NativeChoice, NcStatus> {
-        Ok(NativeChoice::Flag(true))
+    fn copied(&self, _mode: u32) -> NativeChoice {
+        NativeChoice::Flag(true)
     }
 
-    fn checked_copied(&self, mode: u32) -> Result<NativeChoice, NcStatus> {
-        self.copied(mode)
+    fn checked_copied(&self, mode: u32) -> neocogi_com_sdk::ComResult<NativeChoice, NcStatus> {
+        neocogi_com_sdk::ComResult::Ok(self.copied(mode))
     }
 }
 
@@ -113,11 +115,11 @@ mod fixed_arrays {
             object: *mut c_void,
             rotate: unsafe extern "C" fn(*mut c_void, Direct, *mut Direct) -> NcStatus,
             increment: unsafe extern "C" fn(*mut c_void, Record, *mut Record) -> NcStatus,
-            transfer: unsafe extern "C" fn(*mut c_void, u64, u64, *const RowWire, u64, u64, *mut RowWire, *mut u64) -> NcStatus,
+            transfer: unsafe extern "C" fn(*mut c_void, u64, u64, *const RowWire, u64, u64, *mut RowWire, *mut u64, *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus,
         ) -> i32;
         fn nc_c_exercise_option_buffer(
             object: *mut c_void,
-            read: unsafe extern "C" fn(*mut c_void, u64, u64, *const OptionWire, u64, *mut u32) -> NcStatus,
+            read: unsafe extern "C" fn(*mut c_void, u64, u64, *const OptionWire, u64, *mut neocogi_com_sdk::NcMethodResult<u32>) -> NcStatus,
             size: usize,
             align: usize,
             payload_offset: usize,
@@ -129,39 +131,43 @@ mod fixed_arrays {
     struct Arrays;
 
     impl INativeArrays for Arrays {
-        fn rotate(&self, [first, second, third]: [u32; 3]) -> Result<[u32; 3], NcStatus> {
-            Ok([second, third, first])
+        fn rotate(&self, [first, second, third]: [u32; 3]) -> [u32; 3] {
+            [second, third, first]
         }
 
-        fn increment(&self, mut record: NativeArrayRecord) -> Result<NativeArrayRecord, NcStatus> {
+        fn increment(&self, mut record: NativeArrayRecord) -> NativeArrayRecord {
             for value in record.values.iter_mut().flatten() {
                 *value = value.wrapping_add(1);
             }
             record.tail = record.tail.wrapping_add(1);
-            Ok(record)
+            record
         }
 
-        fn transfer(&self, input: NcCopyFromBufferOffset<'_, Rows>, mut output: NcOutputWriter<'_, Rows>) -> Result<(), NcStatus> {
-            if input.offset() != 5 || output.offset() != 9 {
-                return Err(NC_E_OUT_OF_RANGE);
-            }
-            for &value in input.as_slice().iter().rev() {
-                output.push(value)?;
-            }
-            Ok(())
+        fn transfer(&self, input: NcCopyFromBufferOffset<'_, Rows>, mut output: NcOutputWriter<'_, Rows>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                if input.offset() != 5 || output.offset() != 9 {
+                    return Err(NC_E_OUT_OF_RANGE);
+                }
+                for &value in input.as_slice().iter().rev() {
+                    output.push(value)?;
+                }
+                Ok(())
+            })
         }
 
-        fn read_options(&self, input: NcCopyFromBufferOffset<'_, neocogi_com_sdk::ComOption<u32>>, address: u64) -> Result<u32, NcStatus> {
-            use neocogi_com_sdk::ComOption;
-            if input.offset() != 9 {
-                return Err(NC_E_OUT_OF_RANGE);
-            }
-            let values = input.as_slice();
-            match values {
-                [] => Ok(0),
-                [ComOption::Some(value), ComOption::None] if values.as_ptr().addr() as u64 == address => Ok(*value),
-                _ => Err(neocogi_com_sdk::NC_E_INVALID_ARG),
-            }
+        fn read_options(&self, input: NcCopyFromBufferOffset<'_, neocogi_com_sdk::ComOption<u32>>, address: u64) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                use neocogi_com_sdk::ComOption;
+                if input.offset() != 9 {
+                    return Err(NC_E_OUT_OF_RANGE);
+                }
+                let values = input.as_slice();
+                match values {
+                    [] => Ok(0),
+                    [ComOption::Some(value), ComOption::None] if values.as_ptr().addr() as u64 == address => Ok(*value),
+                    _ => Err(neocogi_com_sdk::NC_E_INVALID_ARG),
+                }
+            })
         }
     }
 
@@ -173,7 +179,7 @@ mod fixed_arrays {
 
         let owner = ComArc::<INativeArraysAbi>::new(Arrays);
         let values = [ComOption::Some(42u32), ComOption::None];
-        assert_eq!(owner.read_options(NcCopyFromBufferOffset::new(9, &values), values.as_ptr().addr() as u64), Ok(42));
+        assert_eq!(owner.read_options(NcCopyFromBufferOffset::new(9, &values), values.as_ptr().addr() as u64), neocogi_com_sdk::ComResult::Ok(42));
         let raw = owner.as_raw();
         // SAFETY: the owner, exact vtable and C-created input arrays live through the calls.
         assert_eq!(unsafe {
@@ -506,7 +512,7 @@ unsafe extern "C" {
             u64,
             *mut <NativeChoice as neocogi_com_sdk::ComValue>::AbiRepr,
             *mut u64,
-            *mut u32,
+            *mut neocogi_com_sdk::NcMethodResult<u32>,
         ) -> NcStatus,
     ) -> i32;
 }
@@ -540,10 +546,10 @@ mod callable_slots {
     };
     use neocogi_com_sdk::{
         ComBox, ComInterface, ComMut, ComOption, ComRaw, ComResult, ComValue, NcScopedCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER,
-        NC_OK, NcRawSharedOwner,
+        NcRawSharedOwner,
     };
 
-    use super::bindings::NativeLoanInstancee7809f038b235f97846581c73a5b5cf5 as NativeLoan;
+    use super::bindings::NativeBorrow;
 
     /// Use the standard option combinators when checking a delivered value.
     fn rust_option<T>(value: ComOption<T>) -> Option<T> {
@@ -561,81 +567,85 @@ mod callable_slots {
     }
 
     impl INativeCapability for Capability {
-        fn find(&self, mode: u32) -> Result<ComOption<ComArc<INativeValueAbi>>, NcStatus> {
+        fn find(&self, mode: u32) -> neocogi_com_sdk::ComResult<ComOption<ComArc<INativeValueAbi>>, NcStatus> {
             self.load(mode)
         }
 
-        fn load(&self, mode: u32) -> Result<ComOption<ComArc<INativeValueAbi>>, NcStatus> {
-            match mode {
-                0 => self.value.try_borrow().map(|field| field.clone().into()).map_err(|_| NC_E_BUSY),
-                2 => Err(NC_E_DROPPED),
-                _ => Ok(ComOption::None),
-            }
+        fn load(&self, mode: u32) -> neocogi_com_sdk::ComResult<ComOption<ComArc<INativeValueAbi>>, NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                match mode {
+                    0 => self.value.try_borrow().map(|field| field.clone().into()).map_err(|_| NC_E_BUSY),
+                    2 => Err(NC_E_DROPPED),
+                    _ => Ok(ComOption::None),
+                }
+            })
         }
 
-        fn observed<R>(&self, mode: u32, callback: impl for<'borrow> FnOnce(Result<ComOption<ComRef<'borrow, INativeValueAbi>>, NcStatus>) -> R) -> R {
+        fn observed<R>(&self, mode: u32, callback: impl for<'borrow> FnOnce(ComResult<ComOption<ComRef<'borrow, INativeValueAbi>>, NcStatus>) -> R) -> R {
             match mode {
                 0 => match self.value.try_borrow() {
-                    Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref).into())),
-                    Err(_) => callback(Err(NC_E_BUSY)),
+                    Ok(field) => callback(ComResult::Ok(field.as_ref().map(ComArc::as_com_ref).into())),
+                    Err(_) => callback(ComResult::Err(NC_E_BUSY)),
                 },
-                2 => callback(Err(NC_E_DROPPED)),
-                _ => callback(Ok(ComOption::None)),
+                2 => callback(ComResult::Err(NC_E_DROPPED)),
+                _ => callback(ComResult::Ok(ComOption::None)),
             }
         }
 
-        fn read(&self, borrow: ComOption<ComRef<'_, INativeValueAbi>>) -> Result<i32, NcStatus> {
-            Ok(rust_option(borrow).map(|value| value.value()).transpose()?.unwrap_or(-1))
+        fn read(&self, borrow: ComOption<ComRef<'_, INativeValueAbi>>) -> i32 {
+            rust_option(borrow).map(|value| value.value()).unwrap_or(-1)
         }
 
-        fn invalidate(&self) -> Result<(), NcStatus> {
-            let old = self.value.try_borrow_mut().map_err(|_| NC_E_BUSY)?.take();
-            drop(old);
-            Ok(())
+        fn invalidate(&self) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+            self.value.try_borrow_mut().map(|mut field| drop(field.take())).map_err(|_| NC_E_BUSY).into()
         }
 
-        fn invalidate_borrowed(&self, mut target: ComMut<'_, INativeBoxedActionsAbi>) -> Result<(), NcStatus> {
+        fn invalidate_borrowed(&self, mut target: ComMut<'_, INativeBoxedActionsAbi>) {
             target.invalidate()
         }
 
-        fn stable(&self, mode: u32) -> Result<ComOption<ComRef<'_, INativeValueAbi>>, NcStatus> {
-            match mode {
-                0 => Ok(ComOption::Some(self.stable.as_com_ref())),
-                2 => Err(NC_E_DROPPED),
-                _ => Ok(ComOption::None),
-            }
+        fn stable(&self, mode: u32) -> neocogi_com_sdk::ComResult<ComOption<ComRef<'_, INativeValueAbi>>, NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                match mode {
+                    0 => Ok(ComOption::Some(self.stable.as_com_ref())),
+                    2 => Err(NC_E_DROPPED),
+                    _ => Ok(ComOption::None),
+                }
+            })
         }
 
-        fn direct_loan(&self, mode: u32) -> Result<ComOption<ComRef<'_, INativeValueAbi>>, NcStatus> {
+        fn direct_borrow(&self, mode: u32) -> neocogi_com_sdk::ComResult<ComOption<ComRef<'_, INativeValueAbi>>, NcStatus> {
             self.stable(mode)
         }
 
-        fn read_loan(&self, loan: NativeLoan<'_>) -> Result<i32, NcStatus> {
-            match loan {
-                NativeLoan::Missing => Ok(-1),
-                NativeLoan::View(value) => value.value(),
-                NativeLoan::Number(value) => Ok(value),
+        fn read_borrow(&self, borrow: NativeBorrow<'_>) -> i32 {
+            match borrow {
+                NativeBorrow::Missing => -1,
+                NativeBorrow::View(value) => value.value(),
+                NativeBorrow::Number(value) => value,
             }
         }
 
-        fn find_loan(&self, mode: u32) -> Result<NativeLoan<'_>, NcStatus> {
-            match mode {
-                0 => Ok(NativeLoan::View(self.stable.as_com_ref())),
-                1 => Ok(NativeLoan::Number(17)),
-                2 => Err(NC_E_DROPPED),
-                _ => Ok(NativeLoan::Missing),
-            }
+        fn find_borrow(&self, mode: u32) -> neocogi_com_sdk::ComResult<NativeBorrow<'_>, NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                match mode {
+                    0 => Ok(NativeBorrow::View(self.stable.as_com_ref())),
+                    1 => Ok(NativeBorrow::Number(17)),
+                    2 => Err(NC_E_DROPPED),
+                    _ => Ok(NativeBorrow::Missing),
+                }
+            })
         }
 
-        fn visit_loan<R>(
+        fn visit_borrow<R>(
             &self,
             mode: u32,
-            callback: impl for<'borrow> FnOnce(Result<ComResult<ComRef<'borrow, INativeValueAbi>, i32>, NcStatus>) -> R,
+            callback: impl for<'borrow> FnOnce(ComResult<ComResult<ComRef<'borrow, INativeValueAbi>, i32>, NcStatus>) -> R,
         ) -> R {
             match mode {
-                0 => callback(Ok(ComResult::Ok(self.stable.as_com_ref()))),
-                2 => callback(Err(NC_E_DROPPED)),
-                _ => callback(Ok(ComResult::Err(17))),
+                0 => callback(ComResult::Ok(ComResult::Ok(self.stable.as_com_ref()))),
+                2 => callback(ComResult::Err(NC_E_DROPPED)),
+                _ => callback(ComResult::Ok(ComResult::Err(17))),
             }
         }
     }
@@ -650,42 +660,45 @@ mod callable_slots {
     }
 
     impl INativeBoxedActions for BoxedActions {
-        fn find(&self) -> Result<ComOption<ComArc<INativeValueAbi>>, NcStatus> {
-            Ok(self.value.clone().into())
+        fn find(&self) -> ComOption<ComArc<INativeValueAbi>> {
+            self.value.clone().into()
         }
 
-        fn invalidate(&mut self) -> Result<(), NcStatus> {
+        fn invalidate(&mut self) {
             self.value = None;
-            Ok(())
         }
 
-        fn child(&self) -> Result<ComRef<'_, INativeBoxedActionsAbi>, NcStatus> {
-            self.child.as_ref().map(ComBox::as_com_ref).ok_or(NC_E_DROPPED)
+        fn child(&self) -> neocogi_com_sdk::ComResult<ComRef<'_, INativeBoxedActionsAbi>, NcStatus> {
+            self.child.as_ref().map(ComBox::as_com_ref).ok_or(NC_E_DROPPED).into()
         }
 
-        fn child_mut(&mut self) -> Result<ComMut<'_, INativeBoxedActionsAbi>, NcStatus> {
-            self.child.as_mut().map(ComBox::as_com_mut).ok_or(NC_E_DROPPED)
+        fn child_mut(&mut self) -> neocogi_com_sdk::ComResult<ComMut<'_, INativeBoxedActionsAbi>, NcStatus> {
+            self.child.as_mut().map(ComBox::as_com_mut).ok_or(NC_E_DROPPED).into()
         }
 
-        fn visit_child<R>(&mut self, callback: impl for<'borrow> FnOnce(Result<ComOption<ComMut<'borrow, INativeBoxedActionsAbi>>, NcStatus>) -> R) -> R {
-            callback(Ok(self.child.as_mut().map(ComBox::as_com_mut).into()))
+        fn visit_child<R>(&mut self, callback: impl for<'borrow> FnOnce(ComOption<ComMut<'borrow, INativeBoxedActionsAbi>>) -> R) -> R {
+            callback(self.child.as_mut().map(ComBox::as_com_mut).into())
         }
 
-        fn replace_child(&mut self, child: ComBox<INativeBoxedActionsAbi>, position: u32) -> Result<(), NcStatus> {
-            if position != 7 {
-                return Err(NC_E_INVALID_ARG);
-            }
-            self.child = Some(child);
-            Ok(())
+        fn replace_child(&mut self, child: ComBox<INativeBoxedActionsAbi>, position: u32) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                if position != 7 {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                self.child = Some(child);
+                Ok(())
+            })
         }
 
-        fn access(&mut self, mode: u32) -> Result<NativeAccess<'_>, NcStatus> {
-            match mode {
-                0 => Ok(NativeAccess::Read(self.value.as_ref().ok_or(NC_E_DROPPED)?.as_com_ref())),
-                1 => Ok(NativeAccess::Edit(self.child.as_mut().ok_or(NC_E_DROPPED)?.as_com_mut())),
-                2 => Ok(NativeAccess::Own(self.value.as_ref().ok_or(NC_E_DROPPED)?.clone())),
-                _ => Err(NC_E_DROPPED),
-            }
+        fn access(&mut self, mode: u32) -> neocogi_com_sdk::ComResult<NativeAccess<'_>, NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                match mode {
+                    0 => Ok(NativeAccess::Read(self.value.as_ref().ok_or(NC_E_DROPPED)?.as_com_ref())),
+                    1 => Ok(NativeAccess::Edit(self.child.as_mut().ok_or(NC_E_DROPPED)?.as_com_mut())),
+                    2 => Ok(NativeAccess::Own(self.value.as_ref().ok_or(NC_E_DROPPED)?.clone())),
+                    _ => Err(NC_E_DROPPED),
+                }
+            })
         }
     }
 
@@ -694,16 +707,17 @@ mod callable_slots {
         let receiver = capability();
         let alias = receiver.clone();
         let observed = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, |borrow| {
-            assert_eq!(alias.invalidate(), Err(NC_E_BUSY));
-            assert_eq!(rust_option(alias.stable(0).unwrap()).unwrap().value(), Ok(42));
-            rust_option(borrow).unwrap().value().unwrap()
+            assert_eq!(alias.invalidate(), ComResult::Err(NC_E_BUSY));
+            assert_eq!(rust_option(alias.stable(0).into_result().unwrap()).unwrap().value(), 42);
+            rust_option(borrow).unwrap().value()
         });
-        assert_eq!(observed, Ok(42));
-        alias.invalidate().unwrap();
-        assert!(matches!(receiver.find(0).unwrap(), ComOption::None));
+        assert_eq!(observed, ComResult::Ok(42));
+        alias.invalidate().into_result().unwrap();
+        assert!(matches!(receiver.find(0).into_result().unwrap(), ComOption::None));
     }
 
     unsafe extern "C" {
+        fn nc_c_checked_choice(object: *mut c_void, mode: u32, out: *mut neocogi_com_sdk::NcMethodResult<<NativeChoice as ComValue>::AbiRepr>) -> NcStatus;
         fn nc_c_copied_choice(object: *mut c_void, mode: u32, out: *mut <NativeChoice as ComValue>::AbiRepr) -> NcStatus;
         fn nc_c_matches_tagged_owner_layout(size: usize, align: usize) -> core::ffi::c_int;
         fn nc_c_matches_callable_slot_layout(size: usize, align: usize, object_offset: usize, table_offset: usize) -> core::ffi::c_int;
@@ -720,7 +734,7 @@ mod callable_slots {
             object: *mut c_void,
             mode: u32,
             context: *mut c_void,
-            callback: NcScopedCallback<OptionalValueBorrow>,
+            callback: NcScopedCallback<neocogi_com_sdk::NcMethodResult<OptionalValueBorrow>>,
         ) -> NcStatus;
     }
 
@@ -735,7 +749,7 @@ mod callable_slots {
     }
 
     /// Uses the stable live borrow source for a successful present result.
-    unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut OptionalValueBorrow) -> NcStatus {
+    unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut neocogi_com_sdk::NcMethodResult<OptionalValueBorrow>) -> NcStatus {
         if mode == 2 {
             return NC_E_DROPPED;
         }
@@ -747,7 +761,7 @@ mod callable_slots {
         };
         // SAFETY: The caller provides aligned writable pair storage. The stable
         // field keeps the present borrow live for the full receiver borrow.
-        unsafe { out.write(OptionalValueBorrow::__nc_encode(borrow.into()).unwrap()) };
+        unsafe { out.write(neocogi_com_sdk::NcMethodResult::ok(OptionalValueBorrow::__nc_encode(borrow.into()).unwrap())) };
         NcStatus::from_code(1)
     }
 
@@ -779,8 +793,8 @@ mod callable_slots {
     #[com_object(INativeValue)]
     struct StaleValue;
     impl INativeValue for StaleValue {
-        fn value(&self) -> Result<i32, NcStatus> {
-            Ok(42)
+        fn value(&self) -> i32 {
+            42
         }
     }
     impl Drop for StaleValue {
@@ -823,14 +837,14 @@ mod callable_slots {
         load: native_tagged_owner,
         observed: nc_c_scoped_result,
         stable: native_borrowed_result,
-        direct_loan: native_borrowed_result,
+        direct_borrow: native_borrowed_result,
         ..INativeCapabilityVtblFor::<Capability>::VTABLE
     };
 
     /// Both generated projections decode wires from one C implementation.
     static FOREIGN_CHOICE: INativeChoiceVTable = INativeChoiceVTable {
         copied: nc_c_copied_choice,
-        checked_copied: nc_c_copied_choice,
+        checked_copied: nc_c_checked_choice,
         ..INativeChoiceVtblFor::<Choice>::VTABLE
     };
 
@@ -871,7 +885,7 @@ mod callable_slots {
         }
         check_tagged_result(INativeCapabilityVtblFor::<Capability>::VTABLE.find);
         let receiver = capability();
-        let mut root = boxed_actions(rust_option(receiver.find(0).unwrap()).unwrap());
+        let mut root = boxed_actions(rust_option(receiver.find(0).into_result().unwrap()).unwrap());
         let borrow = root.as_com_mut();
         // SAFETY: the C fixture borrows the live shared and exclusive receivers,
         // calls the exact slots, and uses each child only within its providing borrow.
@@ -881,7 +895,7 @@ mod callable_slots {
         );
         // SAFETY: The exact receiver and all its borrow sources outlive the C call.
         assert_eq!(unsafe { nc_c_exercise_callable_slots(receiver.as_raw(), native_thread) }, 0);
-        assert!(matches!(receiver.find(0).unwrap(), ComOption::None));
+        assert!(matches!(receiver.find(0).into_result().unwrap(), ComOption::None));
 
         let value = ComArc::new(NativeValue { value: 73 });
         let child = ComBox::<INativeBoxedActionsAbi>::new(BoxedActions { value: Some(value), child: None });
@@ -890,9 +904,9 @@ mod callable_slots {
         // independent sole child owner. Its exact slot transfers that owner.
         let status = unsafe { nc_c_move_boxed_child(root.as_com_mut().as_raw(), child) };
         assert_eq!(status, neocogi_com_sdk::NC_OK);
-        let child = root.child().unwrap();
+        let child = root.child().into_result().unwrap();
         assert_eq!(child.as_raw(), identity);
-        assert_eq!(rust_option(child.find().unwrap()).unwrap().value(), Ok(73));
+        assert_eq!(rust_option(child.find()).unwrap().value(), 73);
     }
 
     #[test]
@@ -903,9 +917,9 @@ mod callable_slots {
         });
         // SAFETY: C uses each returned child only before the next receiver call.
         assert_eq!(unsafe { nc_c_exercise_mixed_result(receiver.as_com_mut().as_raw()) }, 0);
-        let NativeAccess::Own(owner) = receiver.access(2).unwrap() else { panic!("expected a shared owner") };
+        let NativeAccess::Own(owner) = receiver.access(2).into_result().unwrap() else { panic!("expected a shared owner") };
         drop(receiver);
-        assert_eq!(owner.value(), Ok(73));
+        assert_eq!(owner.value(), 73);
     }
 
     #[test]
@@ -916,39 +930,39 @@ mod callable_slots {
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and implementation storage.
         let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw(raw) };
-        let view = match receiver.find_loan(0).unwrap() {
-            NativeLoan::View(view) => view,
+        let view = match receiver.find_borrow(0).into_result().unwrap() {
+            NativeBorrow::View(view) => view,
             _ => panic!("expected the borrowed variant"),
         };
-        assert_eq!(receiver.read_loan(NativeLoan::View(view)), Ok(42));
-        assert_eq!(receiver.read_loan(NativeLoan::Number(17)), Ok(17));
-        assert_eq!(INativeCapabilityAbi::with_visit_loan(receiver.as_com_ref(), 0, |reply| Result::from(reply).unwrap().value()), Ok(Ok(42)));
-        assert_eq!(INativeCapabilityAbi::with_visit_loan(receiver.as_com_ref(), 1, |reply| Result::from(reply).unwrap_err()), Ok(17));
-        assert_eq!(INativeCapabilityAbi::with_visit_loan(receiver.as_com_ref(), 2, |_| panic!("outer failure must not call Rust")), Err(NC_E_DROPPED));
-        assert!(matches!(receiver.find(0).unwrap(), ComOption::None));
-        assert!(matches!(receiver.load(0).unwrap(), ComOption::None));
-        assert!(matches!(receiver.stable(0).unwrap(), ComOption::None));
-        assert!(matches!(receiver.direct_loan(0).unwrap(), ComOption::None));
+        assert_eq!(receiver.read_borrow(NativeBorrow::View(view)), 42);
+        assert_eq!(receiver.read_borrow(NativeBorrow::Number(17)), 17);
+        assert_eq!(INativeCapabilityAbi::with_visit_borrow(receiver.as_com_ref(), 0, |reply| Result::from(reply).unwrap().value()), ComResult::Ok(42));
+        assert_eq!(INativeCapabilityAbi::with_visit_borrow(receiver.as_com_ref(), 1, |reply| Result::from(reply).unwrap_err()), ComResult::Ok(17));
+        assert_eq!(INativeCapabilityAbi::with_visit_borrow(receiver.as_com_ref(), 2, |_| panic!("outer failure must not call Rust")), ComResult::Err(NC_E_DROPPED));
+        assert!(matches!(receiver.find(0).into_result().unwrap(), ComOption::None));
+        assert!(matches!(receiver.load(0).into_result().unwrap(), ComOption::None));
+        assert!(matches!(receiver.stable(0).into_result().unwrap(), ComOption::None));
+        assert!(matches!(receiver.direct_borrow(0).into_result().unwrap(), ComOption::None));
         for (mode, expected) in [(1, NC_E_POINTER), (2, NC_E_DROPPED), (4, NC_E_POINTER)] {
-            assert_eq!(receiver.find(mode).unwrap_err(), expected);
-            assert_eq!(receiver.load(mode).unwrap_err(), expected);
+            assert_eq!(receiver.find(mode).into_result().unwrap_err(), expected);
+            assert_eq!(receiver.load(mode).into_result().unwrap_err(), expected);
         }
-        assert_eq!(receiver.stable(2).unwrap_err(), NC_E_DROPPED);
-        assert_eq!(receiver.direct_loan(2).unwrap_err(), NC_E_DROPPED);
-        assert_eq!(receiver.find(5).unwrap_err(), neocogi_com_sdk::NC_E_INVALID_TAG);
-        assert_eq!(rust_option(receiver.find(6).unwrap()).unwrap().value(), Ok(42));
-        let owner = rust_option(receiver.load(6).unwrap()).unwrap();
-        let borrow = rust_option(receiver.stable(6).unwrap()).unwrap();
-        assert_eq!(rust_option(receiver.direct_loan(6).unwrap()).unwrap().as_raw(), borrow.as_raw());
+        assert_eq!(receiver.stable(2).into_result().unwrap_err(), NC_E_DROPPED);
+        assert_eq!(receiver.direct_borrow(2).into_result().unwrap_err(), NC_E_DROPPED);
+        assert_eq!(receiver.find(5).into_result().unwrap_err(), neocogi_com_sdk::NC_E_INVALID_TAG);
+        assert_eq!(rust_option(receiver.find(6).into_result().unwrap()).unwrap().value(), 42);
+        let owner = rust_option(receiver.load(6).into_result().unwrap()).unwrap();
+        let borrow = rust_option(receiver.stable(6).into_result().unwrap()).unwrap();
+        assert_eq!(rust_option(receiver.direct_borrow(6).into_result().unwrap()).unwrap().as_raw(), borrow.as_raw());
         assert_eq!(owner.as_raw(), borrow.as_raw());
-        assert_eq!(borrow.value(), Ok(42));
+        assert_eq!(borrow.value(), 42);
         // SAFETY: into_raw transfers the one returned credit. The two
         // receiver fields still own the allocation.
         assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 2);
         OWNED_REJECTIONS.with(|count| count.set(0));
-        assert_eq!(receiver.load(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
+        assert_eq!(receiver.load(3).into_result().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 1);
-        assert_eq!(receiver.find(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
+        assert_eq!(receiver.find(3).into_result().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 2);
 
         let mut choice = ComArc::<INativeChoiceAbi>::new(Choice).into_raw();
@@ -956,15 +970,18 @@ mod callable_slots {
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.
         let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw(choice) };
-        assert!(matches!(choice.copied(0), Ok(NativeChoice::Flag(true))));
-        assert!(matches!(choice.checked_copied(0), Ok(NativeChoice::Flag(true))));
+        assert!(matches!(choice.copied(0), NativeChoice::Flag(true)));
+        assert!(matches!(choice.checked_copied(0), ComResult::Ok(NativeChoice::Flag(true))));
         for (mode, expected) in [(1, NC_E_INVALID_TAG), (2, NC_E_DROPPED)] {
-            assert!(matches!(choice.checked_copied(mode), Err(status) if status == expected));
-            assert!(matches!(choice.copied(mode), Err(status) if status == expected));
+            assert!(matches!(choice.checked_copied(mode), ComResult::Err(status) if status == expected));
+            // The same native failure violates a plain method's guarantee.
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| choice.copied(mode))).is_err());
         }
 
-        assert_eq!(rust_option(receiver.find(0).unwrap()).map(|owner| owner.value()), None);
-        assert!(receiver.read(ComOption::None).is_ok());
+        assert!(matches!(choice.checked_copied(3), ComResult::Err(neocogi_com_sdk::NC_OK)));
+        assert!(matches!(choice.checked_copied(4), ComResult::Err(NC_E_INVALID_TAG)));
+        assert_eq!(rust_option(receiver.find(0).into_result().unwrap()).map(|owner| owner.value()), None);
+        assert_eq!(receiver.read(ComOption::None), -1);
         fn unexpected_callback(_: ComOption<ComRef<'_, INativeValueAbi>>) {
             panic!("invalid native delivery must skip the Rust callback");
         }
@@ -973,19 +990,24 @@ mod callable_slots {
                 assert!(matches!(view, ComOption::None));
                 receiver.read(ComOption::None)
             }),
-            Ok(Ok(-1))
+            ComResult::Ok(-1)
         );
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 2, unexpected_callback),
-            Err(NC_E_DROPPED)
+            ComResult::Err(NC_E_DROPPED)
+        );
+        // The native callback delivered an application error. No borrow reaches Rust.
+        assert_eq!(
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 6, unexpected_callback),
+            ComResult::Err(NC_E_DROPPED)
         );
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 5, unexpected_callback),
-            Err(neocogi_com_sdk::NC_E_INVALID_TAG),
+            ComResult::Err(neocogi_com_sdk::NC_E_INVALID_TAG),
         );
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| rust_option(borrow).unwrap().value()),
-            Ok(Ok(42))
+            ComResult::Ok(42)
         );
     }
 }
@@ -1000,8 +1022,8 @@ mod owner_borrows {
     struct BoxedValue(i32);
 
     impl INativeValue for BoxedValue {
-        fn value(&self) -> Result<i32, NcStatus> {
-            Ok(self.0)
+        fn value(&self) -> i32 {
+            self.0
         }
     }
 
@@ -1014,14 +1036,16 @@ mod owner_borrows {
             shared: SharedBorrow<'_, INativeValueAbi>,
             weak: WeakBorrow<'_, INativeValueAbi>,
             boxed: BoxBorrow<'_, INativeValueAbi>,
-        ) -> Result<i32, NcStatus> {
-            let expired = weak.try_query::<INativeValueAbi>()?.upgrade()?.is_none();
-            Ok(shared.try_retain()?.value()? + boxed.as_com_ref().value()? + if expired { 100 } else { 0 })
+        ) -> neocogi_com_sdk::ComResult<i32, NcStatus> {
+            neocogi_com_sdk::ComResult::from_fn(|| {
+                let expired = weak.try_query::<INativeValueAbi>()?.upgrade()?.is_none();
+                Ok(shared.try_retain()?.value() + boxed.as_com_ref().value() + if expired { 100 } else { 0 })
+            })
         }
     }
 
     type ReadSlot =
-        unsafe extern "C" fn(*mut c_void, NcRawSharedBorrow<INativeValueAbi>, NcSharedWeakRaw, NcRawBoxedBorrow<INativeValueAbi>, *mut i32) -> NcStatus;
+        unsafe extern "C" fn(*mut c_void, NcRawSharedBorrow<INativeValueAbi>, NcSharedWeakRaw, NcRawBoxedBorrow<INativeValueAbi>, *mut neocogi_com_sdk::NcMethodResult<i32>) -> NcStatus;
 
     unsafe extern "C" {
         fn nc_c_exercise_owner_borrows(

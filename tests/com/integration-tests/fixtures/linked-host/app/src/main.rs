@@ -58,7 +58,7 @@ fn main() {
     let root = plugins[0].acquire_root::<contracts::ICounterAbi>().unwrap();
     assert!(runtime.find_plugin(marker).is_some());
     for _ in 0..32 {
-        assert_eq!(root.value(), Ok(42));
+        assert_eq!(root.value(), neocogi_com_sdk::ComResult::Ok(42));
     }
     assert_eq!(runtime.plugins().unwrap().len(), 3);
     let again = neocogi_com_host::initialize_runtime();
@@ -96,7 +96,7 @@ fn load_observed(runtime: RuntimeHandle, paths: [&Path; 3]) -> Vec<RegisteredPlu
 /// Reads the catalog inside the synchronous fatal error callback.
 unsafe extern "C" fn observe_load_failure(_: u32, _: u32, message: *const NcDebugMessage, _: *mut core::ffi::c_void) {
     use std::io::Write;
-    // SAFETY: The host lends the debug message for the duration of this call.
+    // SAFETY: The host passes the debug message by reference for the duration of this call.
     let status = unsafe { (*message).status };
     let count = neocogi_com_host::initialize_runtime().plugins().map_or(usize::MAX, |plugins| plugins.len());
     let mut stdout = std::io::stdout().lock();

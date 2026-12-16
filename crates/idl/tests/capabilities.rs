@@ -248,7 +248,7 @@ fn generated_input_buffers_execute_without_allocation_features() {
             fn flags(&self, values: &[bool]);
             fn numbers(&self, values: &[u32]);
             fn slots(&self, values: &[ComOption<u32>]);
-            fn units(&self, values: &[ComOption<()>]);
+            fn units(&self, values: &[ComOption<()>]) -> ComResult<(), Status>;
         }
     "#;
     let graph = resolve_modules(vec![parse_module(Path::new("proof/buffers.ncidl"), source).unwrap()]).unwrap();

@@ -78,10 +78,10 @@ use neocogi_com_sdk::{com_object, NcStatus};
 #[com_object(Host)]
 struct Probe;
 impl Host for Probe {
-    fn sum(&self, value: Combined) -> Result<u32, NcStatus> {
-        Ok(value.left.value + value.right.value + value.upper.value + value.lower.value)
+    fn sum(&self, value: Combined) -> u32 {
+        value.left.value + value.right.value + value.upper.value + value.lower.value
     }
-    fn read_remote(&self, source: neocogi_com_sdk::ComRef<'_, IRemoteAbi>) -> Result<u32, NcStatus> {
+    fn read_remote(&self, source: neocogi_com_sdk::ComRef<'_, IRemoteAbi>) -> u32 {
         source.read()
     }
 }
@@ -92,8 +92,8 @@ fn selected_contracts_execute() {
         upper: Upper { value: 4 }, lower: Lower { value: 8 },
     };
     let owner = ::neocogi_com_sdk::ComArc::<HostAbi>::new(Probe);
-    assert_eq!(owner.sum(value), Ok(15));
-    assert_eq!(owner.read_remote(remote::open().as_com_ref()), Ok(73));
+    assert_eq!(owner.sum(value), 15);
+    assert_eq!(owner.read_remote(remote::open().as_com_ref()), 73);
     let entry = include_str!(concat!(env!("OUT_DIR"), "/ncidl.include.rs"));
     assert!(entry.contains("IDL module `proof.host`"));
     assert!(entry.contains("Demangle:"));
@@ -115,7 +115,7 @@ fn selected_contracts_execute() {
 use neocogi_com_sdk::{com_object, ComArc, NcStatus};
 #[com_object(IRemote)]
 struct Remote;
-impl IRemote for Remote { fn read(&self) -> Result<u32, NcStatus> { Ok(73) } }
+impl IRemote for Remote { fn read(&self) -> u32 { 73 } }
 pub fn open() -> ComArc<IRemoteAbi> { ComArc::new(Remote) }
 "#,
             );
@@ -310,40 +310,40 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
 use bridge::{{Branch, BranchAbi, Common, CommonAbi, Fixed, Service, ServiceAbi, ServiceVtblFor, Tail, TailAbi}};
 use neocogi_com_sdk::{{com_object, ComInterface, ComOption, ComRef, NcStatus}};
 #[com_object(Service)] struct Source;
-impl Service for Source {{ fn read(&self) -> Result<Fixed, NcStatus> {{ Ok(Fixed {{ count: 40 }}) }} }}
+impl Service for Source {{ fn read(&self) -> Fixed {{ Fixed {{ count: 40 }} }} }}
 #[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComArc<ServiceAbi> }}
 impl Common for Controller {{
-    fn common(&self) -> Result<u32, NcStatus> {{ Ok(11) }}
-    fn observe<R>(&self, callback: impl for<'a> FnOnce(Result<ComOption<ComRef<'a, ServiceAbi>>, NcStatus>) -> R) -> R {{
-        callback(Ok(ComOption::Some(self.source.as_com_ref())))
+    fn common(&self) -> u32 {{ 11 }}
+    fn observe<R>(&self, callback: impl for<'a> FnOnce(ComOption<ComRef<'a, ServiceAbi>>) -> R) -> R {{
+        callback(ComOption::Some(self.source.as_com_ref()))
     }}
 }}
-impl Tail for Controller {{ fn tail(&self) -> Result<u32, NcStatus> {{ Ok(29) }} }}
+impl Tail for Controller {{ fn tail(&self) -> u32 {{ 29 }} }}
 impl Branch for Controller {{}}
 impl {reader} for Controller {{
-    fn read(&self, source: ComRef<'_, ServiceAbi>, extra: u32) -> Result<Fixed, NcStatus> {{
-        Ok(Fixed {{ count: source.read()?.count + extra }})
+    fn read(&self, source: ComRef<'_, ServiceAbi>, extra: u32) -> Fixed {{
+        Fixed {{ count: source.read().count + extra }}
     }}
 }}
 impl {implementation_root} for Controller {{}}
 impl Client for Controller {{
-    fn sum(&self, input: Input) -> Result<u32, NcStatus> {{
-        Ok(input.value.left.fixed.count + input.value.left.value + input.value.right.fixed.count + input.value.right.value)
+    fn sum(&self, input: Input) -> u32 {{
+        input.value.left.fixed.count + input.value.left.value + input.value.right.fixed.count + input.value.right.value
     }}
 }}
 #[test] fn transitive_values_and_interfaces_call() {{
     let source = ::neocogi_com_sdk::ComArc::<ServiceAbi>::new(Source);
     let controller = ::neocogi_com_sdk::ComArc::<ClientAbi>::new(Controller {{ source: source.clone() }});
-    assert_eq!(controller.read(source.as_com_ref(), 2).unwrap(), Fixed {{ count: 42 }});
-    assert_eq!(controller.common(), Ok(11));
-    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| Option::<ComRef<'_, ServiceAbi>>::from(source).unwrap().read().unwrap().count), Ok(40));
-    assert_eq!(controller.query::<TailAbi>().unwrap().tail(), Ok(29));
-    assert_eq!(controller.query::<BranchAbi>().unwrap().common(), Ok(11));
+    assert_eq!(controller.read(source.as_com_ref(), 2), Fixed {{ count: 42 }});
+    assert_eq!(controller.common(), 11);
+    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| Option::<ComRef<'_, ServiceAbi>>::from(source).unwrap().read().count), 40);
+    assert_eq!(controller.query::<TailAbi>().unwrap().tail(), 29);
+    assert_eq!(controller.query::<BranchAbi>().unwrap().common(), 11);
     assert_eq!(ClientAbi::INTERFACE_CHAIN[3..], [CommonAbi::INTERFACE_ID, BranchAbi::INTERFACE_ID, TailAbi::INTERFACE_ID]);
     assert_eq!(controller.sum(Input {{ value: {combined} {{
         left: {wrapper} {{ fixed: Fixed {{ count: 10 }}, value: 3 }},
         right: {other} {{ fixed: Fixed {{ count: 20 }}, value: 9 }},
-    }} }}), Ok(42));
+    }} }}), 42);
     assert_eq!(Fixed::IDL_TYPE.rust_type, "leaf::r#type::Fixed");
     let descriptions = ClientAbi::IDL_INTERFACE.values;
     assert!(descriptions.iter().any(|value| value.rust_type == "leaf::r#type::Fixed"));

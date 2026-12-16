@@ -38,7 +38,7 @@ impl ExtentDelivery {
                     source: source.get().expect("factory connected delivery before publication").clone(),
                     extent,
                 };
-                observer.changed(NcValueRef::new(&notification)?)
+                observer.changed(NcValueRef::new(&notification)?).into_result()
             }
         }
     }

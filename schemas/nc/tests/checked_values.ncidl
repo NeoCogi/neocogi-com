@@ -28,17 +28,17 @@ struct ActionSet {
 /// Real copied, enum, and buffer slots for adversarial raw callers.
 interface ICheck {
     /// Returns the input after the thunk validates it.
-    fn settings(&self, value: Settings) -> Settings;
+    fn settings(&self, value: Settings) -> ComResult<Settings, Status>;
     /// The native enum lowers to a checked wire record in the raw slot.
-    fn action(&self, value: Action) -> Action;
+    fn action(&self, value: Action) -> ComResult<Action, Status>;
     /// A copied record may recursively contain native enums in fixed arrays.
-    fn action_set(&self, value: ActionSet) -> ActionSet;
+    fn action_set(&self, value: ActionSet) -> ComResult<ActionSet, Status>;
     /// A transformation has a distinct readable input and fresh output destination.
-    fn actions(&self, input: &[Action], value: &mut [Action]);
+    fn actions(&self, input: &[Action], value: &mut [Action]) -> ComResult<(), Status>;
     /// Nested restricted fields are checked before reconstructing a typed slice.
-    fn input(&self, value: &[Settings]) -> u32;
+    fn input(&self, value: &[Settings]) -> ComResult<u32, Status>;
     /// Output elements are produced without decoding old destination bytes.
-    fn output(&self, value: &mut [Settings]);
+    fn output(&self, value: &mut [Settings]) -> ComResult<(), Status>;
 }
 
 /// Numeric render-style records need no validation or allocation when borrowed.

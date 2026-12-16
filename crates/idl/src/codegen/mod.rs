@@ -60,7 +60,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         let lifetime = private.fresh("__nc_borrow");
         let lifetime = syn::Lifetime::new(&format!("'{lifetime}"), lifetime.span());
         let borrow = scoped_type(output, &lifetime);
-        let delivery = quote! { ::core::result::Result<#borrow, #nc::NcStatus> };
+        let delivery = method.rust_result(nc, quote! { #borrow });
         return quote! {
             #(#docs)*
             fn #name<#result>(
@@ -70,7 +70,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         };
     }
     let output = &method.ok.rust_ty;
-    let returns = quote! { -> ::core::result::Result<#output, #nc::NcStatus> };
+    let returns = method.return_clause(nc, output);
     quote! { #(#docs)* fn #name (#receiver, #(#parameters),*) #returns; }
 }
 
@@ -78,7 +78,11 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
 fn scoped_type(ty: &syn::Type, lifetime: &syn::Lifetime) -> syn::Type {
     let mut ty = ty.clone();
     let syn::Type::Path(path) = &mut ty else { unreachable!("scoped result is a named enum") };
-    path.path.segments.last_mut().expect("named enum path").arguments = syn::PathArguments::AngleBracketed(syn::parse_quote!(<#lifetime>));
+    let syn::PathArguments::AngleBracketed(args) = &mut path.path.segments.last_mut().expect("named borrow path").arguments else {
+        unreachable!("borrowed types carry a lifetime")
+    };
+    // A direct ComRef or ComMut retains its interface type after this lifetime.
+    args.args[0] = syn::GenericArgument::Lifetime(lifetime.clone());
     ty
 }
 

@@ -109,6 +109,12 @@ impl<T> From<ComOption<T>> for Option<T> {
 }
 
 impl<T, E> ComResult<T, E> {
+    /// Runs a fallible Rust operation and returns its exact COM case.
+    /// This lets implementations use stable Rust's `?` inside the operation.
+    pub fn from_fn(operation: impl FnOnce() -> Result<T, E>) -> Self {
+        operation().into()
+    }
+
     /// Moves the selected payload into a Rust `Result` without interpreting it.
     /// A function returning Rust `Result` can use `reply.into_result()?`.
     pub fn into_result(self) -> Result<T, E> {

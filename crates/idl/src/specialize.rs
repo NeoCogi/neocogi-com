@@ -51,12 +51,21 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
             expansion.modules[index].declarations.push(declaration);
         }
     }
-    let declarations = expansion.modules.iter().enumerate()
-        .flat_map(|(index, module)| module.declarations.iter().chain(&module.templates).map(move |declaration| ((index, declaration.name.as_str()), declaration)))
+    let declarations = expansion
+        .modules
+        .iter()
+        .enumerate()
+        .flat_map(|(index, module)| {
+            module
+                .declarations
+                .iter()
+                .chain(&module.templates)
+                .map(move |declaration| ((index, declaration.name.as_str()), declaration))
+        })
         .collect::<HashMap<_, _>>();
     for module in &expansion.modules {
         for template in &module.templates {
-            validate_scoped_template_methods(template, &declarations)?;
+            validate_scoped_template_methods(template, &declarations, &expansion.modules)?;
         }
     }
     // Template names do not denote runtime interfaces. Closed references have
@@ -108,21 +117,40 @@ struct Instance {
     span: SourceSpan,
 }
 
+/// Only the bound language declaration in method-result position carries call
+/// status. Identically named local types and all nested occurrences stay data.
+fn status_result<'a>(ty: &'a IdlType, modules: &[Module]) -> Option<&'a IdlType> {
+    let IdlType::Named(name) = ty else { return None };
+    let [value, IdlType::Scalar(crate::ScalarType::Status)] = name.arguments.as_slice() else {
+        return None;
+    };
+    let key = name.binding.declaration()?;
+    let supplied = crate::standard::supplied_template(&modules[key.module].name, &key.name)?;
+    (supplied.schema == neocogi_com::NcInlineEnumSchema::Result).then_some(value)
+}
+
 /// Rejects impossible scoped callback result shapes while leaving target checking
 /// and parameter-dependent shapes to the closed method validator.
-fn validate_scoped_template_methods(declaration: &Declaration, declarations: &HashMap<(usize, &str), &Declaration>) -> Result<(), ResolutionError> {
+fn validate_scoped_template_methods(
+    declaration: &Declaration,
+    declarations: &HashMap<(usize, &str), &Declaration>,
+    modules: &[Module],
+) -> Result<(), ResolutionError> {
     let DeclarationKind::Interface(interface) = &declaration.kind else {
         return Ok(());
     };
     let is_parameter = |ty: &IdlType| matches!(ty, IdlType::Named(name) if matches!(name.binding, Binding::Parameter { .. }));
     let possible_borrow = |ty: &IdlType| {
-        is_parameter(ty) || matches!(ty, IdlType::Borrowed(target) | IdlType::BorrowedMut(target)
+        is_parameter(ty)
+            || matches!(ty, IdlType::Borrowed(target) | IdlType::BorrowedMut(target)
             if !matches!(target.as_ref(), IdlType::UnsizedSlice(_)))
     };
     let enum_application = |ty: &IdlType| {
         let IdlType::Named(name) = ty else { return false };
         let Some(key) = name.binding.declaration() else { return false };
-        let Some(template) = declarations.get(&(key.module, key.name.as_str())) else { return false };
+        let Some(template) = declarations.get(&(key.module, key.name.as_str())) else {
+            return false;
+        };
         let DeclarationKind::Enum(enumeration) = &template.kind else { return false };
         let cases = enumeration.variants.iter().filter_map(|variant| {
             let VariantFields::Tuple(fields) = &variant.fields else { return None };
@@ -137,7 +165,10 @@ fn validate_scoped_template_methods(declaration: &Declaration, declarations: &Ha
         cases.clone().any(possible_borrow) && !cases.into_iter().any(|field| matches!(field, IdlType::ComArc(_)))
     };
     for method in interface.methods.iter().filter(|method| method.is_scoped()) {
-        let possible = is_parameter(&method.output) || enum_application(&method.output);
+        let possible = match status_result(&method.output, modules) {
+            Some(output) => possible_borrow(output) || enum_application(output),
+            None => is_parameter(&method.output) || enum_application(&method.output),
+        };
         if !possible {
             let context = format!("{}::{} result", declaration.name, method.name);
             return Err(crate::resolve::scoped_result_shape_error(method, &context));
@@ -227,6 +258,13 @@ impl Expansion {
         for method in &mut interface.methods {
             for parameter in &mut method.parameters {
                 parameter.passing = self.parameter_passing(&parameter.ty)?;
+            }
+            // Resolve after substitution, before expanding value templates. A
+            // success can carry an exclusive owner or a borrow with no stored wire.
+            if status_result(&method.output, &self.modules).is_some() {
+                let IdlType::Named(name) = &mut method.output else { unreachable!() };
+                method.output = name.arguments.remove(0);
+                method.fallible = true;
             }
             let ty = &method.output;
             method.return_passing = match ty {
@@ -320,15 +358,15 @@ impl Expansion {
         let owner = key.module;
         let module = &self.modules[owner];
         let templates = &module.templates;
-        let template = crate::declaration_index(templates, &key.name)
-            .ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
+        let template = crate::declaration_index(templates, &key.name).ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
         let source = &templates[template];
         // Prospective normalized height is distinct from active specialization
         // descent. Reject before copying/substituting the source declaration.
         self.budget.admit_substitution(source, &name.arguments, at.child(), &name.span)?;
         let mut declaration = self.budget.copy_declaration(source, at.child(), &name.span)?;
         let segments = module.name.segments();
-        self.budget.allocate(segments.iter().map(String::len).sum::<usize>() + segments.len() - 1, &name.span)?;
+        self.budget
+            .allocate(segments.iter().map(String::len).sum::<usize>() + segments.len() - 1, &name.span)?;
         let module_name = module.name.to_string();
         // Mangle the closed nominal type identity, not its display spelling.
         // The UUID suffix cannot be demangled; generation documents the full
@@ -677,10 +715,7 @@ pub(crate) fn signature(graph: &crate::ResolvedModules, specialization: &Special
 /// Begins parallel preimages with fixed labels for native and Rust proofs.
 /// The template's module fingerprints carry the native ABI version.
 fn specialization_preimages() -> (Vec<u8>, Vec<u8>) {
-    (
-        b"neocogi-idl:specialized-abi\0".to_vec(),
-        b"neocogi-idl:specialized-rust-binding\0".to_vec(),
-    )
+    (b"neocogi-idl:specialized-abi\0".to_vec(), b"neocogi-idl:specialized-rust-binding\0".to_vec())
 }
 
 /// Recursively fingerprints concrete arguments and their declaring modules.

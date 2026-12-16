@@ -15,8 +15,8 @@ use bindings::*;
 pub struct OverrideResolved;
 
 impl IOverrideResolved for OverrideResolved {
-    fn value(&self) -> Result<u16, crate::facade::NcStatus> {
-        Ok(42)
+    fn value(&self) -> u16 {
+        42
     }
 }
 
@@ -25,7 +25,7 @@ pub fn exercise_explicit_override_path() -> Result<u16, NcStatus> {
     // through a base handle before making the SDK's generated method call.
     let base: neocogi_com::ComArc<IOverrideResolvedAbi> = ComArc::new(OverrideResolved);
     let resolved: ComArc<IOverrideResolvedAbi> = base;
-    resolved.value()
+    Ok(resolved.value())
 }
 
 pub fn exercise_enum_override_path() -> Result<(), NcStatus> {

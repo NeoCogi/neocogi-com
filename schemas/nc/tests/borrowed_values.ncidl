@@ -8,7 +8,7 @@ struct Message {
 /// Owns messages through the supported call-scoped borrowed-value interface.
 interface IValueReceiver {
     /// Acquires an independent message before the producer call guard is released.
-    fn retain(&mut self, value: &Message);
+    fn retain(&mut self, value: &Message) -> ComResult<(), Status>;
     /// Observes retained contents in a later call, after original storage can expire.
-    fn matches(&self, expected: &Message) -> bool;
+    fn matches(&self, expected: &Message) -> ComResult<bool, Status>;
 }

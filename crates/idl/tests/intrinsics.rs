@@ -151,7 +151,7 @@ fn copied_arrays_compile_and_cross_real_com_thunks() {
             fn echo(&self, value: [bool; 3]) -> [bool; 3];
             fn record(&self, value: Flags) -> Flags;
             fn input(&self, values: &[[bool; 3]]) -> u32;
-            fn output(&self, values: &mut [[bool; 3]]);
+            fn output(&self, values: &mut [[bool; 3]]) -> ComResult<(), Status>;
         }
     "#,
     );

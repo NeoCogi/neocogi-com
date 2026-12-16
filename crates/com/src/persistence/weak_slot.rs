@@ -49,8 +49,11 @@ const fn assignment_class_table(identity: NcInterfaceId) -> NcObjectUnknownVTabl
 }
 
 impl<I: ComInterface + __NcSupportedBy<IUnknown> + 'static> IWeakAssignment for WeakSlotValue<I> {
-    fn assign(&self, target: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-        self.weak.set(target.try_downgrade::<I>()?).map_err(|_| NC_E_INVALID_ARG)
+    fn assign(&self, target: SharedBorrow<'_, IUnknown>) -> crate::ComResult<(), NcStatus> {
+        target
+            .try_downgrade::<I>()
+            .and_then(|weak| self.weak.set(weak).map_err(|_| NC_E_INVALID_ARG))
+            .into()
     }
 }
 
@@ -81,7 +84,7 @@ impl<I: ComInterface + __NcSupportedBy<IUnknown> + 'static> WeakSlot<I> {
         self.value().weak.set(weak).map_err(|_| NC_E_INVALID_ARG)
     }
 
-    /// Lends the host its exact assignment capability.
+    /// Returns a borrow of the exact assignment capability to the host.
     pub(super) fn assignment(&self) -> SharedBorrow<'_, IWeakAssignmentAbi> {
         SharedBorrow::from_arc(&self.owner)
     }
@@ -114,8 +117,8 @@ mod tests {
         let moved = Box::new(slot);
         let alias = moved.try_clone().unwrap();
         assert!(moved.get().is_none());
-        pending.assign(SharedBorrow::from_arc(&owner)).unwrap();
-        assert_eq!(pending.assign(SharedBorrow::from_arc(&owner)), Err(NC_E_INVALID_ARG));
+        pending.assign(SharedBorrow::from_arc(&owner)).into_result().unwrap();
+        assert_eq!(pending.assign(SharedBorrow::from_arc(&owner)), crate::ComResult::Err(NC_E_INVALID_ARG));
         drop(pending);
         assert!(core::ptr::eq(moved.value(), alias.value()));
         assert_eq!(moved.get().unwrap().upgrade().unwrap().unwrap().as_raw(), owner.as_raw());

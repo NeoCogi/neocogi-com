@@ -13,8 +13,7 @@ test_contracts::ui_conflicting_right!();
 struct Object;
 impl ILeft for Object {}
 impl IRight for Object {
-    fn changed(&self) -> Result<(), neocogi_com_sdk::NcStatus> {
-        Ok(())
+    fn changed(&self) {
     }
 }
 

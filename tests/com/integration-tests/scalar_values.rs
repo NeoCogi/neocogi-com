@@ -21,21 +21,21 @@ struct Scalars {
     calls: Arc<AtomicUsize>,
 }
 impl IScalars for Scalars {
-    fn byte(&self, value: Byte) -> Result<Byte, NcStatus> {
+    fn byte(&self, value: Byte) -> ComResult<Byte, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
-        Ok(value)
+        ComResult::Ok(value)
     }
-    fn flags(&self, value: TestOptions) -> Result<TestOptions, NcStatus> {
+    fn flags(&self, value: TestOptions) -> ComResult<TestOptions, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
-        Ok(value)
+        ComResult::Ok(value)
     }
-    fn tiny(&self, value: TinyFlags) -> Result<TinyFlags, NcStatus> {
+    fn tiny(&self, value: TinyFlags) -> ComResult<TinyFlags, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
-        Ok(value)
+        ComResult::Ok(value)
     }
-    fn values(&self, value: Values) -> Result<Values, NcStatus> {
+    fn values(&self, value: Values) -> ComResult<Values, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
-        Ok(value)
+        ComResult::Ok(value)
     }
 }
 
@@ -49,28 +49,31 @@ fn every_byte_checks_the_enum_domain_and_known_flag_bits_before_dispatch() {
     for value in 0..=u8::MAX {
         let known = value == 0 || value == 255;
         let result = implementation.byte(Byte::from_raw(value));
-        assert_eq!(result, if known { Ok(Byte::from_raw(value)) } else { Err(NC_E_INVALID_TAG) });
-        let mut output = std::mem::MaybeUninit::<u8>::uninit();
+        assert_eq!(result.into_result(), if known { Ok(Byte::from_raw(value)) } else { Err(NC_E_INVALID_TAG) });
+        let mut output = std::mem::MaybeUninit::<neocogi_com_sdk::NcMethodResult<u8>>::uninit();
         // SAFETY: a live generated implementation receives an initialized scalar and writable exact wire slot.
         let status = unsafe { ((*raw.vtable).byte)(raw.object, value, output.as_mut_ptr()) };
         if known {
             assert_eq!(status, NC_OK);
             // SAFETY: the successful generated thunk initialized this exact scalar output.
-            assert_eq!(unsafe { output.assume_init() }, value);
+            assert_eq!(unsafe { output.assume_init().take() }, Ok(value));
             expected_calls += 2;
         } else {
             assert_eq!(status, NC_E_INVALID_TAG);
         }
         let valid_flags = matches!(value, 0 | 1 | 128 | 129);
         let result = implementation.tiny(TinyFlags::from_raw(value));
-        assert_eq!(result, if valid_flags { Ok(TinyFlags::from_raw(value)) } else { Err(NC_E_INVALID_TAG) });
-        let mut output = std::mem::MaybeUninit::<u8>::uninit();
+        assert_eq!(
+            result.into_result(),
+            if valid_flags { Ok(TinyFlags::from_raw(value)) } else { Err(NC_E_INVALID_TAG) }
+        );
+        let mut output = std::mem::MaybeUninit::<neocogi_com_sdk::NcMethodResult<u8>>::uninit();
         // SAFETY: every raw byte is initialized; restricted bits are validated by the actual thunk.
         let status = unsafe { ((*raw.vtable).tiny)(raw.object, value, output.as_mut_ptr()) };
         if valid_flags {
             assert_eq!(status, NC_OK);
             // SAFETY: the successful generated thunk initialized this exact scalar output.
-            assert_eq!(unsafe { output.assume_init() }, value);
+            assert_eq!(unsafe { output.assume_init().take() }, Ok(value));
             expected_calls += 2;
         } else {
             assert_eq!(status, NC_E_INVALID_TAG);
@@ -162,7 +165,7 @@ fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
     let implementation = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
     for value in 0..8 {
         assert_eq!(
-            implementation.flags(TestOptions::from_raw(value)),
+            implementation.flags(TestOptions::from_raw(value)).into_result(),
             if value < 4 { Ok(TestOptions::from_raw(value)) } else { Err(NC_E_INVALID_TAG) }
         );
     }
@@ -170,8 +173,11 @@ fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
         byte: Byte::Maximum,
         flags: TestOptions::BOTH,
     };
-    assert_eq!(implementation.values(value), Ok(value));
-    assert_eq!(implementation.values(Values { byte: Byte::from_raw(42), ..value }), Err(NC_E_INVALID_TAG));
+    assert_eq!(implementation.values(value), ComResult::Ok(value));
+    assert_eq!(
+        implementation.values(Values { byte: Byte::from_raw(42), ..value }),
+        ComResult::Err(NC_E_INVALID_TAG)
+    );
     let raw = implementation.as_raw();
     let mut wire = encode_inline(&value).unwrap();
     wire.flags = 4;

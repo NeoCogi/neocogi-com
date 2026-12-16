@@ -10,8 +10,8 @@ use neocogi_com_sdk::{ComArc, NcStatus, RuntimeHandle, com_object, guid_from_qua
 struct Leaf;
 impl contracts::ICounter for Leaf {
     /// Real vtable dispatch returns the leaf's value.
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(41)
+    fn value(&self) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
+        neocogi_com_sdk::ComResult::Ok(41)
     }
 }
 /// Bootstrap must see A's registration through the original host's catalog.

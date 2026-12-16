@@ -14,7 +14,7 @@ interface IPrimitives {
     fn unsigned_wide(&self, value: u64) -> u64;
     fn float_word(&self, value: f32) -> f32;
     fn float_wide(&self, value: f64) -> f64;
-    fn buffers(&self, text: &str, input: &[bool], output: &mut [bool]) -> u32;
+    fn buffers(&self, text: &str, input: &[bool], output: &mut [bool]) -> ComResult<u32, Status>;
     fn record(&self, value: PrimitiveRecord) -> PrimitiveRecord;
     fn choice(&self, value: PrimitiveChoice) -> PrimitiveChoice;
 }

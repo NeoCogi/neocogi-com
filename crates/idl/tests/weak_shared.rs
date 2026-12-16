@@ -89,14 +89,14 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             fn weak(&self) -> ComWeak<Shared>;
         }
         interface Store {
-            fn get(&self) -> ComWeak<Counter>;
-            fn take_with_flags(&mut self, flags: &mut [bool]) -> ComWeak<Counter>;
-            fn capture(&mut self, values: &References);
+            fn get(&self) -> ComResult<ComWeak<Counter>, Status>;
+            fn take_with_flags(&mut self, flags: &mut [bool]) -> ComResult<ComWeak<Counter>, Status>;
+            fn capture(&mut self, values: &References) -> ComResult<(), Status>;
             fn shared(&self) -> ComWeak<Shared>;
-            fn optional_shared(&self) -> ComOption<ComArc<Shared>>;
-            fn text_len(&self, value: &str) -> u32;
-            fn check_shared(&self, values: &SharedReferences) -> u32;
-            fn event(&mut self, value: &WeakEvent);
+            fn optional_shared(&self) -> ComResult<ComOption<ComArc<Shared>>, Status>;
+            fn text_len(&self, value: &str) -> ComResult<u32, Status>;
+            fn check_shared(&self, values: &SharedReferences) -> ComResult<u32, Status>;
+            fn event(&mut self, value: &WeakEvent) -> ComResult<(), Status>;
         }
     "#,
     )

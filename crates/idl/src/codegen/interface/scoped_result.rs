@@ -14,23 +14,6 @@ pub(super) fn raw_parameters(nc: &Path, wire: &Type, context: &Ident, abi_callba
     }
 }
 
-/// Delivers the tagged borrowed result while the source guard stays live.
-pub(super) fn success_arm(nc: &Path, wire: &Type, status: &Ident, value: &Ident, context: &Ident, abi_callback: &Ident, raw: &Ident) -> TokenStream {
-    quote! {
-        ::core::result::Result::Ok(#value) => {
-            match #wire::__nc_encode(#value) {
-                ::core::result::Result::Ok(#raw) => {
-                    // SAFETY: The native caller supplies the callback and its context.
-                    // The receiver and implementation's guard cover its complete use.
-                    unsafe { #abi_callback(#context, #raw) };
-                    #nc::NC_OK
-                }
-                ::core::result::Result::Err(#status) => #status.normalize_error(),
-            }
-        },
-    }
-}
-
 /// Emits a scoped getter accepting its proven physical prefix and source access.
 /// `ending_exclusive` and `finishing_with_live_read_child` in
 /// `proof/ComProof/Borrow.lean` describe the callback's dependent borrows.
@@ -38,7 +21,29 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     if !matches!(&method.ok.kind, AbiReturnKind::ScopedBorrow { .. }) {
         return None;
     }
-    let wire = &method.ok.abi_ty;
+    let wire = method.wire_type(nc);
+    let closure = names.fresh("__NcScopedCallback");
+    let run = names.binding("__nc_run");
+    let invoke = names.binding("__nc_invoke");
+    let receive = names.binding("__nc_receive");
+    let incoming = names.binding("__nc_incoming");
+    let state = names.binding("__nc_state");
+    let decode = match method.ok.kind {
+        AbiReturnKind::ScopedBorrow { direct: true, mutable, .. } => {
+            let handle = if mutable {
+                quote! { ComMut }
+            } else {
+                quote! { ComRef }
+            };
+            quote! { #nc::#handle::try_from_raw(#incoming) }
+        }
+        _ => quote! { #incoming.__nc_decode() },
+    };
+    let delivery = if method.fallible {
+        quote! { #incoming.take().and_then(|#incoming| #decode) }
+    } else {
+        decode
+    };
     let source_handle = match method.receiver {
         AbiReceiver::Shared => quote! { ComRef },
         AbiReceiver::Mutable => quote! { ComMut },
@@ -61,7 +66,11 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         let ty = &argument.rust_ty;
         quote! { #binding: #ty }
     });
-    let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
+    let preparation = method
+        .args
+        .iter()
+        .filter_map(|argument| safe_arg_preparation(nc, method, names, argument))
+        .collect::<Vec<_>>();
     let wire_arguments = method.args.iter().flat_map(safe_vtable_call_args);
     let docs = &method.doc_attrs;
     let moves = method
@@ -73,11 +82,29 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         #(#preparation)*
         let #pair = #source.as_raw();
         let #table = #pair.vtable.cast::<<Self as #nc::ComInterface>::VTable>();
-        // SAFETY: The live receiver, proven first-base prefix and prepared inputs
-        // last through this synchronous call. The implementation borrows the receiver and
-        // passes its borrowed result to the ABI callback on the calling thread.
+        unsafe fn #run<#closure, #result>(
+            #callback: #closure,
+            #invoke: impl ::core::ops::FnOnce(*mut ::core::ffi::c_void, #nc::NcScopedCallback<#wire>) -> #nc::NcStatus,
+        ) -> ::core::result::Result<#result, #nc::NcStatus>
+        where
+            #closure: for<#borrow> ::core::ops::FnOnce(#output) -> #result,
+        {
+            unsafe extern "C" fn #receive<#closure, #result>(#context: *mut ::core::ffi::c_void, #incoming: #wire)
+            where
+                #closure: for<#borrow> ::core::ops::FnOnce(#output) -> #result,
+            {
+                // SAFETY: this call supplies a live borrow until delivery returns.
+                // An error records the status without running the user's closure.
+                let #state = unsafe { &mut *#context.cast::<#nc::__NcScopedCallbackState<#closure, #result>>() };
+                unsafe { #state.deliver(#delivery) };
+            }
+            // SAFETY: the callback and its state use the same concrete closure.
+            unsafe { #nc::__nc_run_scoped_callback(#nc::__NcScopedCallbackState::new(#callback), #receive::<#closure, #result>, #invoke) }
+        }
+        // SAFETY: receiver, proven prefix and inputs stay live for one
+        // synchronous callback. The closure cannot return a dependent borrow.
         unsafe {
-            #wire::__nc_with_callback(
+            #run(
                 #callback,
                 |#context, #abi_callback| {
                     ((*#table).#method_ident)(
@@ -90,11 +117,20 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
             )
         }
     };
-    let return_ty = quote! { ::core::result::Result<#result, #nc::NcStatus> };
-    let status_doc = "Returns the callback result on success and an error on failed preparation, dispatch or delivery.";
+    let return_ty = method.rust_result(nc, &result);
+    let checked = if method.fallible {
+        quote! { #nc::ComResult::from({ #checked }) }
+    } else {
+        super::checked(nc, method, names, quote! {{ #checked }})
+    };
+    let status_doc = if method.fallible {
+        "Returns ComResult::Ok with the callback result. A delivered error or native failure returns ComResult::Err without running the user callback."
+    } else {
+        "Returns the callback result directly. Failure to deliver the promised value panics."
+    };
     Some(quote! {
         #(#docs)*
-        /// Invokes the Rust callback once with the delivered enum.
+        /// Invokes the Rust callback once for a successfully delivered value.
         /// The implementation keeps the result's owner or guard alive through the entire callback.
         /// The callback's return value is independent of that borrow.
         #[doc = #status_doc]

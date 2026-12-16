@@ -1,7 +1,7 @@
 /// Large wire arrays have tiny native results and remain checked before dispatch.
 interface IArrays: builtins::Send + builtins::Sync {
     /// Unit elements occupy one raw byte each but no native application bytes.
-    fn accept(&self, values: [(); 65536]) -> u32;
+    fn accept(&self, values: [(); 65536]) -> ComResult<u32, Status>;
 }
 
 /// Observable owner used to test partial acquisition and independent retention.

@@ -304,6 +304,10 @@ pub enum MethodType {
     BorrowedInterfaceResult(NcGuid),
     /// Exclusive target borrow tied to the receiver borrow.
     MutableBorrowedInterfaceResult(NcGuid),
+    /// A shared reference delivered inside a scoped status result.
+    ScopedBorrowedInterfaceResult(NcGuid),
+    /// An exclusive reference delivered inside a scoped status result.
+    ScopedMutableBorrowedInterfaceResult(NcGuid),
     /// Tagged enum with a call-scoped borrow in at least one case.
     TaggedBorrow(ValueType),
     /// Tagged enum with a borrowed case tied to the receiver.
@@ -348,7 +352,9 @@ pub struct MethodMetadata {
     pub receiver: NcAbiReceiver,
     /// Ordered logical parameters, excluding the receiver.
     pub parameters: &'static [ParameterMetadata],
-    /// Successful return shape; failures use the ordinary COM status protocol.
+    /// True for a declared method-root `ComResult<T, Status>`.
+    pub fallible: bool,
+    /// Successful return shape, excluding the native status channel.
     pub returns: MethodType,
 }
 

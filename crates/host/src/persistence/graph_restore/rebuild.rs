@@ -69,7 +69,7 @@ pub(super) fn rebuild(doc: &Validated<'_>, classes: &[RegisteredObjectType], con
     // Keep every shared target alive until the last assignment has succeeded.
     // A refusal drops the private root and all remaining credits.
     for pending in graph.pending {
-        pending.assignment.assign(SharedBorrow::from_arc(&graph.owners[pending.target]))?;
+        pending.assignment.assign(SharedBorrow::from_arc(&graph.owners[pending.target])).into_result()?;
     }
     Ok(root)
 }
@@ -91,7 +91,7 @@ impl Rebuild<'_, '_> {
         Ok(())
     }
 
-    /// Lend the registered reader its body record. A nested constructor
+    /// Let the registered reader borrow its body record. A nested constructor
     /// cannot pop that record or reach its caller's suspended frames.
     fn construct(&mut self, class: usize, fields: usize) -> Result<RestoredRoot, NcStatus> {
         let entry = self.classes[class];
@@ -236,14 +236,14 @@ fn checked_name(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus>
 /// Exact scalar matches avoid narrowing values or accepting a different width.
 macro_rules! scalar_reader {
     ($($method:ident -> $ty:ty = $case:ident),* $(,)?) => {$(
-        fn $method(&mut self) -> Result<$ty, NcStatus> {
+        fn $method(&mut self) -> ComResult<$ty, NcStatus> {
             self.attempt(|this| {
                 let Value::$case(value) = this.unread()? else {
                     return Err(NC_E_INVALID_ARG);
                 };
                 this.current().state = State::Done;
                 Ok(value)
-            })
+            }).into()
         }
     )*};
 }
@@ -258,7 +258,7 @@ impl IDeserializer for Reader<'_, '_, '_> {
         deserialize_f32 -> f32 = F32, deserialize_f64 -> f64 = F64,
     );
 
-    fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
+    fn deserialize_unit(&mut self) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             let Value::Unit = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -266,9 +266,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Done;
             Ok(())
         })
+        .into()
     }
 
-    fn enter_value(&mut self) -> Result<(), NcStatus> {
+    fn enter_value(&mut self) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             let parent = this.current();
             if parent.next >= parent.end {
@@ -284,9 +285,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().next = end;
             this.graph.enter(index)
         })
+        .into()
     }
 
-    fn leave_value(&mut self) -> Result<(), NcStatus> {
+    fn leave_value(&mut self) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             if this.graph.frames.len() == this.base + 1 || !this.current().complete() {
                 return Err(NC_E_INVALID_ARG);
@@ -294,9 +296,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.graph.frames.pop();
             Ok(())
         })
+        .into()
     }
 
-    fn string_len(&mut self) -> Result<u32, NcStatus> {
+    fn string_len(&mut self) -> ComResult<u32, NcStatus> {
         self.attempt(|this| {
             let Value::Text { start, len } = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -305,9 +308,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Text(bytes);
             u32::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)
         })
+        .into()
     }
 
-    fn copy_string(&mut self, mut output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
+    fn copy_string(&mut self, mut output: NcOutputWriter<'_, u8>) -> ComResult<u32, NcStatus> {
         self.attempt(|this| {
             let State::Text(bytes) = this.current().state else {
                 return Err(NC_E_INVALID_ARG);
@@ -319,9 +323,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Done;
             Ok(bytes.len() as u32)
         })
+        .into()
     }
 
-    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
+    fn read_record(&mut self, maximum: u32) -> ComResult<u32, NcStatus> {
         self.attempt(|this| {
             let Value::Record(fields) = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -332,9 +337,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Record(fields);
             Ok(fields.len() as u32)
         })
+        .into()
     }
 
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<bool, NcStatus> {
         self.attempt(|this| {
             let State::Record([field, rest @ ..]) = this.current().state else {
                 return Err(NC_E_INVALID_ARG);
@@ -345,9 +351,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Selected(rest);
             Ok(true)
         })
+        .into()
     }
 
-    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
+    fn read_sequence(&mut self) -> ComResult<u32, NcStatus> {
         self.attempt(|this| {
             let Value::Sequence(count) = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -355,9 +362,10 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Ordered;
             Ok(count)
         })
+        .into()
     }
 
-    fn variant_is(&mut self, index: u32, case: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
+    fn variant_is(&mut self, index: u32, case: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<bool, NcStatus> {
         self.attempt(|this| {
             let Value::Variant { ordinal, name, payload } = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -372,28 +380,31 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.current().state = State::Ordered;
             Ok(true)
         })
+        .into()
     }
 
-    fn read_map(&mut self) -> Result<u32, NcStatus> {
-        self.attempt(|_| Err(NC_E_INVALID_ARG))
+    fn read_map(&mut self) -> ComResult<u32, NcStatus> {
+        self.attempt(|_| Err(NC_E_INVALID_ARG)).into()
     }
 
-    fn read_option(&mut self) -> Result<bool, NcStatus> {
-        // Persisted options have tagged cases and require variant_is.
-        self.attempt(|_| Err(NC_E_INVALID_ARG))
+    fn read_option(&mut self) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            // Persisted options have tagged cases and require variant_is.
+            self.attempt(|_| Err(NC_E_INVALID_ARG))
+        })
     }
 
-    fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.attempt(|_| Err(status))
+    fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.attempt(|_| Err(status)).into()
     }
 
-    fn finish(&mut self) -> Result<(), NcStatus> {
-        self.attempt(|_| Err(NC_E_INVALID_ARG))
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
+        self.attempt(|_| Err(NC_E_INVALID_ARG)).into()
     }
 }
 
 impl IObjectReader for Reader<'_, '_, '_> {
-    fn read_arc(&mut self) -> Result<ComArc<IUnknown>, NcStatus> {
+    fn read_arc(&mut self) -> ComResult<ComArc<IUnknown>, NcStatus> {
         self.attempt(|this| {
             let Value::Arc(index) = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -402,9 +413,10 @@ impl IObjectReader for Reader<'_, '_, '_> {
             this.current().state = State::Done;
             Ok(owner)
         })
+        .into()
     }
 
-    fn read_box(&mut self) -> Result<ComBox<IUnknown>, NcStatus> {
+    fn read_box(&mut self) -> ComResult<ComBox<IUnknown>, NcStatus> {
         self.attempt(|this| {
             let Value::Box(class) = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -420,9 +432,10 @@ impl IObjectReader for Reader<'_, '_, '_> {
             frame.state = State::Done;
             Ok(owner)
         })
+        .into()
     }
 
-    fn read_weak_into(&mut self, assignment: SharedBorrow<'_, IWeakAssignmentAbi>) -> Result<(), NcStatus> {
+    fn read_weak_into(&mut self, assignment: SharedBorrow<'_, IWeakAssignmentAbi>) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             let Value::Weak(target) = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
@@ -435,10 +448,12 @@ impl IObjectReader for Reader<'_, '_, '_> {
             this.current().state = State::Done;
             Ok(())
         })
+        .into()
     }
 
-    fn construction_context(&mut self) -> Result<ComOption<ComArc<IUnknown>>, NcStatus> {
+    fn construction_context(&mut self) -> ComResult<ComOption<ComArc<IUnknown>>, NcStatus> {
         self.attempt(|this| this.graph.context.as_ref().map(SharedBorrow::try_retain).transpose().map(Into::into))
+            .into()
     }
 }
 
@@ -481,19 +496,19 @@ mod tests {
     #[test]
     fn variant_probes_preserve_the_payload_until_an_exact_match() {
         with_value(&variant(), |reader| {
-            assert_eq!(reader.variant_is(0, text("None"), false), Ok(false));
-            assert_eq!(reader.variant_is(1, text("Some"), true), Ok(true));
+            assert_eq!(reader.variant_is(0, text("None"), false), neocogi_com_sdk::ComResult::Ok(false));
+            assert_eq!(reader.variant_is(1, text("Some"), true), neocogi_com_sdk::ComResult::Ok(true));
             assert!(!reader.current().complete());
-            reader.enter_value().unwrap();
-            assert_eq!(reader.deserialize_u16(), Ok(17));
-            reader.leave_value().unwrap();
+            reader.enter_value().into_result().unwrap();
+            assert_eq!(reader.deserialize_u16(), neocogi_com_sdk::ComResult::Ok(17));
+            reader.leave_value().into_result().unwrap();
             assert!(reader.current().complete());
-            assert_eq!(reader.enter_value(), Err(NC_E_INVALID_ARG));
+            assert_eq!(reader.enter_value(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
         });
         for (name, payload) in [("None", true), ("Some", false)] {
             with_value(&variant(), |reader| {
-                assert_eq!(reader.variant_is(1, text(name), payload), Err(NC_E_INVALID_ARG));
-                assert_eq!(reader.variant_is(1, text("Some"), true), Err(NC_E_INVALID_ARG));
+                assert_eq!(reader.variant_is(1, text(name), payload), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+                assert_eq!(reader.variant_is(1, text("Some"), true), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
             });
         }
     }
@@ -501,11 +516,11 @@ mod tests {
     #[test]
     fn typed_reader_rejects_wrong_width_and_keeps_the_first_error() {
         with_value(&variant(), |reader| {
-            reader.variant_is(1, text("Some"), true).unwrap();
-            reader.enter_value().unwrap();
-            assert_eq!(reader.deserialize_u32(), Err(NC_E_INVALID_ARG));
-            assert_eq!(reader.fail(NC_E_CLOSED, text("ignored")), Err(NC_E_INVALID_ARG));
-            assert_eq!(reader.deserialize_u16(), Err(NC_E_INVALID_ARG));
+            reader.variant_is(1, text("Some"), true).into_result().unwrap();
+            reader.enter_value().into_result().unwrap();
+            assert_eq!(reader.deserialize_u32(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+            assert_eq!(reader.fail(NC_E_CLOSED, text("ignored")), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+            assert_eq!(reader.deserialize_u16(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
         });
     }
 
@@ -520,18 +535,22 @@ mod tests {
         ];
         for read_length in [false, true] {
             with_value(&nodes, |reader| {
-                assert_eq!(reader.read_sequence(), Ok(1));
-                reader.enter_value().unwrap();
+                assert_eq!(reader.read_sequence(), neocogi_com_sdk::ComResult::Ok(1));
+                reader.enter_value().into_result().unwrap();
                 if read_length {
-                    assert_eq!(reader.string_len(), Ok(3));
+                    assert_eq!(reader.string_len(), neocogi_com_sdk::ComResult::Ok(3));
                 }
-                assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
+                assert_eq!(reader.leave_value(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
             });
         }
         with_value(&[Node { end: 1, value: Value::Record(&[]) }], |reader| {
-            assert_eq!(reader.read_record(0), Ok(0));
+            assert_eq!(reader.read_record(0), neocogi_com_sdk::ComResult::Ok(0));
             assert!(reader.current().complete());
-            assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG), "only the host may leave the constructor body");
+            assert_eq!(
+                reader.leave_value(),
+                neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG),
+                "only the host may leave the constructor body"
+            );
         });
     }
 }

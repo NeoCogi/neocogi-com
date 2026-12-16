@@ -86,8 +86,8 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
         struct Object;
 
         impl provider::Store for Object {
-            fn get(&self) -> Result<ComOption<ComArc<provider::ItemAbi>>, NcStatus> {
-                Ok(ComOption::None)
+            fn get(&self) -> ComOption<ComArc<provider::ItemAbi>> {
+                ComOption::None
             }
         }
 
@@ -96,7 +96,7 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
             assert_eq!(provider::StoreAbi::INTERFACE_ID, caller::StoreAbi::INTERFACE_ID);
             let owner = ComArc::<IUnknown>::new(Object);
             let caller = owner.query::<caller::StoreAbi>().unwrap();
-            assert!(matches!(caller.get(), Ok(ComOption::None)));
+            assert!(matches!(caller.get(), ComOption::None));
         }
     "#).unwrap();
     let output = Command::new("cargo").args(["test", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml")).output().unwrap();
@@ -107,7 +107,7 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
 /// Ordinary Result data and call failure use separate channels through a real COM call.
 #[test]
 fn tagged_result_value_and_call_status_round_trip_independently() {
-    let source = "enum Result<T, E> { Ok(T), Err(E) } interface Store { fn lookup(&self, fail: bool) -> Result<u32, Status>; }";
+    let source = "enum Result<T, E> { Ok(T), Err(E) } interface Store { fn lookup(&self, fail: bool) -> ComResult<Result<u32, Status>, Status>; }";
     let parsed = crate::parse_module(Path::new("proof/result_wire.ncidl"), source).unwrap();
     let graph = crate::resolve_modules(vec![parsed]).unwrap();
     let module = graph.module("proof.result_wire").unwrap();
@@ -124,16 +124,16 @@ fn tagged_result_value_and_call_status_round_trip_independently() {
         struct Object;
 
         impl bindings::Store for Object {
-            fn lookup(&self, fail: bool) -> Result<Value, NcStatus> {
-                if fail { Err(NC_E_CLOSED) } else { Ok(Value::Err(NC_OK)) }
+            fn lookup(&self, fail: bool) -> neocogi_com_sdk::ComResult<Value, NcStatus> {
+                if fail { neocogi_com_sdk::ComResult::Err(NC_E_CLOSED) } else { neocogi_com_sdk::ComResult::Ok(Value::Err(NC_OK)) }
             }
         }
 
         #[test]
         fn call() {
             let store = ComArc::<bindings::StoreAbi>::new(Object);
-            assert_eq!(store.lookup(false), Ok(Value::Err(NC_OK)));
-            assert_eq!(store.lookup(true), Err(NC_E_CLOSED));
+            assert_eq!(store.lookup(false), neocogi_com_sdk::ComResult::Ok(Value::Err(NC_OK)));
+            assert_eq!(store.lookup(true), neocogi_com_sdk::ComResult::Err(NC_E_CLOSED));
         }
     "#;
     fs::write(root.join("src/lib.rs"), fixture.replace("RESULT_VALUE", &result.name)).unwrap();
@@ -182,7 +182,7 @@ fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
         mod producer; mod consumer;
         #[neocogi_com_sdk::com_object(producer::Echo)] struct Probe;
         impl producer::Echo for Probe {{
-            fn echo(&self, value: producer::Wide) -> Result<producer::Wide, neocogi_com_sdk::NcStatus> {{ Ok(value) }}
+            fn echo(&self, value: producer::Wide) -> producer::Wide {{ value }}
         }}
         #[test] fn real_call() {{
             use neocogi_com_sdk::ComValue;
@@ -190,7 +190,7 @@ fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
             assert!(consumer::Wide::BORROW_ABI_REPR);
             assert_eq!(producer::ABI_FINGERPRINT, consumer::ABI_FINGERPRINT);
             let echo = ::neocogi_com_sdk::ComArc::<consumer::EchoAbi>::new(Probe);
-            let result = echo.echo(consumer::Wide {{ {initializers} }}).unwrap();
+            let result = echo.echo(consumer::Wide {{ {initializers} }});
             assert_eq!((result.field_0, result.field_511), (0, 9));
         }}
     "#

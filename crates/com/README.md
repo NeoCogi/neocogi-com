@@ -158,7 +158,9 @@ These values remain usable independently of subsequent catalog lookups.
 
 ## Boundary rules
 
-- Checked methods use `Result<T, NcStatus>`. Unit uses a status-only native slot.
+- Plain methods return their declared value directly. Only plain unit uses a
+  status-only native slot. Declare `ComResult<T, Status>` for recoverable
+  errors. Both Rust sides expose `ComResult<T, NcStatus>`.
 - Whole-value mutation requires an exclusive receiver. Shared receivers can use Rust interior mutability.
 - Use fixed-width ABI values and generated records/enums.
 - Use `ComRef<'_, IFooAbi>` for shared borrows, `ComMut<'_, IFooAbi>` for mutable
@@ -182,7 +184,7 @@ Given locally generated bindings, implementation code has this shape:
 
 ```rust,ignore
 use my_contracts::{Button, ButtonAbi, UiFactory};
-use neocogi_com_sdk::{ComBox, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, ComBox, com_object};
 
 #[com_object(my_contracts::Button, ownership = exclusive)]
 struct ButtonObject {
@@ -197,8 +199,8 @@ impl Button for ButtonObject {
 struct UiFactoryObject;
 
 impl UiFactory for UiFactoryObject {
-    fn create_button(&self) -> Result<ComBox<ButtonAbi>, NcStatus> {
-        Ok(ComBox::new(ButtonObject { label: String::new() }))
+    fn create_button(&self) -> ComBox<ButtonAbi> {
+        ComBox::new(ButtonObject { label: String::new() })
     }
 }
 
@@ -233,7 +235,7 @@ With the `runtime` feature, hosts loading native implementations use:
 // runtime is supplied to #[com_main] and passed through application helpers.
 let plugin = unsafe { runtime.load_plugin_library(path) };
 let factory = plugin.acquire_root::<my_contracts::UiFactoryAbi>()?;
-let button = factory.create_button()?;
+let button = factory.create_button();
 ```
 
 `load_plugin_library` requires `nc_get_plugin_descriptor`, validates

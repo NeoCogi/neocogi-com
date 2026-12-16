@@ -43,8 +43,8 @@ impl<T: WriteFixture, const BOXED: bool> ManualWriter<T, BOXED> {
 }
 
 impl<T: WriteFixture, const BOXED: bool> IPersistable for ManualWriter<T, BOXED> {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.0.write_fixture(writer)
+    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> crate::ComResult<(), NcStatus> {
+        self.0.write_fixture(writer).into()
     }
 }
 

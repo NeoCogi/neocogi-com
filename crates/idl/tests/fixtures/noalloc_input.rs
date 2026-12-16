@@ -50,13 +50,15 @@ mod tests {
     }
 
     /// Receives an empty argument whose populated unit payload would need conversion.
-    unsafe extern "C" fn units(object: *mut c_void, offset: u64, count: u64, data: *const <ComOption<()> as neocogi_com_sdk::ComValue>::AbiRepr) -> NcStatus {
+    unsafe extern "C" fn units(object: *mut c_void, offset: u64, count: u64, data: *const <ComOption<()> as neocogi_com_sdk::ComValue>::AbiRepr, out: *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus {
         // SAFETY: Storage is supplied by the matched generated call and lasts for this callback.
         match unsafe { DecodedInput::<ComOption<()>>::from_call(data, count) } {
             Ok(input) if offset == OFFSET && count == 0 && data.is_null() && input.as_slice().is_empty() => {
                 // SAFETY: The caller installed this table for a live receiver shared through its Cell.
                 let observed = unsafe { &(*object.cast::<Receiver<'_>>()).empty_calls };
                 observed.set(observed.get() + 1);
+                // SAFETY: The caller reserves one writable tagged unit result.
+                unsafe { out.write(neocogi_com_sdk::NcMethodResult::ok(0)) };
                 NC_OK
             }
             Ok(_) => NC_E_INVALID_ARG,
@@ -82,11 +84,11 @@ mod tests {
         };
         // SAFETY: The receiver, its buffers and the exact generated vtable remain live through all shared calls.
         let view = unsafe { ComRef::<IInputAbi>::from_raw(ComRaw { object: ptr::from_ref(&receiver).cast_mut().cast(), vtable: &VTABLE }) };
-        assert_eq!(view.flags(NcCopyFromBufferOffset::new(OFFSET, receiver.flags)), Ok(()));
-        assert_eq!(view.numbers(NcCopyFromBufferOffset::new(OFFSET, receiver.numbers)), Ok(()));
-        assert_eq!(view.slots(NcCopyFromBufferOffset::new(OFFSET, receiver.slots)), Ok(()));
-        assert_eq!(view.units(NcCopyFromBufferOffset::new(OFFSET, &[])), Ok(()));
-        assert_eq!(view.units(NcCopyFromBufferOffset::new(OFFSET, &[ComOption::Some(())])), Err(NC_E_OUT_OF_MEMORY));
+        view.flags(NcCopyFromBufferOffset::new(OFFSET, receiver.flags));
+        view.numbers(NcCopyFromBufferOffset::new(OFFSET, receiver.numbers));
+        view.slots(NcCopyFromBufferOffset::new(OFFSET, receiver.slots));
+        assert_eq!(view.units(NcCopyFromBufferOffset::new(OFFSET, &[])), neocogi_com_sdk::ComResult::Ok(()));
+        assert_eq!(view.units(NcCopyFromBufferOffset::new(OFFSET, &[ComOption::Some(())])), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_MEMORY));
         assert_eq!(receiver.empty_calls.get(), 1);
     }
 

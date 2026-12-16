@@ -217,7 +217,7 @@ mod tests {
             NcFactoryResult::__nc_failure(NC_E_CLOSED)
         }
         unsafe extern "C" fn record(_: u32, _: u32, message: *const NcDebugMessage, _: *mut c_void) {
-            // SAFETY: The host lends the entire message for this callback.
+            // SAFETY: The host passes the entire message by reference for this callback.
             let message = unsafe { &*message };
             if message.status == NC_E_CLOSED {
                 // Reentering the catalog would block if a catalog guard remained live.

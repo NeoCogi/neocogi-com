@@ -7,7 +7,7 @@ mod test_contracts {
 extern crate self as fixture_weak_com;
 test_contracts::weak_com!();
 
-use neocogi_com_sdk::{com_object, ComBox, ComInterface, ComArc, NcStatus, NC_E_CLOSED};
+use neocogi_com_sdk::{ComResult, com_object, ComBox, ComInterface, ComArc, NcStatus, NC_E_CLOSED};
 use std::cell::Cell;
 use std::sync::{
     Arc,
@@ -43,12 +43,15 @@ struct ExclusiveValue {
 macro_rules! value_methods {
     ($implementation:ty) => {
         impl IValue for $implementation {
-            fn value(&self) -> Result<u32, NcStatus> {
-                if self.state.closed.get() { Err(NC_E_CLOSED) } else { Ok(42) }
+            fn value(&self) -> ComResult<u32, NcStatus> {
+                if self.state.closed.get() {
+                    ComResult::Err(NC_E_CLOSED)
+                } else {
+                    ComResult::Ok(42)
+                }
             }
-            fn close(&self) -> Result<(), NcStatus> {
+            fn close(&self) {
                 self.state.closed.set(true);
-                Ok(())
             }
         }
         impl IDerived for $implementation {}
@@ -96,9 +99,9 @@ unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
 }
 
 /// Alternate call behavior for an otherwise exact signed adapter table.
-unsafe extern "C" fn alternate_value(_: *mut core::ffi::c_void, out: *mut u32) -> NcStatus {
+unsafe extern "C" fn alternate_value(_: *mut core::ffi::c_void, out: *mut neocogi_com_sdk::NcMethodResult<u32>) -> NcStatus {
     // SAFETY: The checked wrapper provides one writable result slot.
-    unsafe { out.write(97) };
+    unsafe { out.write(neocogi_com_sdk::NcMethodResult::ok(97)) };
     neocogi_com_sdk::NC_OK
 }
 
@@ -129,24 +132,24 @@ fn shared_identity_queries_preserve_the_exact_adapter_view() {
     let owner = unsafe { neocogi_com_sdk::testing::try_shared_from_raw::<IDerivedAbi>(transfer) }.unwrap();
     let original = owner.as_raw();
     assert_ne!(original.vtable, canonical_view.vtable);
-    assert_eq!(owner.value(), Ok(97));
+    assert_eq!(owner.value(), ComResult::Ok(97));
     assert_eq!(owner.query::<OtherDerivedRevision>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
 
     let cloned = owner.clone();
     assert_eq!(cloned.as_raw(), original);
-    assert_eq!(cloned.value(), Ok(97));
+    assert_eq!(cloned.value(), ComResult::Ok(97));
     let equivalent = owner.query::<EquivalentDerived>().unwrap();
     assert_eq!(equivalent.as_raw().cast::<IDerivedAbi>(), original);
     let projected = equivalent.query::<IDerivedAbi>().unwrap();
-    assert_eq!(projected.value(), Ok(97));
+    assert_eq!(projected.value(), ComResult::Ok(97));
     let root = owner.query::<IUnknown>().unwrap();
     let discovered = root.query::<IDerivedAbi>().unwrap();
     assert_eq!(discovered.as_raw(), canonical_view);
-    assert_eq!(discovered.value(), Ok(42));
+    assert_eq!(discovered.value(), ComResult::Ok(42));
     let weak = owner.downgrade();
     let promoted = weak.upgrade().unwrap().unwrap();
     assert_eq!(promoted.as_raw(), canonical_view);
-    assert_eq!(promoted.value(), Ok(42));
+    assert_eq!(promoted.value(), ComResult::Ok(42));
     drop((cloned, equivalent, projected, root, discovered, promoted));
     // SAFETY: This exact transfer consumes the sole remaining strong credit.
     assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 0);
@@ -168,12 +171,12 @@ fn boxed_identity_queries_transfer_once_and_reject_the_last_digest_byte() {
     let (status, owner) = owner.query::<OtherDerivedRevision>().unwrap_err();
     assert_eq!(status, neocogi_com_sdk::NC_E_ABI_VERSION);
     assert_eq!(owner.as_raw(), original);
-    assert_eq!(owner.value(), Ok(42));
+    assert_eq!(owner.value(), ComResult::Ok(42));
     let equivalent = owner.query::<EquivalentDerived>().unwrap();
     assert_eq!(equivalent.as_raw().cast::<IDerivedAbi>(), original);
     let owner = equivalent.query::<IDerivedAbi>().unwrap();
     assert_eq!(owner.as_raw(), original);
-    assert_eq!(owner.value(), Ok(42));
+    assert_eq!(owner.value(), ComResult::Ok(42));
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -192,15 +195,15 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
     let pair = owner.as_raw();
     let wrapper: &<IDerivedAbi as neocogi_com_sdk::ComRustInterface>::Wrapper = &owner;
     let named: &IDerivedWrapper = wrapper;
-    assert_eq!(named.value(), Ok(42));
+    assert_eq!(named.value(), ComResult::Ok(42));
     {
         let borrowed = owner.as_com_ref();
         let base: &IValueWrapper = &borrowed;
-        assert_eq!(base.value(), Ok(42));
-        base.close().unwrap();
+        assert_eq!(base.value(), ComResult::Ok(42));
+        base.close();
         assert_eq!(borrowed.as_raw(), pair);
     }
-    assert_eq!(owner.value(), Err(NC_E_CLOSED));
+    assert_eq!(owner.value(), ComResult::Err(NC_E_CLOSED));
     assert_eq!(owner.as_raw(), pair);
     // SAFETY: The transferred credit is the only owner of this allocation.
     assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 0);
@@ -211,8 +214,8 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
 #[com_object(IShared)]
 struct SharedCapability;
 impl IShared for SharedCapability {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(7)
+    fn value(&self) -> u32 {
+        7
     }
 }
 
@@ -230,8 +233,8 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
     let original = owner.as_raw();
     let borrowed = owner.as_com_ref();
     assert_eq!(borrowed.as_raw(), original);
-    borrowed.close().unwrap();
-    assert_eq!(alias.value(), Err(NC_E_CLOSED));
+    borrowed.close();
+    assert_eq!(alias.value(), ComResult::Err(NC_E_CLOSED));
     assert_eq!(std::mem::size_of_val(&borrowed), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of_val(&*owner), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::align_of_val(&*owner), std::mem::align_of::<usize>());
@@ -250,10 +253,10 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
     });
     let original = exclusive.as_raw();
     let borrowed = exclusive.as_com_mut();
-    assert_eq!(borrowed.value(), Ok(42));
-    borrowed.close().unwrap();
+    assert_eq!(borrowed.value(), ComResult::Ok(42));
+    borrowed.close();
     assert_eq!(borrowed.as_raw(), original);
-    assert_eq!(exclusive.value(), Err(NC_E_CLOSED));
+    assert_eq!(exclusive.value(), ComResult::Err(NC_E_CLOSED));
     drop(exclusive);
     assert_eq!(exclusive_drops.load(Ordering::SeqCst), 1);
 }
@@ -264,7 +267,7 @@ fn whole_owner_swaps_and_thread_safe_wrapper_references_remain_valid() {
     fn shared<T: ?Sized + Send + Sync>() {}
     shared::<ISharedWrapper>();
     let shared_owner = ComArc::<ISharedAbi>::new(SharedCapability);
-    assert_eq!(shared_owner.value(), Ok(7));
+    assert_eq!(shared_owner.value(), 7);
 
     let drops = Arc::new(AtomicUsize::new(0));
     let new = || {
@@ -280,8 +283,8 @@ fn whole_owner_swaps_and_thread_safe_wrapper_references_remain_valid() {
     let (a, b) = (first.as_raw(), second.as_raw());
     std::mem::swap(&mut first, &mut second);
     assert_eq!((first.as_raw(), second.as_raw()), (b, a));
-    first.close().unwrap();
-    assert_eq!(second.value(), Ok(42));
+    first.close();
+    assert_eq!(second.value(), ComResult::Ok(42));
     drop((first, second));
     assert_eq!(drops.load(Ordering::SeqCst), 2);
 }

@@ -25,7 +25,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         interface Diamond: Derived + Combined + builtins::Send + builtins::Sync {}
         interface Transfer: builtins::Send + !builtins::Sync {}
         interface Share: !builtins::Send + builtins::Sync { fn value(&self) -> u32; }
-        interface LoanSlots {
+        interface BorrowSlots {
             fn check(&self, local: &Local, shared: &Shared, transfer: &Transfer, share: &Share) -> u32;
         }
     "#,
@@ -88,7 +88,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             r#"
             #[com_object({attribute})]
             struct Implementation {{ #[com_persist(skip)] state: Arc<u32> }}
-            impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(*self.state) }} }}
+            impl Shared for Implementation {{ fn value(&self) -> u32 {{ *self.state }} }}
             fn main() {{
                 let pointer = ComArc::<SharedAbi>::new(Implementation {{ state: Arc::new(42) }});
                 send::<ComArc<SharedAbi>>();
@@ -96,7 +96,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 let raw = pointer.as_raw();
                 assert_eq!(pointer.query::<SharedAbi>().unwrap().as_raw(), raw);
                 assert_eq!(pointer.clone().as_raw(), raw);
-                std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();
+                std::thread::spawn(move || assert_eq!(pointer.value(), 42)).join().unwrap();
                 assert_eq!(<SharedAbi as ComInterface>::THREADING, NcAbiThreadingMode::Shared);
                 println!("shared implementation called");
             }}
@@ -112,13 +112,13 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         r#"
         #[com_object(interfaces(Local))]
         struct Implementation { #[com_persist(skip)] state: Rc<u32> }
-        impl Local for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.state) } }
+        impl Local for Implementation { fn value(&self) -> u32 { *self.state } }
         fn main() {
             // Establish each independent marker fixture before using it negatively.
             send::<Cell<u32>>();
             sync::<MutexGuard<'static, u32>>();
             let pointer: ComArc<LocalAbi> = ComArc::new(Implementation { state: Rc::new(42) });
-            assert_eq!(pointer.value().unwrap(), 42);
+            assert_eq!(pointer.value(), 42);
             println!("local implementation and marker premises passed");
         }
     "#,
@@ -135,14 +135,14 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         impl<T: Send + Sync + 'static> Drop for Implementation<T> {
             fn drop(&mut self) { self.drops.fetch_add(1, Ordering::SeqCst); }
         }
-        impl<T: Send + Sync + 'static> Local for Implementation<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-        impl<T: Send + Sync + 'static> Shared for Implementation<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+        impl<T: Send + Sync + 'static> Local for Implementation<T> { fn value(&self) -> u32 { 42 } }
+        impl<T: Send + Sync + 'static> Shared for Implementation<T> { fn value(&self) -> u32 { 42 } }
         impl<T: Send + Sync + 'static> Derived for Implementation<T> {}
         impl<T: Send + Sync + 'static> Combined for Implementation<T> {}
         impl<T: Send + Sync + 'static> Diamond for Implementation<T> {}
         #[com_object(interfaces(Shared))]
         struct Phantom<T: 'static> { marker: PhantomData<fn() -> T> }
-        impl<T: 'static> Shared for Phantom<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(7) } }
+        impl<T: 'static> Shared for Phantom<T> { fn value(&self) -> u32 { 7 } }
         fn main() {
             let drops = Arc::new(AtomicUsize::new(0));
             let make = || ComBox::<DiamondAbi>::new(Implementation { state: Arc::new(1u32), drops: drops.clone() });
@@ -153,19 +153,19 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             assert!(local.same_object(owner.as_com_ref()));
             std::thread::scope(|scope| {
                 let shared = owner.query_ref::<SharedAbi>().unwrap();
-                let worker = scope.spawn(move || assert_eq!(shared.value(), Ok(42)));
-                assert_eq!(local.value(), Ok(42));
+                let worker = scope.spawn(move || assert_eq!(shared.value(), 42));
+                assert_eq!(local.value(), 42);
                 worker.join().unwrap();
             });
             let derived = owner.query_ref::<DerivedAbi>().unwrap();
             let base = &**derived;
-            std::thread::scope(|scope| scope.spawn(move || assert_eq!(base.value(), Ok(42))).join().unwrap());
+            std::thread::scope(|scope| scope.spawn(move || assert_eq!(base.value(), 42)).join().unwrap());
             let expected = owner.query_ref::<CombinedAbi>().unwrap().as_raw();
             let combined: ComBox<CombinedAbi> = owner.upcast();
             assert_eq!(combined.as_raw(), expected);
             let borrowed = combined.as_com_ref();
             let base: &LocalWrapper = &*borrowed;
-            assert_eq!(base.value(), Ok(42));
+            assert_eq!(base.value(), 42);
             let root = combined.query_ref::<neocogi_com_sdk::IUnknown>().unwrap().as_raw();
             assert_eq!(combined.upcast::<neocogi_com_sdk::IUnknown>().as_raw(), root);
             assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -175,12 +175,12 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 let expected = owner.query_ref::<LocalAbi>().unwrap().as_raw();
                 let local: ComBox<LocalAbi> = owner.upcast();
                 assert_eq!(local.as_raw(), expected);
-                assert_eq!(local.value(), Ok(42));
+                assert_eq!(local.value(), 42);
                 drop(local);
             }).join().unwrap();
             assert_eq!(drops.load(Ordering::SeqCst), 2);
             let pointer: ComArc<SharedAbi> = ComArc::new(Phantom::<Rc<u32>> { marker: PhantomData });
-            assert_eq!(pointer.value().unwrap(), 7);
+            assert_eq!(pointer.value(), 7);
             println!("generic exclusive projections and phantom called");
         }
     "#,
@@ -207,9 +207,9 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 r#"
                 mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
                 #[com_object(interfaces(Derived, Local), ownership = exclusive)] struct Implementation;
-                impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+                impl Shared for Implementation {{ fn value(&self) -> u32 {{ 42 }} }}
                 impl Derived for Implementation {{}}
-                impl Local for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(7) }} }}
+                impl Local for Implementation {{ fn value(&self) -> u32 {{ 7 }} }}
                 fn main() {{ {statement} }}
             "#
             ),
@@ -228,7 +228,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 r#"
                 mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
                 #[com_object(Derived)] struct Implementation;
-                impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+                impl Shared for Implementation {{ fn value(&self) -> u32 {{ 42 }} }}
                 impl Derived for Implementation {{}}
                 fn main() {{ drop(ComArc::<{target}>::new(Implementation)); }}
             "#
@@ -248,11 +248,11 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         r#"
         #[com_object(interfaces(Local))]
         struct LocalImplementation;
-        impl Local for LocalImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(19) } }
+        impl Local for LocalImplementation { fn value(&self) -> u32 { 19 } }
 
         #[com_object(interfaces(Shared))]
         struct SharedImplementation;
-        impl Shared for SharedImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(23) } }
+        impl Shared for SharedImplementation { fn value(&self) -> u32 { 23 } }
 
         #[com_object(interfaces(Transfer))]
         struct TransferImplementation;
@@ -260,23 +260,23 @@ fn signed_interfaces_determine_shared_owner_permissions() {
 
         #[com_object(interfaces(Share), persist = false)]
         struct ShareImplementation(MutexGuard<'static, u32>);
-        impl Share for ShareImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.0) } }
+        impl Share for ShareImplementation { fn value(&self) -> u32 { *self.0 } }
 
-        #[com_object(LoanSlots)]
+        #[com_object(BorrowSlots)]
         struct Slots;
-        impl LoanSlots for Slots {
+        impl BorrowSlots for Slots {
             fn check(
                 &self, local: ComRef<'_, LocalAbi>, shared: ComRef<'_, SharedAbi>,
                 _transfer: ComRef<'_, TransferAbi>, share: ComRef<'_, ShareAbi>,
-            ) -> Result<u32, NcStatus> {
+            ) -> u32 {
                 let invoking_thread = std::thread::current().id();
                 let value = std::thread::scope(|scope| {
                     scope.spawn(move || {
                         assert_ne!(std::thread::current().id(), invoking_thread);
                         share.value()
                     }).join().unwrap()
-                })?;
-                Ok(local.value()? + shared.value()? + value)
+                });
+                local.value() + shared.value() + value
             }
         }
 
@@ -289,8 +289,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let shared: ComArc<SharedAbi> = ComArc::new(SharedImplementation);
             let transfer: ComArc<TransferAbi> = ComArc::new(TransferImplementation);
             use neocogi_com_sdk::idl_metadata::MethodType;
-            let metadata = std::hint::black_box(LoanSlotsAbi::IDL_INTERFACE);
-            let [method] = metadata.methods else { panic!("one loan method") };
+            let metadata = std::hint::black_box(BorrowSlotsAbi::IDL_INTERFACE);
+            let [method] = metadata.methods else { panic!("one method returning a borrow") };
             let expected = [
                 ("local", LocalAbi::INTERFACE_ID),
                 ("shared", SharedAbi::INTERFACE_ID),
@@ -307,8 +307,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
 
             static VALUE: std::sync::Mutex<u32> = std::sync::Mutex::new(67);
             let share: ComArc<ShareAbi> = ComArc::new(ShareImplementation(VALUE.lock().unwrap()));
-            let slots = ComArc::<LoanSlotsAbi>::new(Slots);
-            assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), Ok(109));
+            let slots = ComArc::<BorrowSlotsAbi>::new(Slots);
+            assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 109);
             assert!(VALUE.try_lock().is_err());
             drop(share);
             assert_eq!(*VALUE.try_lock().unwrap(), 67);
@@ -338,7 +338,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         fn cannot_send_local_base_of_shared_borrow(owner: &ComBox<CombinedAbi>) {
             let combined = owner.as_com_ref();
             let base: &LocalWrapper = &combined;
-            assert_eq!(base.value(), Ok(42));
+            assert_eq!(base.value(), 42);
             std::thread::scope(|scope| scope.spawn(move || base.value()).join().unwrap());
         }
         fn main() {}
@@ -360,7 +360,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         static ACQUIRED: AtomicUsize = AtomicUsize::new(0);
         #[com_object(Derived)]
         struct Implementation;
-        impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+        impl Shared for Implementation { fn value(&self) -> u32 { 42 } }
         impl Derived for Implementation {}
         #[neocogi_com_sdk::plugin(name = "nc.tests.threading-admission")]
         fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<SharedAbi>, NcStatus> {
@@ -377,7 +377,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let root = plugin.acquire_root::<SharedAbi>().unwrap();
             std::thread::spawn(move || {
                 let derived = root.query::<DerivedAbi>().unwrap();
-                assert_eq!(derived.value().unwrap(), 42);
+                assert_eq!(derived.value(), 42);
             }).join().unwrap();
             assert_eq!(ACQUIRED.load(Ordering::SeqCst), 1);
         }
@@ -445,7 +445,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             &format!(
                 r#"
             #[com_object({attribute})] struct Implementation {{ #[com_persist(skip)] state: {state} }}
-            impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+            impl Shared for Implementation {{ fn value(&self) -> u32 {{ 42 }} }}
             fn main() {{}}
         "#
             ),
@@ -462,7 +462,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             "generic",
             r#"
             #[com_object(interfaces(Shared))] struct Implementation<T: 'static> { state: Rc<u32>, marker: PhantomData<fn() -> T> }
-            impl<T: 'static> Shared for Implementation<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl<T: 'static> Shared for Implementation<T> { fn value(&self) -> u32 { 42 } }
             fn main() {}
         "#,
         ),
@@ -470,8 +470,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             "required sibling",
             r#"
             #[com_object(interfaces(Combined))] struct Implementation { #[com_persist(skip)] state: Rc<u32> }
-            impl Local for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-            impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl Local for Implementation { fn value(&self) -> u32 { 42 } }
+            impl Shared for Implementation { fn value(&self) -> u32 { 42 } }
             impl Combined for Implementation {}
             fn main() {}
         "#,
@@ -480,7 +480,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             "inherited prefix",
             r#"
             #[com_object(interfaces(Derived))] struct Implementation { #[com_persist(skip)] state: Rc<u32> }
-            impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl Shared for Implementation { fn value(&self) -> u32 { 42 } }
             impl Derived for Implementation {}
             fn main() {}
         "#,
@@ -489,7 +489,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             "trait without object macro",
             r#"
             struct Implementation { state: Rc<u32> }
-            impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl Shared for Implementation { fn value(&self) -> u32 { 42 } }
             fn main() {}
         "#,
         ),

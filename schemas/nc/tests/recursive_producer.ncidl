@@ -15,7 +15,7 @@ interface ProducerIValue: ProducerIBaseValue {
 /// Same local method contract as the consumer, with producer-side checks.
 interface ProducerIExchange {
     /// Rejects a borrowed value with the wrong full identity before dispatch.
-    fn accept(&self, value: &ProducerIValue);
+    fn accept(&self, value: &ProducerIValue) -> ComResult<(), Status>;
     /// Transfers a reference which the consumer must reject and release.
-    fn produce(&self) -> ComArc<ProducerIValue>;
+    fn produce(&self) -> ComResult<ComArc<ProducerIValue>, Status>;
 }

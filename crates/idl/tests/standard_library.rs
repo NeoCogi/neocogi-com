@@ -179,6 +179,37 @@ fn result_is_an_ordinary_shadowable_library_enum() {
     assert!(variants.contains(&vec!["Ok".to_owned(), "Err".to_owned()]));
 }
 
+/// Only the resolved, outermost bundled status result changes a method's contract.
+#[test]
+fn method_status_uses_bound_identity_after_substitution() {
+    let resolved = graph(
+        "status",
+        r#"
+        enum ComResult<T, E> { First(T), Second(E) }
+        interface Local {
+            fn shadow(&self) -> ComResult<u32, Status>;
+            fn nested(&self) -> ComOption<neocogi::lang::ComResult<u32, Status>>;
+            fn other(&self) -> neocogi::lang::ComResult<u32, bool>;
+            fn explicit(&self) -> neocogi::lang::ComResult<u32, Status>;
+        }
+        interface Generic<T> { fn read(&self) -> T; }
+        interface Closed: Generic<neocogi::lang::ComResult<u32, Status>> {}
+    "#,
+    );
+    let module = resolved.module("proof.status").unwrap();
+    let slots = methods(module.declaration_model("Local").unwrap());
+    assert_eq!(slots.iter().map(Method::is_fallible).collect::<Vec<_>>(), [false, false, false, true]);
+    let generic = module.declarations().iter().find(|item| item.name.starts_with("GenericInstance")).unwrap();
+    let [read] = methods(generic) else { panic!("one specialized read slot") };
+    assert!(read.is_fallible());
+    assert!(matches!(read.output, IdlType::Scalar(neocogi_idl::ScalarType::U32)));
+    for spelling in ["Option<u32>", "Result<u32, Status>"] {
+        let source = format!("interface Missing {{ fn read(&self) -> {spelling}; }}");
+        let module = parse_module(Path::new("proof/missing.ncidl"), &source).unwrap();
+        assert!(resolve_modules(vec![module]).is_err());
+    }
+}
+
 /// Generic payloads cannot smuggle borrows, ownership transfer, or infinite layouts into calls.
 #[test]
 fn ordinary_optional_payload_rules_apply_at_every_use_site() {
@@ -202,7 +233,17 @@ fn ordinary_optional_payload_rules_apply_at_every_use_site() {
 /// Uses names recovered from declarations so the fixture never guesses specialization hashes.
 #[test]
 fn optional_copied_values_and_borrowed_owned_values_cross_com() {
-    let source = include_str!("../examples/generic_values.ncidl");
+    // The first base has only a status-bearing direct borrow. Its prefix must
+    // still work through the derived marker in a downstream crate.
+    let source = concat!(
+        include_str!("../examples/generic_values.ncidl"),
+        "
+        interface IVisit {
+            #[scoped] fn visit(&self, available: bool) -> ComResult<&IToken, Status>;
+        }
+        interface IDerivedVisit: IVisit {}
+    "
+    );
     let resolved = graph("options", source);
     let module = resolved.module("proof.options").unwrap();
     let DeclarationKind::Struct(names) = &module.declaration_model("OptionalValues").unwrap().kind else {

@@ -142,18 +142,18 @@ fn owning_ncb_admits_exact_protocol_ceiling_and_rejects_the_next_frame() {
     let mut writer = format.serializer().unwrap();
     let mut sink = writer.as_com_mut();
     for _ in 0..127 {
-        sink.write_option(true).unwrap();
+        sink.write_option(true).into_result().unwrap();
     }
-    sink.serialize_unit().unwrap();
-    sink.finish().unwrap();
+    sink.serialize_unit().into_result().unwrap();
+    sink.finish().into_result().unwrap();
 
     let mut writer = format.serializer().unwrap();
     let mut sink = writer.as_com_mut();
     for _ in 0..128 {
-        sink.write_option(true).unwrap();
+        sink.write_option(true).into_result().unwrap();
     }
-    assert_eq!(sink.serialize_unit(), Err(NC_E_OUT_OF_RANGE));
-    assert_eq!(sink.finish(), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(sink.serialize_unit(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(sink.finish(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
 
     let mut document = [1; 4 + 128];
     document[..4].copy_from_slice(b"NCB\x01");
@@ -161,19 +161,19 @@ fn owning_ncb_admits_exact_protocol_ceiling_and_rejects_the_next_frame() {
         let mut source = format.deserializer(&document[..4 + present]).unwrap();
         let mut view = source.as_com_mut();
         for _ in 0..present {
-            view.enter_value().unwrap();
-            assert_eq!(view.read_option(), Ok(true));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.read_option(), neocogi_com_sdk::ComResult::Ok(true));
         }
         if present == 128 {
-            assert_eq!(view.enter_value(), Err(NC_E_OUT_OF_RANGE));
-            assert_eq!(view.finish(), Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(view.enter_value(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(view.finish(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
         } else {
-            view.enter_value().unwrap();
-            view.deserialize_unit().unwrap();
+            view.enter_value().into_result().unwrap();
+            view.deserialize_unit().into_result().unwrap();
             for _ in 0..=present {
-                view.leave_value().unwrap();
+                view.leave_value().into_result().unwrap();
             }
-            view.finish().unwrap();
+            view.finish().into_result().unwrap();
         }
     }
 
@@ -181,14 +181,14 @@ fn owning_ncb_admits_exact_protocol_ceiling_and_rejects_the_next_frame() {
         let bounded = binary::format(Limits { values, ..Limits::default() });
         let mut writer = bounded.serializer().unwrap();
         let mut sink = writer.as_com_mut();
-        sink.serialize_unit().unwrap();
-        assert_eq!(sink.serialize_unit(), Err(expected));
+        sink.serialize_unit().into_result().unwrap();
+        assert_eq!(sink.serialize_unit(), neocogi_com_sdk::ComResult::Err(expected));
 
         let mut source = bounded.deserializer(b"NCB\x01").unwrap();
         let mut view = source.as_com_mut();
-        view.enter_value().unwrap();
-        view.deserialize_unit().unwrap();
-        view.leave_value().unwrap();
-        assert_eq!(view.enter_value(), Err(expected));
+        view.enter_value().into_result().unwrap();
+        view.deserialize_unit().into_result().unwrap();
+        view.leave_value().into_result().unwrap();
+        assert_eq!(view.enter_value(), neocogi_com_sdk::ComResult::Err(expected));
     }
 }

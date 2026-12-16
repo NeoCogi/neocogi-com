@@ -3,27 +3,27 @@ interface IMeasured {
     /// Returns the current copied dimensions.
     fn extent(&self) -> Extent;
     /// Returns a short fresh report prefix, with required total separate from written count.
-    fn reports(&self, output: &mut [ExtentReport]) -> u32;
+    fn reports(&self, output: &mut [ExtentReport]) -> ComResult<u32, Status>;
 }
 
 /// Public object shape constructed only by `ExampleFactory`.
 interface ExampleObject: IMeasured {
     /// Replaces the dimensions and notifies the observer after committing them.
-    fn resize(&self, extent: Extent);
+    fn resize(&self, extent: Extent) -> ComResult<(), Status>;
     /// Provides the optional transient caption while its field is borrowed.
     #[scoped]
-    fn caption(&self) -> ComOption<&INcString>;
+    fn caption(&self) -> ComResult<ComOption<&INcString>, Status>;
     /// Copies a new transient caption, or clears it when no value was supplied.
-    fn set_caption(&self, caption: ComOption<&INcString>);
+    fn set_caption(&self, caption: ComOption<&INcString>) -> ComResult<(), Status>;
     /// Writes whether the extent has area, then portrait and landscape flags.
     /// Returns an independent owner when a caption is present.
-    fn layout_info(&self, has_area: &mut [bool], orientation: &mut [bool]) -> ComOption<ComArc<INcString>>;
+    fn layout_info(&self, has_area: &mut [bool], orientation: &mut [bool]) -> ComResult<ComOption<ComArc<INcString>>, Status>;
 }
 
 /// Typed construction surface for the example object.
 interface ExampleFactory {
     /// Creates one initialized example object.
-    fn create(&self, extent: Extent, events: &ExtentBinding) -> ComArc<ExampleObject>;
+    fn create(&self, extent: Extent, events: &ExtentBinding) -> ComResult<ComArc<ExampleObject>, Status>;
 }
 
 /// Constructs a composition and observes its widget's implementation-side lifetime.
@@ -53,5 +53,5 @@ interface IEditableWidget {
 /// Domain-specific observer; COM gives this interface no event semantics.
 interface IExtentObserver {
     /// Captures an immutable extent and a non-owning producer identity.
-    fn changed(&self, notification: &ExtentNotification);
+    fn changed(&self, notification: &ExtentNotification) -> ComResult<(), Status>;
 }

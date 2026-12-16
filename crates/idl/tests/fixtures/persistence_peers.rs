@@ -4,7 +4,7 @@ mod peer;
 
 use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComInterface, ComMut, ComObject, ComRaw, IUnknown, IUnknownVTable, NC_E_INVALID_ARG,
+    ComResult, BoxBorrow, ComArc, ComInterface, ComMut, ComObject, ComRaw, IUnknown, IUnknownVTable, NC_E_INVALID_ARG,
     NcCopyFromBufferOffset, NcObjectUnknownVTable, NcStatus, SharedBorrow, WeakBorrow, __ComSharedInner, com_object,
     persistence as builtin,
     serialization::{ISerializer, scope::ScopedComObject},
@@ -34,34 +34,34 @@ impl Writer {
 
 macro_rules! unsupported {
     ($(fn $name:ident($(_: $ty:ty),*);)*) => {$(
-        fn $name(&mut self $(, _: $ty)*) -> Result<(), NcStatus> { Err(NC_E_INVALID_ARG) }
+        fn $name(&mut self $(, _: $ty)*) -> ComResult<(), NcStatus> { ComResult::Err(NC_E_INVALID_ARG) }
     )*};
 }
 
 impl ISerializer for Writer {
-    fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
+    fn serialize_u16(&mut self, value: u16) -> ComResult<(), NcStatus> {
         if !self.field_ready || self.expected.get(self.written).is_none_or(|&(_, expected)| value != expected) {
-            return Err(NC_E_INVALID_ARG);
+            return ComResult::Err(NC_E_INVALID_ARG);
         }
         self.field_ready = false;
         self.written += 1;
-        Ok(())
+        ComResult::Ok(())
     }
 
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         if !self.record_started || self.field_ready || self.expected.get(self.written).is_none_or(|&(expected, _)| name.as_slice() != expected) {
-            return Err(NC_E_INVALID_ARG);
+            return ComResult::Err(NC_E_INVALID_ARG);
         }
         self.field_ready = true;
-        Ok(())
+        ComResult::Ok(())
     }
 
-    fn write_record(&mut self, fields: u32) -> Result<(), NcStatus> {
+    fn write_record(&mut self, fields: u32) -> ComResult<(), NcStatus> {
         if self.record_started || fields as usize != self.expected.len() {
-            return Err(NC_E_INVALID_ARG);
+            return ComResult::Err(NC_E_INVALID_ARG);
         }
         self.record_started = true;
-        Ok(())
+        ComResult::Ok(())
     }
 
     unsupported! {
@@ -103,10 +103,12 @@ struct Builtin {
 struct Fresh(u16);
 
 impl peer::IPersistable for Fresh {
-    fn write(&self, mut writer: ComMut<'_, peer::IObjectWriterAbi>) -> Result<(), NcStatus> {
-        writer.write_record(1)?;
-        writer.field(NcCopyFromBufferOffset::new(0, b"value"))?;
-        writer.serialize_u16(self.0)
+    fn write(&self, mut writer: ComMut<'_, peer::IObjectWriterAbi>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            writer.write_record(1).into_result()?;
+            writer.field(NcCopyFromBufferOffset::new(0, b"value")).into_result()?;
+            writer.serialize_u16(self.0).into_result()
+        })
     }
 }
 
@@ -137,7 +139,7 @@ macro_rules! exercise {
         // SAFETY: Both peers publish the exact signed writer identity, and the
         // scoped implementation remains live and exclusively borrowed for this call.
         let writer = unsafe { ComMut::try_from_raw(ComRaw { object: raw.object, vtable: raw.vtable.cast() }) }.unwrap();
-        persistable.write(writer).unwrap();
+        persistable.write(writer).into_result().unwrap();
         scope.into_inner().assert_complete();
     }};
 }
@@ -145,8 +147,8 @@ macro_rules! exercise {
 /// Both generated tables must accept the same native writer call through their own marker types.
 #[test]
 fn persistable_has_one_native_write_slot() {
-    let _: unsafe extern "C" fn(*mut c_void, ComRaw<builtin::IObjectWriterAbi>) -> NcStatus = builtin::IPersistableVtblFor::<Builtin>::VTABLE.write;
-    let _: unsafe extern "C" fn(*mut c_void, ComRaw<peer::IObjectWriterAbi>) -> NcStatus = peer::IPersistableVtblFor::<Fresh>::VTABLE.write;
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<builtin::IObjectWriterAbi>, *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus = builtin::IPersistableVtblFor::<Builtin>::VTABLE.write;
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<peer::IObjectWriterAbi>, *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus = peer::IPersistableVtblFor::<Fresh>::VTABLE.write;
     assert_eq!(builtin::IPersistableAbi::INTERFACE_ID, peer::IPersistableAbi::INTERFACE_ID);
     let chain: [neocogi_com_sdk::NcInterfaceId; 1] = [builtin::IPersistableAbi::INTERFACE_ID];
     assert_eq!(builtin::IPersistableAbi::INTERFACE_CHAIN, chain);

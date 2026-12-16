@@ -43,6 +43,9 @@ mod deserialize;
 mod factory_result;
 mod guid;
 mod lang;
+mod method_result;
+#[doc(hidden)]
+pub use method_result::NcMethodResult;
 mod plugin_descriptor;
 mod serialize;
 mod value;

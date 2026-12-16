@@ -1,9 +1,9 @@
 //! Stable status-code representation and built-in neocogi-com-sdk error categories.
 //!
-//! ABI calls use non-negative values for success and negative values for
-//! failure. [`NcStatus`] preserves unknown extension codes, supplies symbolic
-//! names for the built-ins, and normalizes malformed `Result::Err(success)`
-//! values before generated Rust thunks publish them to foreign callers.
+//! A negative native return signals failure. A nonnegative return signals
+//! successful delivery. [`NcStatus`] preserves unknown extension codes.
+//! Inside a tagged `ComResult::Err`, the tag determines the outcome and the
+//! status is data, regardless of sign.
 
 /// Status returned by COM ABI calls.
 ///
@@ -33,12 +33,11 @@ impl NcStatus {
         !self.is_ok()
     }
 
-    /// Normalizes a status used as the error variant of a Rust [`Result`].
+    /// Encodes a failure in a native call's returned status.
     ///
-    /// Negative statuses are preserved. Non-negative statuses cannot represent
-    /// `Result::Err` at the ABI boundary and are mapped to
-    /// [`NC_E_INVALID_ARG`]. This keeps a malformed `Err(success)` from being
-    /// observed by an ABI caller as proof that an output slot was initialized.
+    /// A nonnegative return would promise initialized output. Preserve negative
+    /// codes and map other codes to [`NC_E_INVALID_ARG`]. A tagged
+    /// `ComResult::Err` has its own discriminator and keeps its payload unchanged.
     pub const fn normalize_error(self) -> Self {
         if self.is_err() { self } else { NC_E_INVALID_ARG }
     }

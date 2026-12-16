@@ -325,6 +325,7 @@ impl Budget {
                     receiver: _,
                     parameters,
                     output,
+                    fallible: _,
                     scoped: _,
                     return_passing: _,
                 } in methods

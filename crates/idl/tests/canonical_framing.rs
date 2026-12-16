@@ -103,13 +103,13 @@ fn parameter_and_output_expressions_cannot_merge_with_following_siblings() {
         use neocogi_com_sdk::{ComInterface,ComValue,NcValueRef,NcStatus,NC_E_ABI_VERSION};
         #[neocogi_com_sdk::com_object(small::Exchange)] struct Small;
         impl small::Exchange for Small {
-            fn accept(&self,value:NcValueRef<'_,small::Shell>)->Result<u32,NcStatus> {
-                let _:()=value.to_owned()?.inner.data; Ok(17)
+            fn accept(&self,value:NcValueRef<'_,small::Shell>)->u32 {
+                let _:()=value.to_owned().unwrap().inner.data; 17
             }
         }
         #[neocogi_com_sdk::com_object(large::Exchange)] struct Large;
         impl large::Exchange for Large {
-            fn accept(&self,value:NcValueRef<'_,large::Shell>)->Result<u32,NcStatus> { Ok(value.to_owned()?.inner.data) }
+            fn accept(&self,value:NcValueRef<'_,large::Shell>)->u32 { value.to_owned().unwrap().inner.data }
         }
         #[test] fn generated_wire_and_negotiation_proof() {
             assert_eq!(small::ExchangeAbi::INTERFACE_ID.iid,large::ExchangeAbi::INTERFACE_ID.iid);
@@ -118,8 +118,8 @@ fn parameter_and_output_expressions_cannot_merge_with_following_siblings() {
             assert_eq!(core::mem::size_of::<<large::Shell as ComValue>::AbiRepr>(),4);
             let small=::neocogi_com_sdk::ComArc::<small::ExchangeAbi>::new(Small);
             let large=::neocogi_com_sdk::ComArc::<large::ExchangeAbi>::new(Large);
-            assert_eq!(small.accept(NcValueRef::new(&small::Shell {inner:small::Phantom{data:()}}).unwrap()),Ok(17));
-            assert_eq!(large.accept(NcValueRef::new(&large::Shell {inner:large::Phantom{data:0x0012_3400}}).unwrap()),Ok(0x0012_3400));
+            assert_eq!(small.accept(NcValueRef::new(&small::Shell {inner:small::Phantom{data:()}}).unwrap()), 17);
+            assert_eq!(large.accept(NcValueRef::new(&large::Shell {inner:large::Phantom{data:0x0012_3400}}).unwrap()), 0x0012_3400);
             assert!(matches!(small.query::<large::ExchangeAbi>(),Err(NC_E_ABI_VERSION)));
             assert!(matches!(large.query::<small::ExchangeAbi>(),Err(NC_E_ABI_VERSION)));
             assert_ne!(large::ExchangeAbi::INTERFACE_ID,control::ExchangeAbi::INTERFACE_ID);

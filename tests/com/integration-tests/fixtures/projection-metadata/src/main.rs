@@ -1,5 +1,5 @@
 //! Linked-binary proof that using COM does not implicitly retain inspection schemas.
-use neocogi_com_sdk::{com_object, ComInterface, NcStatus};
+use neocogi_com_sdk::{com_object, ComInterface};
 use std::hint::black_box;
 
 #[allow(dead_code, unused_imports)]
@@ -18,8 +18,8 @@ use bindings::{
 struct Probe;
 impl IBase for Probe {
     /// Returns an observable value so the executable exercises real COM dispatch.
-    fn metadata_retention_sentinel_method(&self) -> Result<u32, NcStatus> {
-        Ok(black_box(42))
+    fn metadata_retention_sentinel_method(&self) -> u32 {
+        black_box(42)
     }
 }
 impl ILeft for Probe {}
@@ -31,7 +31,7 @@ fn main() {
     let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Probe);
     let top = black_box(object).query::<ITopAbi>().unwrap();
     let base = top.query::<IBaseAbi>().unwrap();
-    println!("value={}", base.metadata_retention_sentinel_method().unwrap());
+    println!("value={}", base.metadata_retention_sentinel_method());
     // Checking only compact identity information must not retain schema strings.
     black_box(IBaseAbi::INTERFACE_ID);
     #[cfg(feature = "inspect")]
@@ -66,18 +66,18 @@ fn check_borrow_metadata() {
         NcAbiThreadingMode,
     };
     use MethodType::*;
-    let loan = ILoanAbi::IDL_INTERFACE.identity;
-    let transfer = ITransferLoanAbi::IDL_INTERFACE.identity;
-    assert_eq!(ILoanAbi::THREADING, NcAbiThreadingMode::SyncOnly);
-    assert_eq!(ITransferLoanAbi::THREADING, NcAbiThreadingMode::SendOnly);
-    assert_eq!(ILoanMethodsAbi::THREADING, NcAbiThreadingMode::Shared);
-    let rust = black_box(ILoanMethodsAbi::IDL_INTERFACE);
+    let borrow = IBorrowAbi::IDL_INTERFACE.identity;
+    let transfer = ITransferBorrowAbi::IDL_INTERFACE.identity;
+    assert_eq!(IBorrowAbi::THREADING, NcAbiThreadingMode::SyncOnly);
+    assert_eq!(ITransferBorrowAbi::THREADING, NcAbiThreadingMode::SendOnly);
+    assert_eq!(IBorrowMethodsAbi::THREADING, NcAbiThreadingMode::Shared);
+    let rust = black_box(IBorrowMethodsAbi::IDL_INTERFACE);
     println!("{}", rust.qualified_name);
     let value_id = black_box(NameTableRetentionValue::IDL_TYPE.id);
     assert!(rust.value(value_id).is_none());
     println!("{}", rust.names.value_name(value_id).unwrap());
-    assert_eq!(rust.names.interface(loan.iid), Some((loan, "test.projection.ILoan")));
-    assert_eq!(rust.names.interface(transfer.iid), Some((transfer, "test.projection.ITransferLoan")));
+    assert_eq!(rust.names.interface(borrow.iid), Some((borrow, "test.projection.IBorrow")));
+    assert_eq!(rust.names.interface(transfer.iid), Some((transfer, "test.projection.ITransferBorrow")));
 
     // Select each closed option by the exact identity and access of its active field.
     let option = |interface, mutable| {
@@ -92,26 +92,26 @@ fn check_borrow_metadata() {
             .expect("missing closed borrow option");
         ValueType::Named(NamedValue::for_inspection(definition.id, definition.abi_signature))
     };
-    let shared = option(loan, false);
-    let exclusive = option(loan, true);
+    let shared = option(borrow, false);
+    let exclusive = option(borrow, true);
     let transferred = option(transfer, false);
     let expected = [
-        ("loan_optional_mut", Mutable, Some(TaggedBorrow(exclusive)), TaggedBorrowResult(exclusive)),
-        ("loan_read", Shared, None, BorrowedInterfaceResult(loan.iid)),
-        ("loan_find", Shared, Some(BorrowedInterface(loan.iid)), TaggedBorrowResult(shared)),
+        ("borrow_optional_mut", Mutable, Some(TaggedBorrow(exclusive)), TaggedBorrowResult(exclusive)),
+        ("borrow_read", Shared, None, BorrowedInterfaceResult(borrow.iid)),
+        ("borrow_find", Shared, Some(BorrowedInterface(borrow.iid)), TaggedBorrowResult(shared)),
         (
-            "loan_write",
+            "borrow_write",
             Mutable,
-            Some(MutableBorrowedInterface(loan.iid)),
-            MutableBorrowedInterfaceResult(loan.iid),
+            Some(MutableBorrowedInterface(borrow.iid)),
+            MutableBorrowedInterfaceResult(borrow.iid),
         ),
-        ("loan_visit", Shared, Some(TaggedBorrow(shared)), ScopedTaggedBorrow(shared)),
-        ("loan_visit_mut", Shared, None, ScopedTaggedBorrow(exclusive)),
+        ("borrow_visit", Shared, Some(TaggedBorrow(shared)), ScopedTaggedBorrow(shared)),
+        ("borrow_visit_mut", Shared, None, ScopedTaggedBorrow(exclusive)),
         ("transfer_read", Shared, None, BorrowedInterfaceResult(transfer.iid)),
         ("transfer_visit", Shared, None, ScopedTaggedBorrow(transferred)),
     ];
     assert_eq!(rust.methods.len(), expected.len());
-    let [derived, base] = ILoanMethodsAbi::INTERFACE_CHAIN;
+    let [derived, base] = IBorrowMethodsAbi::INTERFACE_CHAIN;
     for (index, (method, (name, receiver, input, result))) in rust.methods.iter().zip(expected).enumerate() {
         assert_eq!(method.declaring_iid, if index == 0 { base.iid } else { derived.iid });
         assert_eq!(method.declaration_ordinal as usize, index.saturating_sub(1));

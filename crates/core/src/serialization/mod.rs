@@ -156,7 +156,7 @@ impl<'a> Serializer<'a> {
             let report = self.interface.fail(status, text(message));
             // A scoped writer can already have failed through an earlier borrow.
             if matches!(&self.interface, SerializerView::Object(_)) {
-                let first = report.err().map_or(status, NcStatus::normalize_error);
+                let first = report.into_result().err().map_or(status, NcStatus::normalize_error);
                 self.state = WriteState::Failed(first);
                 return first;
             }
@@ -170,9 +170,9 @@ impl<'a> Serializer<'a> {
     }
 
     /// Records an error returned by a writer call. The format owns its diagnostic.
-    fn call_writer(&mut self, call: impl FnOnce(&mut ISerializerWrapper) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    fn call_writer(&mut self, call: impl FnOnce(&mut ISerializerWrapper) -> crate::ComResult<(), NcStatus>) -> Result<(), NcStatus> {
         self.require_active()?;
-        call(&mut self.interface).map_err(|status| self.record_failure(status, None))
+        call(&mut self.interface).into_result().map_err(|status| self.record_failure(status, None))
     }
 
     /// Converts a local count before it crosses the fixed-width COM boundary.
@@ -193,7 +193,7 @@ impl<'a> Serializer<'a> {
         Ok(())
     }
 
-    /// Lends the same codec under a local bound, isolating this body from its parent.
+    /// Reborrows the same codec under a local bound, isolating this body from its parent.
     fn children(
         &mut self,
         count: usize,
@@ -359,7 +359,7 @@ impl<'a> Deserializer<'a> {
     }
     /// Requires complete consumption of the implementation's document.
     pub(crate) fn finish(&mut self) -> Result<(), NcStatus> {
-        self.interface.finish()
+        self.interface.finish().into_result()
     }
     /// Acquires one typed child under the implementation's structural budget.
     pub fn read<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
@@ -378,11 +378,11 @@ impl<'a> Deserializer<'a> {
     }
     /// Opens a value scope, also used by the iterative persistence reader.
     pub(crate) fn enter_value(&mut self) -> Result<(), NcStatus> {
-        self.interface.enter_value()
+        self.interface.enter_value().into_result()
     }
     /// Closes a successfully consumed value scope.
     pub(crate) fn leave_value(&mut self) -> Result<(), NcStatus> {
-        self.interface.leave_value()
+        self.interface.leave_value().into_result()
     }
     /// Reports an invalid application value or schema and returns `NC_E_INVALID_ARG`.
     pub fn error(&mut self, message: &str) -> NcStatus {
@@ -394,7 +394,7 @@ impl<'a> Deserializer<'a> {
         let scoped = matches!(&self.interface, DeserializerView::Object(_));
         let reported = self.interface.fail(status, text(message));
         if scoped {
-            return reported.err().map_or(status, NcStatus::normalize_error);
+            return reported.into_result().err().map_or(status, NcStatus::normalize_error);
         }
         status
     }
@@ -409,7 +409,7 @@ impl<'a> Deserializer<'a> {
     /// Opens a record whose fields may be supplied in a format-specific order.
     pub fn record<T>(&mut self, maximum: usize, read: impl FnOnce(&mut RecordFieldReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let maximum = u32::try_from(maximum).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))?;
-        let count = self.interface.read_record(maximum)?;
+        let count = self.interface.read_record(maximum).into_result()?;
         let count = self.count(count)?;
         if count > maximum as usize {
             return Err(self.error("unknown record fields"));
@@ -430,7 +430,7 @@ impl<'a> Deserializer<'a> {
     }
     /// Opens an ordered, counted collection and requires complete consumption.
     pub fn sequence<T>(&mut self, read: impl FnOnce(&mut SequenceReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let count = self.interface.read_sequence()?;
+        let count = self.interface.read_sequence().into_result()?;
         let count = self.count(count)?;
         let mut sequence = SequenceReader { reader: self, remaining: count };
         let value = read(&mut sequence)?;
@@ -443,7 +443,7 @@ impl<'a> Deserializer<'a> {
     pub fn variant(&mut self, cases: &[(&str, bool)]) -> Result<u32, NcStatus> {
         for (index, &(name, has_payload)) in cases.iter().enumerate() {
             let index = u32::try_from(index).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))?;
-            if self.interface.variant_is(index, text(name), has_payload)? {
+            if self.interface.variant_is(index, text(name), has_payload).into_result()? {
                 return Ok(index);
             }
         }
@@ -451,27 +451,31 @@ impl<'a> Deserializer<'a> {
     }
     /// Pointer-sized schema integers must fit the receiving target.
     pub fn deserialize_usize(&mut self) -> Result<usize, NcStatus> {
-        let value = self.interface.deserialize_u64()?;
+        let value = self.interface.deserialize_u64().into_result()?;
         usize::try_from(value).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "usize overflow"))
     }
     /// Signed pointer-sized schema integers must fit the receiving target.
     pub fn deserialize_isize(&mut self) -> Result<isize, NcStatus> {
-        let value = self.interface.deserialize_i64()?;
+        let value = self.interface.deserialize_i64().into_result()?;
         isize::try_from(value).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "isize overflow"))
     }
     /// Distinguishes absence from a present unit/default value.
     pub fn deserialize_option<T: ComDeserialize>(&mut self) -> Result<Option<T>, NcStatus> {
-        if self.interface.read_option()? { self.read().map(Some) } else { Ok(None) }
+        if self.interface.read_option().into_result()? {
+            self.read().map(Some)
+        } else {
+            Ok(None)
+        }
     }
     /// Acquires validated UTF-8 through fresh output storage, never a foreign String.
     #[cfg(feature = "alloc")]
     pub fn deserialize_string(&mut self) -> Result<alloc::string::String, NcStatus> {
-        let len = self.interface.string_len()? as usize;
+        let len = self.interface.string_len().into_result()? as usize;
         if len > self.limits.bytes {
             return Err(self.fail(NC_E_OUT_OF_RANGE, "document byte limit"));
         }
         let mut output = crate::NcOutputBuffer::<u8>::new();
-        let written = self.interface.copy_string(output.output(0, len))? as usize;
+        let written = self.interface.copy_string(output.output(0, len)).into_result()? as usize;
         if output.len() != len || written != len {
             return Err(self.error("invalid string length"));
         }
@@ -480,7 +484,7 @@ impl<'a> Deserializer<'a> {
     /// Constructs a bounded typed map, rejecting duplicate decoded keys.
     #[cfg(feature = "alloc")]
     pub fn map<K: ComDeserialize + Ord, V: ComDeserialize>(&mut self) -> Result<alloc::collections::BTreeMap<K, V>, NcStatus> {
-        let count = self.interface.read_map()?;
+        let count = self.interface.read_map().into_result()?;
         let count = self.count(count)?;
         let mut result = alloc::collections::BTreeMap::new();
         for _ in 0..count {
@@ -505,7 +509,7 @@ pub struct RecordFieldReader<'a, 's> {
 impl RecordFieldReader<'_, '_> {
     /// Requests one named field, returning None only for genuine absence.
     pub fn read_field<T: ComDeserialize>(&mut self, name: &str) -> Result<Option<T>, NcStatus> {
-        if self.reader.interface.field(text(name))? {
+        if self.reader.interface.field(text(name)).into_result()? {
             if self.remaining == 0 {
                 return Err(self.error("unknown record fields"));
             }
@@ -663,51 +667,51 @@ impl Serializer<'_> {
 impl Deserializer<'_> {
     /// Reads a unit through the COM implementation.
     pub fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
-        self.interface.deserialize_unit()
+        self.interface.deserialize_unit().into_result()
     }
     /// Reads one typed bool through the COM implementation.
     pub fn deserialize_bool(&mut self) -> Result<bool, NcStatus> {
-        self.interface.deserialize_bool()
+        self.interface.deserialize_bool().into_result()
     }
     /// Reads one typed u8 through the COM implementation.
     pub fn deserialize_u8(&mut self) -> Result<u8, NcStatus> {
-        self.interface.deserialize_u8()
+        self.interface.deserialize_u8().into_result()
     }
     /// Reads one typed u16 through the COM implementation.
     pub fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
-        self.interface.deserialize_u16()
+        self.interface.deserialize_u16().into_result()
     }
     /// Reads one typed u32 through the COM implementation.
     pub fn deserialize_u32(&mut self) -> Result<u32, NcStatus> {
-        self.interface.deserialize_u32()
+        self.interface.deserialize_u32().into_result()
     }
     /// Reads one typed u64 through the COM implementation.
     pub fn deserialize_u64(&mut self) -> Result<u64, NcStatus> {
-        self.interface.deserialize_u64()
+        self.interface.deserialize_u64().into_result()
     }
     /// Reads one typed i8 through the COM implementation.
     pub fn deserialize_i8(&mut self) -> Result<i8, NcStatus> {
-        self.interface.deserialize_i8()
+        self.interface.deserialize_i8().into_result()
     }
     /// Reads one typed i16 through the COM implementation.
     pub fn deserialize_i16(&mut self) -> Result<i16, NcStatus> {
-        self.interface.deserialize_i16()
+        self.interface.deserialize_i16().into_result()
     }
     /// Reads one typed i32 through the COM implementation.
     pub fn deserialize_i32(&mut self) -> Result<i32, NcStatus> {
-        self.interface.deserialize_i32()
+        self.interface.deserialize_i32().into_result()
     }
     /// Reads one typed i64 through the COM implementation.
     pub fn deserialize_i64(&mut self) -> Result<i64, NcStatus> {
-        self.interface.deserialize_i64()
+        self.interface.deserialize_i64().into_result()
     }
     /// Reads one typed f32 through the COM implementation.
     pub fn deserialize_f32(&mut self) -> Result<f32, NcStatus> {
-        self.interface.deserialize_f32()
+        self.interface.deserialize_f32().into_result()
     }
     /// Reads one typed f64 through the COM implementation.
     pub fn deserialize_f64(&mut self) -> Result<f64, NcStatus> {
-        self.interface.deserialize_f64()
+        self.interface.deserialize_f64().into_result()
     }
 }
 

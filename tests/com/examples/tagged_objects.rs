@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, com_object};
 
 // Contract identity and wire codecs are compiled from examples/schemas/nc/examples/tagged_objects.ncidl.
 #[allow(dead_code, unused_imports)]
@@ -21,12 +21,12 @@ impl Element {
 }
 
 impl IElement for Element {
-    fn id(&self) -> Result<u64, NcStatus> {
-        Ok(self.id)
+    fn id(&self) -> u64 {
+        self.id
     }
 
-    fn kind(&self) -> Result<ElementKind, NcStatus> {
-        Ok(self.kind)
+    fn kind(&self) -> ElementKind {
+        self.kind
     }
 }
 
@@ -43,12 +43,12 @@ impl Document {
 }
 
 impl IDocument for Document {
-    fn root_id(&self) -> Result<u64, NcStatus> {
+    fn root_id(&self) -> u64 {
         self.root.id()
     }
 }
 
-fn describe(selection: Selection) -> Result<(), NcStatus> {
+fn describe(selection: Selection) {
     match selection {
         Selection::Empty => println!("selection is empty"),
         Selection::Element { id, kind } => {
@@ -58,19 +58,16 @@ fn describe(selection: Selection) -> Result<(), NcStatus> {
             println!("selection is document root={root_id}");
         }
     }
-    Ok(())
 }
 
-fn main() -> Result<(), NcStatus> {
+fn main() {
     let root = Element::create_element(1, ElementKind::Root);
     let button = Element::create_element(2, ElementKind::Button);
     let document = Document::create_document(root.clone());
 
     // Generated COM APIs now accept these native values directly. Their
     // checked wire codec is internal to the call boundary.
-    describe(Selection::Element { id: button.id()?, kind: button.kind()? })?;
-    describe(Selection::Document { root_id: document.root_id()? })?;
-    describe(Selection::Empty)?;
-
-    Ok(())
+    describe(Selection::Element { id: button.id(), kind: button.kind() });
+    describe(Selection::Document { root_id: document.root_id() });
+    describe(Selection::Empty);
 }

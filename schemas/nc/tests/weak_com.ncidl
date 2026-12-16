@@ -2,7 +2,7 @@
 /// Test contract with closure distinct from object destruction.
 interface IValue {
     /// Reads only while the domain is open.
-    fn value(&self) -> u32;
+    fn value(&self) -> ComResult<u32, Status>;
     /// Logically closes a retained object without changing COM lifetime.
     fn close(&self);
 }

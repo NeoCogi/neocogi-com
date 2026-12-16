@@ -32,6 +32,7 @@ fn typed_interface_and_value_names_keep_their_supplied_identifier_spans() {
     let definition: syn::ItemTrait = syn::parse_str("\n\n pub trait Counter { fn value(&self) -> Result<u32, ::neocogi_com_sdk::NcStatus>; }").unwrap();
     let expected = definition.ident.span();
     let method = AbiMethod {
+        fallible: false,
         ident: syn::parse_quote!(value),
         doc_attrs: Vec::new(),
         receiver: AbiReceiver::Shared,

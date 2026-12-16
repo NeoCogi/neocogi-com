@@ -47,12 +47,14 @@ impl Format {
     /// Opens a writer through the caller's exact format method borrow.
     #[doc(hidden)]
     pub fn open_serializer(factory: crate::ComRef<'_, ISerializationFormatAbi>, limits: Limits) -> Result<crate::ComBox<ISerializerAbi>, crate::NcStatus> {
-        factory.create_serializer(
-            limits.bytes as u64,
-            u32::try_from(limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            u32::try_from(limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            limits.values as u64,
-        )
+        factory
+            .create_serializer(
+                limits.bytes as u64,
+                u32::try_from(limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+                u32::try_from(limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+                limits.values as u64,
+            )
+            .into_result()
     }
     /// Creates an owning source; the implementation copies input before returning.
     pub fn deserializer(&self, bytes: &[u8]) -> Result<crate::ComBox<IDeserializerAbi>, crate::NcStatus> {
@@ -69,13 +71,15 @@ impl Format {
         if bytes.len() > limits.bytes {
             return Err(crate::NC_E_OUT_OF_RANGE);
         }
-        factory.create_deserializer(
-            crate::NcCopyFromBufferOffset::new(0, bytes),
-            limits.bytes as u64,
-            u32::try_from(limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            u32::try_from(limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            limits.values as u64,
-        )
+        factory
+            .create_deserializer(
+                crate::NcCopyFromBufferOffset::new(0, bytes),
+                limits.bytes as u64,
+                u32::try_from(limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+                u32::try_from(limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+                limits.values as u64,
+            )
+            .into_result()
     }
     /// Writes a complete typed document and copies its committed bytes locally.
     /// On failure, copies matching diagnostics before releasing the writer.
@@ -106,14 +110,14 @@ impl Format {
     }
     /// Checks both output counts before returning the copied committed bytes.
     pub(crate) fn copy_output(output: crate::ComRef<'_, ISerializationOutputAbi>, maximum: usize) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {
-        let native_len = output.byte_len()?;
+        let native_len = output.byte_len().into_result()?;
         neocogi_com::check_buffer_output::<u8>(native_len)?;
         let len = usize::try_from(native_len).map_err(|_| crate::NC_E_OUT_OF_RANGE)?;
         if len > maximum {
             return Err(crate::NC_E_OUT_OF_RANGE);
         }
         let mut bytes = crate::NcOutputBuffer::<u8>::new();
-        let written = usize::try_from(output.copy_to(bytes.output(0, len))?).map_err(|_| crate::NC_E_OUT_OF_RANGE)?;
+        let written = usize::try_from(output.copy_to(bytes.output(0, len)).into_result()?).map_err(|_| crate::NC_E_OUT_OF_RANGE)?;
         if written != len || bytes.len() != len {
             return Err(crate::NC_E_INVALID_ARG);
         }

@@ -23,8 +23,8 @@ mod predicate {
     struct Predicate;
 
     impl IPredicate for Predicate {
-        fn is(&self) -> Result<bool, NcStatus> {
-            Ok(true)
+        fn is(&self) -> bool {
+            true
         }
     }
 
@@ -32,8 +32,8 @@ mod predicate {
     #[test]
     fn interface_predicate_is_not_shadowed_by_a_handle_helper() {
         let owner = ComArc::<IPredicateAbi>::new(Predicate);
-        assert_eq!(owner.is(), Ok(true));
-        assert_eq!(owner.as_com_ref().is(), Ok(true));
+        assert!(owner.is());
+        assert!(owner.as_com_ref().is());
     }
 }
 
@@ -69,35 +69,36 @@ impl Drop for Toggle {
 }
 
 impl contract::IWidget for Toggle {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(self.value.get())
+    fn value(&self) -> u32 {
+        self.value.get()
     }
-    fn button(&self) -> Result<ComArc<IButtonAbi>, NcStatus> {
-        Ok(ComArc::new(Toggle {
+    fn button(&self) -> ComArc<IButtonAbi> {
+        ComArc::new(Toggle {
             value: Cell::new(self.value.get()),
             drops: Rc::new(Cell::new(0)),
-        }))
+        })
     }
 }
 
 impl IAudit for Toggle {
     /// Reads the same implementation value through the sibling interface table.
-    fn active(&self) -> Result<bool, NcStatus> {
-        Ok(self.value.get() != 0)
+    fn active(&self) -> bool {
+        self.value.get() != 0
     }
 }
 
 impl IButton for Toggle {
-    fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+    fn set_value(&self, value: u32) {
         self.value.set(value);
-        Ok(())
     }
 }
 
 impl IToggle for Toggle {
-    fn copy_value(&self, source: ComRef<'_, contract::IWidgetAbi>) -> Result<(), NcStatus> {
-        self.value.set(source.value()?);
-        Ok(())
+    fn copy_value(&self, source: ComRef<'_, contract::IWidgetAbi>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+        neocogi_com_sdk::ComResult::from_fn(|| {
+            self.value.set(source.value());
+            Ok(())
+        })
     }
 }
 
@@ -111,22 +112,22 @@ fn inherited_methods_and_queries_share_one_allocation() {
     let toggle = unknown.query::<IToggleAbi>().unwrap();
     let button = toggle.query::<IButtonAbi>().unwrap();
     let widget = toggle.query::<contract::IWidgetAbi>().unwrap();
-    assert_eq!(toggle.value(), Ok(7));
-    toggle.set_value(19).unwrap();
-    assert_eq!(widget.value(), Ok(19));
-    assert_eq!(button.value(), Ok(19));
+    assert_eq!(toggle.value(), 7);
+    toggle.set_value(19);
+    assert_eq!(widget.value(), 19);
+    assert_eq!(button.value(), 19);
     let source = ComArc::<contract::IWidgetAbi>::new(Toggle {
         value: Cell::new(23),
         drops: Rc::new(Cell::new(0)),
     });
-    toggle.copy_value(source.as_com_ref()).unwrap();
-    assert_eq!(toggle.button().unwrap().value(), Ok(23));
+    toggle.copy_value(source.as_com_ref()).into_result().unwrap();
+    assert_eq!(toggle.button().value(), 23);
     assert_eq!(widget.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
     assert_eq!(button.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
     assert_eq!(widget.as_raw(), button.query::<contract::IWidgetAbi>().unwrap().as_raw());
     assert_eq!(Toggle::COM_INTERFACE_COUNT, 6);
     let audit = toggle.query::<IAuditAbi>().unwrap();
-    assert_eq!(audit.active(), Ok(true));
+    assert!(audit.active());
     assert_eq!(audit.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
     drop(audit);
     // Independent physical base projections advertise their own exact identity.
@@ -173,8 +174,8 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
         }
         let button = owner.query::<IButtonAbi>().unwrap();
         assert_eq!(selected, button.as_raw().vtable.cast());
-        button.set_value(index as u32 + 1).unwrap();
-        assert_eq!(owner.query::<contract::IWidgetAbi>().unwrap().value(), Ok(index as u32 + 1));
+        button.set_value(index as u32 + 1);
+        assert_eq!(owner.query::<contract::IWidgetAbi>().unwrap().value(), index as u32 + 1);
         assert_eq!(button.as_raw().object, owner.as_raw().object);
     }
     drop(owner);
@@ -234,9 +235,9 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
         assert_eq!(unsafe { *(*projection.vtable).interface_id }, identity);
     }
     assert_ne!(toggle.as_raw().vtable.cast::<()>(), button.as_raw().vtable.cast::<()>());
-    assert_eq!(toggle.value(), Ok(41));
-    assert_eq!(button.value(), Ok(41));
-    assert_eq!(widget.value(), Ok(41));
+    assert_eq!(toggle.value(), 41);
+    assert_eq!(button.value(), 41);
+    assert_eq!(widget.value(), 41);
     // Only the common lifetime header precedes Rust state;
     // adding interface projections contributes no per-object fields.
     let root = ComArc::<IUnknown>::new(Toggle::default());
@@ -253,7 +254,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
 mod pair_inputs {
     use std::{cell::Cell, rc::Rc};
     use super::Toggle;
-    use neocogi_com_sdk::{com_object, ComArc, ComRaw, ComRef, IUnknown, NcStatus};
+    use neocogi_com_sdk::{com_object, ComArc, ComRaw, ComRef, IUnknown};
 
     #[allow(unused_imports)]
     pub use fixture_inheritance::{
@@ -270,9 +271,9 @@ mod pair_inputs {
         calls: Rc<Cell<usize>>,
     }
     impl IAcceptPair for Receiver {
-        fn accept(&self, value: ComRef<'_, IUnknown>) -> Result<bool, NcStatus> {
+        fn accept(&self, value: ComRef<'_, IUnknown>) -> bool {
             self.calls.set(self.calls.get() + 1);
-            Ok(value.as_raw() == self.expected)
+            value.as_raw() == self.expected
         }
     }
 
@@ -285,7 +286,7 @@ mod pair_inputs {
             calls: calls.clone(),
         });
 
-        assert_eq!(receiver.accept(owner.as_com_ref()), Ok(true));
+        assert!(receiver.accept(owner.as_com_ref()));
         assert_eq!(calls.get(), 1);
     }
 }

@@ -2,9 +2,7 @@
 
 #[path = "../support/notification_channel.rs"]
 mod notification_channel;
-use neocogi_com_sdk::{
-    RuntimeHandle, RegisteredPlugin, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NC_E_BUSY, guid_from_qualified_name,
-};
+use neocogi_com_sdk::{ComResult, RuntimeHandle, RegisteredPlugin, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NC_E_BUSY, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc_with_context, save_arc};
 use neocogi_com_sdk::serialization::{Format, ISerializationPluginAbi, Limits};
 use neocogi_com_sdk::NcValueRef;
@@ -24,64 +22,85 @@ fn main(runtime: RuntimeHandle) {
     let factory = plugin.acquire_root::<ExampleFactoryAbi>().expect("compatible example factory");
     {
         let compositions = factory.query::<ICompositionFactoryAbi>().unwrap();
-        let before = compositions.destroyed_widgets().unwrap();
-        let mut mount = compositions.composition().unwrap();
+        let before = compositions.destroyed_widgets();
+        let mut mount = compositions.composition();
         {
-            let widget = mount.widget().unwrap();
-            assert_eq!(widget.extent().unwrap(), Extent { width: 8, height: 6 });
+            let widget = mount.widget();
+            assert_eq!(widget.extent(), Extent { width: 8, height: 6 });
         }
         let changed = Extent { width: 13, height: 9 };
         {
-            let mut widget = mount.widget_mut().unwrap();
-            widget.as_com_mut().set_extent(changed).unwrap();
+            let mut widget = mount.widget_mut();
+            widget.as_com_mut().set_extent(changed);
         }
-        assert_eq!(mount.widget().unwrap().extent().unwrap(), changed);
-        assert_eq!(compositions.destroyed_widgets().unwrap(), before);
+        assert_eq!(mount.widget().extent(), changed);
+        assert_eq!(compositions.destroyed_widgets(), before);
         drop(mount);
-        assert_eq!(compositions.destroyed_widgets().unwrap(), before + 1);
+        assert_eq!(compositions.destroyed_widgets(), before + 1);
     }
 
     let (queue, messages) = notification_channel::channel();
     let binding = neocogi_example_com_host::contracts::ExtentBinding::Observed(queue.clone());
     let object = factory
         .create(Extent { width: 20, height: 10 }, NcValueRef::new(&binding).unwrap())
+        .into_result()
         .expect("typed object construction");
-    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))), Ok(()));
+    assert_eq!(
+        ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))),
+        ComResult::Ok(())
+    );
     let first = NcString::from_utf8_str("initial caption");
     let second = NcString::from_utf8_str("replacement caption");
-    object.set_caption(neocogi_com_sdk::ComOption::Some(first.as_com_ref())).unwrap();
+    object.set_caption(neocogi_com_sdk::ComOption::Some(first.as_com_ref())).into_result().unwrap();
     let alias = object.clone();
     let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
         // An independent owner can call the implementation, but it cannot replace the
         // caption while the callback holds a shared borrow of the field.
-        assert_eq!(alias.set_caption(neocogi_com_sdk::ComOption::Some(second.as_com_ref())), Err(NC_E_BUSY));
-        assert_eq!(alias.extent(), Ok(Extent { width: 20, height: 10 }));
+        assert_eq!(
+            alias.set_caption(neocogi_com_sdk::ComOption::Some(second.as_com_ref())),
+            ComResult::Err(NC_E_BUSY)
+        );
+        assert_eq!(alias.extent(), Extent { width: 20, height: 10 });
         Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption).unwrap().to_string().unwrap()
     })
+    .into_result()
     .unwrap();
     assert_eq!(caption, "initial caption");
-    alias.set_caption(neocogi_com_sdk::ComOption::Some(second.as_com_ref())).unwrap();
-    let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption).unwrap().to_string().unwrap()).unwrap();
+    alias.set_caption(neocogi_com_sdk::ComOption::Some(second.as_com_ref())).into_result().unwrap();
+    let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
+        Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption)
+            .unwrap()
+            .to_string()
+            .unwrap()
+    })
+    .into_result()
+    .unwrap();
     assert_eq!(caption, "replacement caption");
-    alias.set_caption(neocogi_com_sdk::ComOption::None).unwrap();
-    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))), Ok(()));
+    alias.set_caption(neocogi_com_sdk::ComOption::None).into_result().unwrap();
+    assert_eq!(
+        ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))),
+        ComResult::Ok(())
+    );
     // Exercise optional-owner absence and grouped publication across the loaded image.
     let mut has_area = neocogi_com_sdk::NcOutputBuffer::new();
     let mut orientation = neocogi_com_sdk::NcOutputBuffer::new();
-    assert!(matches!(object.layout_info(has_area.output(0, 1), orientation.output(0, 2)), Ok(neocogi_com_sdk::ComOption::None)));
+    assert!(matches!(
+        object.layout_info(has_area.output(0, 1), orientation.output(0, 2)),
+        ComResult::Ok(neocogi_com_sdk::ComOption::None)
+    ));
     assert_eq!(has_area.as_slice(), [true]);
     assert_eq!(orientation.as_slice(), [false, true]);
     drop(alias);
 
-    object.resize(Extent { width: 44, height: 31 }).expect("replace dimensions");
-    let extent = object.extent().expect("inherited interface call");
+    object.resize(Extent { width: 44, height: 31 }).into_result().expect("replace dimensions");
+    let extent = object.extent();
     assert_eq!(extent, Extent { width: 44, height: 31 });
     // This assertion runs with independently selected compilers, private-layout
     // randomization, LTO and panic profiles. Native enum layout never crosses COM.
     let mut reports = neocogi_com_sdk::NcOutputBuffer::new();
-    assert_eq!(object.reports(reports.output(0, 3)).unwrap(), 2);
+    assert_eq!(object.reports(reports.output(0, 3)).into_result().unwrap(), 2);
     assert_eq!(reports.as_slice(), [ExtentReport::Current { extent, usable: true }, ExtentReport::Empty]);
-    assert_eq!(object.reports(reports.output(0, 0)).unwrap(), 2);
+    assert_eq!(object.reports(reports.output(0, 0)).into_result().unwrap(), 2);
     assert!(reports.is_empty(), "a size query must not publish an uninitialized tail");
     let message = messages.try_recv().unwrap();
     let origin = message.source;
@@ -91,19 +110,19 @@ fn main(runtime: RuntimeHandle) {
     // A promotion crosses from the host's weak protocol into plugin-owned storage.
     let weak = object.downgrade();
     let promoted = weak.upgrade().unwrap().expect("live plugin object");
-    assert_eq!(promoted.extent().unwrap(), extent);
+    assert_eq!(promoted.extent(), extent);
     drop(promoted);
     let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
     register_constructors(&mut registry, &plugin);
     let context = queue.query::<IUnknown>().unwrap();
     for name in [b"ncb".as_slice(), b"json".as_slice()] {
-        let format = Format::new(formats.format(NcCopyFromBufferOffset::new(0, name)).unwrap(), Limits::default());
+        let format = Format::new(formats.format(NcCopyFromBufferOffset::new(0, name)).into_result().unwrap(), Limits::default());
         let limits = GraphLimits::default();
         let saved = save_arc(&format, &registry, &object, limits).unwrap();
         let restored = restore_arc_with_context::<ExampleObjectAbi>(&format, &registry, &saved, Some(&context), limits).unwrap();
-        assert_eq!(restored.extent().unwrap(), extent);
+        assert_eq!(restored.extent(), extent);
         assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), saved);
-        restored.resize(Extent { width: 45, height: 32 }).unwrap();
+        restored.resize(Extent { width: 45, height: 32 }).into_result().unwrap();
         let message = messages.try_recv().unwrap();
         assert!(message.source.same_object(&restored.downgrade()));
         assert_eq!((message.extent.width, message.extent.height), (45, 32));

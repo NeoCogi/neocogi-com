@@ -22,9 +22,9 @@ struct Arrays {
     calls: Arc<AtomicUsize>,
 }
 impl IArrays for Arrays {
-    fn accept(&self, values: [(); 65536]) -> Result<u32, NcStatus> {
+    fn accept(&self, values: [(); 65536]) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(values.len() as u32)
+        neocogi_com_sdk::ComResult::Ok(values.len() as u32)
     }
 }
 
@@ -36,8 +36,8 @@ struct Probe {
     drops: Arc<AtomicUsize>,
 }
 impl IProbe for Probe {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(7)
+    fn value(&self) -> u32 {
+        7
     }
 }
 impl Drop for Probe {
@@ -82,7 +82,7 @@ fn borrowed_array_acquisition_releases_every_failed_owner_and_retains_success() 
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     for value in &acquired {
-        assert_eq!(value.owner.value().unwrap(), 7);
+        assert_eq!(value.owner.value(), 7);
     }
     drop(acquired);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -152,7 +152,7 @@ unsafe impl ComValue for StorageUnit {
 /// Keep raw-test temporaries out of the caller while measuring the safe caller.
 #[inline(never)]
 fn generated_safe_call(object: &ComArc<IArraysAbi>) {
-    assert_eq!(object.accept([(); 65536]).unwrap(), 65536);
+    assert_eq!(object.accept([(); 65536]).into_result().unwrap(), 65536);
 }
 
 #[cfg(not(miri))]
@@ -163,7 +163,7 @@ fn generated_raw_calls(object: &ComArc<IArraysAbi>, wire: &ValueArray<u8, 65536>
     let mut output = core::mem::MaybeUninit::uninit();
     // SAFETY: exact initialized raw array and matching output slot.
     assert_eq!(unsafe { ((*raw.vtable).accept)(raw.object, *wire, output.as_mut_ptr()) }, NC_OK);
-    assert_eq!(unsafe { output.assume_init() }, 65536);
+    assert_eq!(unsafe { output.assume_init_read().take() }, Ok(65536));
     for index in [0, 32768, 65535] {
         let mut invalid = *wire;
         invalid.elements[index] = 1;

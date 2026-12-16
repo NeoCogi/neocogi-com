@@ -24,17 +24,17 @@ fn metadata_diamond_order_and_independent_com_calls() {
         r#"
         mod producer; mod consumer;
         #[neocogi_com_sdk::com_object(producer::Leaf)] struct Probe;
-        impl producer::Base for Probe { fn base(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(11) } }
+        impl producer::Base for Probe { fn base(&self) -> u32 { 11 } }
         impl producer::Left for Probe {
-            fn left(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(22) }
-            fn get(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(23) }
+            fn left(&self) -> u32 { 22 }
+            fn get(&self) -> u32 { 23 }
         }
         impl producer::Right for Probe {
-            fn get(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(32) }
-            fn right(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(33) }
+            fn get(&self) -> u32 { 32 }
+            fn right(&self) -> u32 { 33 }
         }
         impl producer::Leaf for Probe {
-            fn echo(&self, value: producer::Zeta) -> Result<producer::Zeta,neocogi_com_sdk::NcStatus> { Ok(value) }
+            fn echo(&self, value: producer::Zeta) -> producer::Zeta { value }
         }
         #[test] fn metadata_and_calls() {
             use consumer::{BaseAbi,LeftAbi,RightAbi,LeafAbi};
@@ -63,13 +63,13 @@ fn metadata_diamond_order_and_independent_com_calls() {
             assert_eq!(producer::ABI_FINGERPRINT,consumer::ABI_FINGERPRINT);
             let owner=::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Probe);
             let leaf=owner.query::<LeafAbi>().unwrap();
-            assert_eq!(leaf.base().unwrap(),11);
-            assert_eq!(leaf.left().unwrap(),22);
-            assert_eq!(owner.query::<LeftAbi>().unwrap().get().unwrap(),23);
+            assert_eq!(leaf.base(),11);
+            assert_eq!(leaf.left(),22);
+            assert_eq!(owner.query::<LeftAbi>().unwrap().get(),23);
             let right=owner.query::<RightAbi>().unwrap();
-            assert_eq!(right.get().unwrap(),32);
-            assert_eq!(right.right().unwrap(),33);
-            assert_eq!(leaf.echo(consumer::Zeta { nested: consumer::Alpha { value: 47 } }).unwrap().nested.value,47);
+            assert_eq!(right.get(),32);
+            assert_eq!(right.right(),33);
+            assert_eq!(leaf.echo(consumer::Zeta { nested: consumer::Alpha { value: 47 } }).nested.value,47);
         }
     "#,
     )
@@ -106,8 +106,8 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
         };
         writeln!(schema, "interface I{parent} {{ {method} }}").unwrap();
         let implementation = match parent {
-            0 => "fn first(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(17) }",
-            383 => "fn last(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(42) }",
+            0 => "fn first(&self) -> u32 { 17 }",
+            383 => "fn last(&self) -> u32 { 42 }",
             _ => "",
         };
         writeln!(implementations, "impl I{parent} for Implementation {{ {implementation} }}").unwrap();
@@ -129,8 +129,8 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
             assert_eq!(WideAbi::INTERFACE_CHAIN.len(), {wide});
             let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Implementation);
             let wide = owner.query::<WideAbi>().unwrap();
-            assert_eq!(wide.first(), Ok(17));
-            assert_eq!(wide.query::<I383Abi>().unwrap().last(), Ok(42));
+            assert_eq!(wide.first(), 17);
+            assert_eq!(wide.query::<I383Abi>().unwrap().last(), 42);
             assert_eq!(wide.query::<ExtraAbi>().unwrap().as_raw().object, wide.as_raw().object);
         }}
         "#,

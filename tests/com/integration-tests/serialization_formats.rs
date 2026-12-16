@@ -1,6 +1,6 @@
 //! Format selection crosses COM; typed values never depend on a format's Rust storage.
 use neocogi_com_serialization::ncb as binary;
-use neocogi_com_sdk::{ComDeserialize, ComSerialize, NcStatus, NC_E_INVALID_ARG, NcCopyFromBufferOffset, NcOutputWriter};
+use neocogi_com_sdk::{ComResult, ComDeserialize, ComSerialize, NcStatus, NC_E_INVALID_ARG, NcCopyFromBufferOffset, NcOutputWriter};
 use neocogi_com_sdk::serialization::*;
 use binary::{NcbSerializer, NcbDeserializer};
 use serde_json::Value;
@@ -52,24 +52,24 @@ fn owning_ncb_probes_one_live_variant_frame() {
     let bytes = format.serialize(&Value::Second(23)).unwrap();
     let mut source = format.deserializer(&bytes).unwrap();
     let mut view = source.as_com_mut();
-    view.enter_value().unwrap();
-    assert_eq!(view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), false), Ok(false));
-    assert_eq!(view.variant_is(1, NcCopyFromBufferOffset::new(0, b"Second"), true), Ok(true));
-    view.enter_value().unwrap();
-    assert_eq!(view.deserialize_u8(), Ok(23));
-    view.leave_value().unwrap();
-    view.leave_value().unwrap();
-    view.finish().unwrap();
+    view.enter_value().into_result().unwrap();
+    assert_eq!(view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), false), ComResult::Ok(false));
+    assert_eq!(view.variant_is(1, NcCopyFromBufferOffset::new(0, b"Second"), true), ComResult::Ok(true));
+    view.enter_value().into_result().unwrap();
+    assert_eq!(view.deserialize_u8(), ComResult::Ok(23));
+    view.leave_value().into_result().unwrap();
+    view.leave_value().into_result().unwrap();
+    view.finish().into_result().unwrap();
 
     let mut source = format.deserializer(&format.serialize(&Value::First).unwrap()).unwrap();
     assert_eq!(
         source.as_com_mut().variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), false),
-        Err(NC_E_INVALID_ARG)
+        ComResult::Err(NC_E_INVALID_ARG)
     );
     let failure = Error::capture(NC_E_INVALID_ARG, &source);
     assert_eq!(failure.byte_offset, Some(4));
     assert_eq!(failure.message, "no active value");
-    assert_eq!(source.as_com_mut().enter_value(), Err(NC_E_INVALID_ARG));
+    assert_eq!(source.as_com_mut().enter_value(), ComResult::Err(NC_E_INVALID_ARG));
     assert_eq!(Error::capture(NC_E_INVALID_ARG, &source), failure);
 }
 
@@ -77,25 +77,28 @@ fn owning_ncb_probes_one_live_variant_frame() {
 #[test]
 fn output_is_committed_once_and_session_failures_are_terminal() {
     let mut writer = NcbSerializer::create(Limits::default()).unwrap();
-    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
     let mut capability = writer.as_com_mut();
-    capability.serialize_u32(7).unwrap();
-    capability.finish().unwrap();
-    assert_eq!(capability.finish(), Err(NC_E_INVALID_ARG));
-    assert_eq!(capability.serialize_u8(3), Err(NC_E_INVALID_ARG));
+    capability.serialize_u32(7).into_result().unwrap();
+    capability.finish().into_result().unwrap();
+    assert_eq!(capability.finish(), ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(capability.serialize_u8(3), ComResult::Err(NC_E_INVALID_ARG));
     let output = writer.query_ref::<ISerializationOutputAbi>().unwrap();
     let mut short = neocogi_com_sdk::NcOutputBuffer::<u8>::new();
-    assert!(output.copy_to(short.output(0, 1)).is_err());
+    assert!(output.copy_to(short.output(0, 1)).into_result().is_err());
     assert!(short.is_empty());
     let mut full = neocogi_com_sdk::NcOutputBuffer::<u8>::new();
-    output.copy_to(full.output(0, output.byte_len().unwrap() as usize)).unwrap();
+    output
+        .copy_to(full.output(0, output.byte_len().into_result().unwrap() as usize))
+        .into_result()
+        .unwrap();
     assert_eq!(full.as_slice(), binary::to_vec(&7u32).unwrap());
     let mut poisoned = NcbSerializer::create(Limits::default()).unwrap();
     let mut capability = poisoned.as_com_mut();
-    capability.write_sequence(1).unwrap();
-    assert_eq!(capability.finish(), Err(NC_E_INVALID_ARG));
-    assert_eq!(capability.serialize_u8(3), Err(NC_E_INVALID_ARG));
-    assert!(poisoned.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+    capability.write_sequence(1).into_result().unwrap();
+    assert_eq!(capability.finish(), ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(capability.serialize_u8(3), ComResult::Err(NC_E_INVALID_ARG));
+    assert!(poisoned.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
 }
 
 /// The constructor copies its input; later mutations of the caller's bytes cannot change it.
@@ -107,19 +110,20 @@ fn source_owns_input_and_checks_raw_outputs_and_terminal_errors() {
     bytes.fill(0xff);
     assert!(!Deserializer::new(source.as_com_mut()).deserialize::<bool>().unwrap());
     let mut capability = source.as_com_mut();
-    assert_eq!(capability.enter_value(), Err(NC_E_INVALID_ARG));
+    assert_eq!(capability.enter_value(), ComResult::Err(NC_E_INVALID_ARG));
     let invalid = binary::to_vec(&2u8).unwrap();
     let mut source = format.deserializer(&invalid).unwrap();
     let mut capability = source.as_com_mut();
-    capability.enter_value().unwrap();
+    capability.enter_value().into_result().unwrap();
     let raw = capability.as_raw();
-    let mut output = 0xabu8;
+    let mut output = neocogi_com_sdk::NcMethodResult::ok(0xabu8);
     // SAFETY: live source/table and a real initialized output slot. Invalid bool
-    // bytes are ordinary readable storage; failure must leave output untouched.
+    // bytes in the document cause a delivered application error.
     let status = unsafe { ((*raw.vtable).deserialize_bool)(raw.object, &mut output) };
-    assert_eq!(status, NC_E_INVALID_ARG);
-    assert_eq!(output, 0xab);
-    assert_eq!(capability.deserialize_u8(), Err(NC_E_INVALID_ARG));
+    assert_eq!(status, neocogi_com_sdk::NC_OK);
+    // SAFETY: native success initialized the selected status payload.
+    assert_eq!(unsafe { output.take() }, Err(NC_E_INVALID_ARG));
+    assert_eq!(capability.deserialize_u8(), ComResult::Err(NC_E_INVALID_ARG));
 }
 
 /// Leaving a source value validates every counted representation, including empty ones.
@@ -131,20 +135,20 @@ fn source_containers_complete_at_value_leave() {
             let bytes = binary::to_vec(&vec![(); count]).unwrap();
             let mut source = NcbDeserializer::create(bytes, Limits::default()).unwrap();
             let mut capability = source.as_com_mut();
-            capability.enter_value().unwrap();
+            capability.enter_value().into_result().unwrap();
             let encoded = match shape {
                 "record" => capability.read_record(1),
                 "sequence" => capability.read_sequence(),
                 "map" => capability.read_map(),
                 _ => unreachable!(),
             };
-            assert_eq!(encoded, Ok(count as u32));
+            assert_eq!(encoded, ComResult::Ok(count as u32));
             if count == 0 {
-                capability.leave_value().unwrap();
-                capability.finish().unwrap();
+                capability.leave_value().into_result().unwrap();
+                capability.finish().into_result().unwrap();
             } else {
-                assert_eq!(capability.leave_value(), Err(NC_E_INVALID_ARG), "unconsumed {shape}");
-                assert_eq!(capability.finish(), Err(NC_E_INVALID_ARG));
+                assert_eq!(capability.leave_value(), ComResult::Err(NC_E_INVALID_ARG), "unconsumed {shape}");
+                assert_eq!(capability.finish(), ComResult::Err(NC_E_INVALID_ARG));
             }
         }
     }
@@ -245,299 +249,302 @@ fn text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus> {
     std::str::from_utf8(value.as_slice()).map_err(|_| NC_E_INVALID_ARG)
 }
 impl ISerializer for JsonWriter {
-    fn serialize_unit(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_unit(&mut self) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_bool(&mut self, value: ::core::primitive::bool) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.store(Value::Bool(value))
+    fn serialize_bool(&mut self, value: ::core::primitive::bool) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.store(Value::Bool(value)).into()
     }
-    fn serialize_u8(&mut self, _value: ::core::primitive::u8) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_u8(&mut self, _value: ::core::primitive::u8) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_u16(&mut self, _value: ::core::primitive::u16) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_u16(&mut self, _value: ::core::primitive::u16) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_u32(&mut self, value: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.store(Value::from(value))
+    fn serialize_u32(&mut self, value: ::core::primitive::u32) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.store(Value::from(value)).into()
     }
-    fn serialize_u64(&mut self, _value: ::core::primitive::u64) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_u64(&mut self, _value: ::core::primitive::u64) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_i8(&mut self, _value: ::core::primitive::i8) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_i8(&mut self, _value: ::core::primitive::i8) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_i16(&mut self, _value: ::core::primitive::i16) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_i16(&mut self, _value: ::core::primitive::i16) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_i32(&mut self, _value: ::core::primitive::i32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_i32(&mut self, _value: ::core::primitive::i32) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_i64(&mut self, _value: ::core::primitive::i64) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_i64(&mut self, _value: ::core::primitive::i64) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_f32(&mut self, _value: ::core::primitive::f32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_f32(&mut self, _value: ::core::primitive::f32) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_f64(&mut self, _value: ::core::primitive::f64) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn serialize_f64(&mut self, _value: ::core::primitive::f64) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn serialize_string(
-        &mut self,
-        value: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
-    ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn serialize_string(&mut self, value: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         match text(value) {
-            Ok(value) => self.store(Value::String(value.to_owned())),
-            Err(_) => self.reject(),
+            Ok(value) => self.store(Value::String(value.to_owned())).into(),
+            Err(_) => self.reject().into(),
         }
     }
-    fn write_option(&mut self, _present: ::core::primitive::bool) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn write_option(&mut self, _present: ::core::primitive::bool) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn write_record(&mut self, fields: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn write_record(&mut self, fields: ::core::primitive::u32) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         if matches!(self.state, JsonWrite::Ready) {
             self.state = if fields == 0 {
                 JsonWrite::Complete(Value::Object(serde_json::Map::new()))
             } else {
                 JsonWrite::Record { expected: fields, fields: BTreeMap::new(), selected: None }
             };
-            Ok(())
+            ComResult::Ok(())
         } else {
-            self.reject()
+            self.reject().into()
         }
     }
-    fn field(&mut self, name: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn field(&mut self, name: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         let name = match text(name) {
             Ok(name) => name,
-            Err(_) => return self.reject(),
+            Err(_) => return self.reject().into(),
         };
         if let JsonWrite::Record { expected, fields, selected } = &mut self.state {
             if selected.is_none() && fields.len() < *expected as usize && !fields.contains_key(name) {
                 *selected = Some(name.to_owned());
-                return Ok(());
+                return ComResult::Ok(());
             }
         }
-        self.reject()
+        self.reject().into()
     }
-    fn write_sequence(&mut self, _length: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn write_sequence(&mut self, _length: ::core::primitive::u32) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn write_map(&mut self, _pairs: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn write_map(&mut self, _pairs: ::core::primitive::u32) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn write_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
+    fn write_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<(), NcStatus> {
         if matches!(self.state, JsonWrite::Ready) && !has_payload {
             if let Ok(name) = text(name) {
                 self.state = JsonWrite::Complete(Value::String(name.to_owned()));
-                return Ok(());
+                return ComResult::Ok(());
             }
         }
-        self.reject()
+        self.reject().into()
     }
     fn fail(
         &mut self,
         _status: ::neocogi_com_sdk::NcStatus,
         _message: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
-    ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    ) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn finish(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn finish(&mut self) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         let state = std::mem::replace(&mut self.state, JsonWrite::Failed);
         if let JsonWrite::Complete(fields) = state {
             self.state = JsonWrite::Finished(serde_json::to_vec(&fields).unwrap());
-            Ok(())
+            ComResult::Ok(())
         } else {
-            self.reject()
+            self.reject().into()
         }
     }
 }
 impl IDeserializer for JsonReader {
-    fn enter_value(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn enter_value(&mut self) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         match (&self.state, self.depth) {
             (JsonRead::Ready(_) | JsonRead::Variant(_), 0) | (JsonRead::Record { selected: Some(_), .. }, 1) => {
                 self.depth += 1;
-                Ok(())
+                ComResult::Ok(())
             }
-            _ => self.reject(),
+            _ => self.reject().into(),
         }
     }
-    fn leave_value(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn leave_value(&mut self) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         if self.string.is_some() {
-            return self.reject();
+            return self.reject().into();
         }
         match (&self.state, self.depth) {
             (JsonRead::Record { fields, selected: None }, 1) if fields.is_empty() => {
                 self.state = JsonRead::Complete;
                 self.depth = 0;
-                Ok(())
+                ComResult::Ok(())
             }
             (JsonRead::Complete, 1) | (JsonRead::Record { selected: None, .. }, 2) => {
                 self.depth -= 1;
-                Ok(())
+                ComResult::Ok(())
             }
-            _ => self.reject(),
+            _ => self.reject().into(),
         }
     }
-    fn deserialize_unit(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_unit(&mut self) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_bool(&mut self) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
-        match self.scalar()? {
+    fn deserialize_bool(&mut self) -> ComResult<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
+        ComResult::from_fn(|| match self.scalar()? {
             Value::Bool(value) => Ok(value),
             _ => self.reject(),
-        }
+        })
     }
-    fn deserialize_u8(&mut self) -> ::core::result::Result<::core::primitive::u8, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_u8(&mut self) -> ComResult<::core::primitive::u8, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_u16(&mut self) -> ::core::result::Result<::core::primitive::u16, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_u16(&mut self) -> ComResult<::core::primitive::u16, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_u32(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        match self.scalar()?.as_u64().and_then(|value| u32::try_from(value).ok()) {
+    fn deserialize_u32(&mut self) -> ComResult<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        ComResult::from_fn(|| match self.scalar()?.as_u64().and_then(|value| u32::try_from(value).ok()) {
             Some(value) => Ok(value),
             None => self.reject(),
-        }
+        })
     }
-    fn deserialize_u64(&mut self) -> ::core::result::Result<::core::primitive::u64, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_u64(&mut self) -> ComResult<::core::primitive::u64, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_i8(&mut self) -> ::core::result::Result<::core::primitive::i8, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_i8(&mut self) -> ComResult<::core::primitive::i8, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_i16(&mut self) -> ::core::result::Result<::core::primitive::i16, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_i16(&mut self) -> ComResult<::core::primitive::i16, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_i32(&mut self) -> ::core::result::Result<::core::primitive::i32, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_i32(&mut self) -> ComResult<::core::primitive::i32, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_i64(&mut self) -> ::core::result::Result<::core::primitive::i64, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_i64(&mut self) -> ComResult<::core::primitive::i64, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_f32(&mut self) -> ::core::result::Result<::core::primitive::f32, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_f32(&mut self) -> ComResult<::core::primitive::f32, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn deserialize_f64(&mut self) -> ::core::result::Result<::core::primitive::f64, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn deserialize_f64(&mut self) -> ComResult<::core::primitive::f64, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn string_len(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        match self.scalar()? {
+    fn string_len(&mut self) -> ComResult<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        ComResult::from_fn(|| match self.scalar()? {
             Value::String(value) => {
                 let len = value.len() as u32;
                 self.string = Some(value);
                 Ok(len)
             }
             _ => self.reject(),
-        }
+        })
     }
     fn copy_string(
         &mut self,
         output: ::neocogi_com_sdk::NcOutputWriter<'_, ::core::primitive::u8>,
-    ) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        let Some(value) = self.string.take() else {
-            return self.reject();
-        };
-        let mut output = output;
-        if output.offset() != 0 || output.remaining() < value.len() {
-            return self.reject();
-        }
-        output.extend_from_slice(value.as_bytes())?;
-        Ok(value.len() as u32)
+    ) -> ComResult<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        ComResult::from_fn(|| {
+            let Some(value) = self.string.take() else {
+                return self.reject();
+            };
+            let mut output = output;
+            if output.offset() != 0 || output.remaining() < value.len() {
+                return self.reject();
+            }
+            output.extend_from_slice(value.as_bytes())?;
+            Ok(value.len() as u32)
+        })
     }
-    fn read_option(&mut self) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn read_option(&mut self) -> ComResult<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn read_record(&mut self, maximum: ::core::primitive::u32) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+    fn read_record(&mut self, maximum: ::core::primitive::u32) -> ComResult<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
         let state = std::mem::replace(&mut self.state, JsonRead::Failed);
         if self.depth == 1 {
             if let JsonRead::Ready(fields) = state {
                 let count = fields.len();
                 if count <= maximum as usize {
                     self.state = JsonRead::Record { fields, selected: None };
-                    return Ok(count as u32);
+                    return ComResult::Ok(count as u32);
                 }
             }
         }
-        self.reject()
+        self.reject().into()
     }
     fn field(
         &mut self,
         name: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
-    ) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
+    ) -> ComResult<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
         let name = match text(name) {
             Ok(name) => name,
-            Err(_) => return self.reject(),
+            Err(_) => return self.reject().into(),
         };
         if self.depth == 1 {
             if let JsonRead::Record { fields, selected } = &mut self.state {
                 if selected.is_none() {
                     *selected = fields.remove(name);
-                    return Ok(selected.is_some());
+                    return ComResult::Ok(selected.is_some());
                 }
             }
         }
-        self.reject()
+        self.reject().into()
     }
-    fn read_sequence(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn read_sequence(&mut self) -> ComResult<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn read_map(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    fn read_map(&mut self) -> ComResult<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
-        if self.depth == 1 {
-            if let JsonRead::Variant(selected) = &self.state {
-                if selected == text(name)? {
-                    if has_payload {
-                        return self.reject();
+    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<bool, NcStatus> {
+        ComResult::from_fn(|| {
+            if self.depth == 1 {
+                if let JsonRead::Variant(selected) = &self.state {
+                    if selected == text(name)? {
+                        if has_payload {
+                            return self.reject();
+                        }
+                        self.state = JsonRead::Complete;
+                        return Ok(true);
                     }
-                    self.state = JsonRead::Complete;
-                    return Ok(true);
+                    return Ok(false);
                 }
-                return Ok(false);
             }
-        }
-        self.reject()
+            self.reject()
+        })
     }
     fn fail(
         &mut self,
         _status: ::neocogi_com_sdk::NcStatus,
         _message: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
-    ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
+    ) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject().into()
     }
-    fn finish(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn finish(&mut self) -> ComResult<(), ::neocogi_com_sdk::NcStatus> {
         if self.depth == 0 && matches!(self.state, JsonRead::Complete) {
             self.state = JsonRead::Finished;
-            Ok(())
+            ComResult::Ok(())
         } else {
-            self.reject()
+            self.reject().into()
         }
     }
 }
 
 impl ISerializationOutput for JsonWriter {
-    fn byte_len(&self) -> Result<u64, NcStatus> {
+    fn byte_len(&self) -> ComResult<u64, NcStatus> {
         if let JsonWrite::Finished(bytes) = &self.state {
-            Ok(bytes.len() as u64)
+            ComResult::Ok(bytes.len() as u64)
         } else {
-            Err(NC_E_INVALID_ARG)
+            ComResult::Err(NC_E_INVALID_ARG)
         }
     }
-    fn copy_to(&self, mut output: NcOutputWriter<'_, u8>) -> Result<u64, NcStatus> {
-        if let JsonWrite::Finished(bytes) = &self.state {
-            output.extend_from_slice(bytes)?;
-            Ok(bytes.len() as u64)
-        } else {
-            Err(NC_E_INVALID_ARG)
-        }
+    fn copy_to(&self, mut output: NcOutputWriter<'_, u8>) -> ComResult<u64, NcStatus> {
+        ComResult::from_fn(|| {
+            if let JsonWrite::Finished(bytes) = &self.state {
+                output.extend_from_slice(bytes)?;
+                Ok(bytes.len() as u64)
+            } else {
+                Err(NC_E_INVALID_ARG)
+            }
+        })
     }
 }
 /// Independent implementation factory; all cursor state stays inside its own COM objects.
 #[neocogi_com_sdk::com_object(ISerializationFormat)]
 struct JsonFormat;
 impl ISerializationFormat for JsonFormat {
-    fn create_serializer(&self, _bytes: u64, _elements: u32, _depth: u32, _values: u64) -> Result<neocogi_com_sdk::ComBox<ISerializerAbi>, NcStatus> {
-        Ok(neocogi_com_sdk::ComBox::new(JsonWriter { state: JsonWrite::Ready }))
+    fn create_serializer(&self, _bytes: u64, _elements: u32, _depth: u32, _values: u64) -> ComResult<neocogi_com_sdk::ComBox<ISerializerAbi>, NcStatus> {
+        ComResult::Ok(neocogi_com_sdk::ComBox::new(JsonWriter { state: JsonWrite::Ready }))
     }
     fn create_deserializer(
         &self,
@@ -546,16 +553,18 @@ impl ISerializationFormat for JsonFormat {
         _elements: u32,
         _depth: u32,
         _values: u64,
-    ) -> Result<neocogi_com_sdk::ComBox<IDeserializerAbi>, NcStatus> {
-        if input.offset() != 0 || input.len() as u64 > max_bytes {
-            return Err(NC_E_INVALID_ARG);
-        }
-        let state = match serde_json::from_slice(input.as_slice()).map_err(|_| NC_E_INVALID_ARG)? {
-            Value::Object(fields) => JsonRead::Ready(fields.into_iter().collect()),
-            Value::String(case) => JsonRead::Variant(case),
-            _ => return Err(NC_E_INVALID_ARG),
-        };
-        Ok(neocogi_com_sdk::ComBox::new(JsonReader { state, depth: 0, string: None }))
+    ) -> ComResult<neocogi_com_sdk::ComBox<IDeserializerAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            if input.offset() != 0 || input.len() as u64 > max_bytes {
+                return Err(NC_E_INVALID_ARG);
+            }
+            let state = match serde_json::from_slice(input.as_slice()).map_err(|_| NC_E_INVALID_ARG)? {
+                Value::Object(fields) => JsonRead::Ready(fields.into_iter().collect()),
+                Value::String(case) => JsonRead::Variant(case),
+                _ => return Err(NC_E_INVALID_ARG),
+            };
+            Ok(neocogi_com_sdk::ComBox::new(JsonReader { state, depth: 0, string: None }))
+        })
     }
 }
 /// The same generated value implementations select two runtime format factories.
@@ -689,15 +698,15 @@ impl ComDeserialize for RejectRead {
 fn value_callback_failures_abort_the_com_session() {
     let mut writer = NcbSerializer::create(Limits::default()).unwrap();
     assert_eq!(Serializer::new(writer.as_com_mut()).serialize(&RejectWrite), Err(neocogi_com_sdk::NC_E_CLOSED));
-    assert_eq!(writer.as_com_mut().finish(), Err(neocogi_com_sdk::NC_E_CLOSED));
-    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+    assert_eq!(writer.as_com_mut().finish(), ComResult::Err(neocogi_com_sdk::NC_E_CLOSED));
+    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
     let mut reader = NcbDeserializer::create(binary::to_vec(&7u8).unwrap(), Limits::default()).unwrap();
     assert!(matches!(
         Deserializer::new(reader.as_com_mut()).deserialize::<RejectRead>(),
         Err(neocogi_com_sdk::NC_E_CLOSED)
     ));
-    assert_eq!(reader.as_com_mut().leave_value(), Err(neocogi_com_sdk::NC_E_CLOSED));
-    assert_eq!(reader.as_com_mut().finish(), Err(neocogi_com_sdk::NC_E_CLOSED));
+    assert_eq!(reader.as_com_mut().leave_value(), ComResult::Err(neocogi_com_sdk::NC_E_CLOSED));
+    assert_eq!(reader.as_com_mut().finish(), ComResult::Err(neocogi_com_sdk::NC_E_CLOSED));
 }
 
 /// Per-document limits apply to both owning implementations and their typed frontends.
@@ -775,6 +784,6 @@ fn statically_linked_plugin_acquires_the_common_format_root() {
     // SAFETY: the descriptor and all reachable code are linked into this executable.
     let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();
     let root = plugin.acquire_root::<ISerializationPluginAbi>().unwrap();
-    let format = Format::new(root.default_format().unwrap(), Limits::default());
+    let format = Format::new(root.default_format().into_result().unwrap(), Limits::default());
     assert_eq!(format.deserialize::<Settings>(&format.serialize(&settings()).unwrap()).unwrap(), settings());
 }

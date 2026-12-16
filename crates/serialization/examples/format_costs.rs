@@ -43,7 +43,7 @@ fn main() {
     let root = neocogi_com_serialization::factory();
     println!("format,encoded_bytes,iterations,roundtrips_per_second,ns_per_roundtrip");
     for name in ["ncb", "json"] {
-        let Ok(factory) = root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())) else {
+        let neocogi_com_sdk::ComResult::Ok(factory) = root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())) else {
             continue;
         };
         let format = Format::new(factory, Limits::default());

@@ -358,7 +358,7 @@ fn historical_type_id_selects_only_its_registered_reader() {
     /// Uses the current field layout while recording selection of the alias.
     unsafe extern "C" fn read_old(reader: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
         OLD_READS.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: the caller lends the exact scoped reader and writable owner result.
+        // SAFETY: the caller provides the exact scoped reader and writable owner result.
         unsafe { read_arc_for::<Value>(reader, out) }
     }
 
@@ -417,7 +417,7 @@ impl WriteFixture for ChangedReferences {
         let calls = self.calls.get();
         self.calls.set(calls + 1);
         if calls == 0 {
-            return IPersistable::write(self, writer);
+            return IPersistable::write(self, writer).into_result();
         }
         let mut writer = ObjectWriter::new(writer);
         // The scoped adapter must retain the first failure even if the
@@ -476,7 +476,7 @@ struct SecondPassChange {
 impl WriteFixture for SecondPassChange {
     fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
         if !self.written.replace(true) {
-            return IPersistable::write(self, writer);
+            return IPersistable::write(self, writer).into_result();
         }
 
         let mut writer = ObjectWriter::new(writer);
@@ -549,14 +549,14 @@ mod graph_entry_limits {
     }
 
     impl ISerializationFormat for CountingFormat {
-        fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
+        fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> ComResult<ComBox<ISerializerAbi>, NcStatus> {
             self.opens.writers.set(self.opens.writers.get() + 1);
-            Err(NC_E_CLOSED)
+            ComResult::Err(NC_E_CLOSED)
         }
 
-        fn create_deserializer(&self, _: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<IDeserializerAbi>, NcStatus> {
+        fn create_deserializer(&self, _: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> ComResult<ComBox<IDeserializerAbi>, NcStatus> {
             self.opens.readers.set(self.opens.readers.get() + 1);
-            Err(NC_E_CLOSED)
+            ComResult::Err(NC_E_CLOSED)
         }
     }
 
@@ -649,7 +649,7 @@ mod shared_traversal {
     impl WriteFixture for Link {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            IPersistable::write(self, writer)?;
+            IPersistable::write(self, writer).into_result()?;
             if FAIL_AFTER_WRITE.replace(false) {
                 PROBE.with(|probe| *probe.borrow_mut() = Some(allocation_probe::Probe::start(Some(1))));
             }
@@ -670,7 +670,7 @@ mod shared_traversal {
     impl WriteFixture for Leaf {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            IPersistable::write(self, writer)
+            IPersistable::write(self, writer).into_result()
         }
     }
 
@@ -691,7 +691,7 @@ mod shared_traversal {
     impl WriteFixture for InlineRoot {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            IPersistable::write(self, writer)?;
+            IPersistable::write(self, writer).into_result()?;
             self.refuse.map_or(Ok(()), Err)
         }
     }
@@ -713,7 +713,7 @@ mod shared_traversal {
     impl WriteFixture for AliasedRoot {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            IPersistable::write(self, writer)
+            IPersistable::write(self, writer).into_result()
         }
     }
 
@@ -865,13 +865,14 @@ mod shared_traversal {
                 }
             }
 
-            writer.write_record(2)?;
-            writer.field(NcCopyFromBufferOffset::new(0, b"first"))?;
+            writer.write_record(2).into_result()?;
+            writer.field(NcCopyFromBufferOffset::new(0, b"first")).into_result()?;
             let first = Serializer::for_object(writer.as_com_mut()).write(&RefuseAfterWrite(self.first));
             let later = Serializer::for_object(writer.as_com_mut()).error("a different failure");
             let field = writer.field(NcCopyFromBufferOffset::new(0, b"second"));
             let scalar = writer.serialize_u8(self.second);
-            self.failures.set([first.err(), Some(later), field.err(), scalar.err()]);
+            self.failures
+                .set([first.err(), Some(later), field.into_result().err(), scalar.into_result().err()]);
             Ok(())
         }
     }
@@ -1132,7 +1133,7 @@ mod shared_traversal {
     impl WriteFixture for References {
         fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             if !self.written.replace(true) {
-                return IPersistable::write(self, writer);
+                return IPersistable::write(self, writer).into_result();
             }
             let (left, right, target) = match self.change {
                 Replacement::Stable => (&self.left, &self.right, &self.first),

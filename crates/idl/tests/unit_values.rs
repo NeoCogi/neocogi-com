@@ -28,8 +28,8 @@ fn unit_values_use_checked_storage_in_copied_calls() {
             fn mixed(&self, value: Mixed) -> Mixed;
             fn arrays(&self, value: Arrays) -> Arrays;
             fn direct(&self, value: [(); 2]) -> [(); 2];
-            fn buffers(&self, input: &[()], output: &mut [()]);
-            fn finish(&self, output: &mut [Completion]) -> ComArc<IUnknown>;
+            fn buffers(&self, input: &[()], output: &mut [()]) -> ComResult<(), Status>;
+            fn finish(&self, output: &mut [Completion]) -> ComResult<ComArc<IUnknown>, Status>;
         }
     "#;
     let graph = neocogi_idl::resolve_modules(vec![neocogi_idl::parse_module(Path::new("proof/units.ncidl"), source).unwrap()]).unwrap();

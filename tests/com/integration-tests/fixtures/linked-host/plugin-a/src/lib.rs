@@ -15,9 +15,11 @@ struct Nested {
 }
 impl contracts::ICounter for Nested {
     /// Acquire and call B while A's own generated ABI call remains active.
-    fn value(&self) -> Result<u32, NcStatus> {
-        let leaf = self.dependency.acquire_root::<contracts::ICounterAbi>()?;
-        Ok(leaf.value()? + 1)
+    fn value(&self) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
+        neocogi_com_sdk::ComResult::from_fn(|| {
+            let leaf = self.dependency.acquire_root::<contracts::ICounterAbi>()?;
+            Ok(leaf.value().into_result()? + 1)
+        })
     }
 }
 /// Acquiring A re-enters the selected host for both publication and acquisition.
@@ -28,7 +30,7 @@ fn acquire(runtime: RuntimeHandle) -> Result<ComArc<contracts::ICounterAbi>, NcS
     unsafe { runtime.register_plugin_descriptor(&MARKER) }?;
     let dependency = runtime.find_plugin(B_ID).ok_or(NC_E_NOT_FOUND)?;
     let leaf = dependency.acquire_root::<contracts::ICounterAbi>()?;
-    assert_eq!(leaf.value()?, 41);
+    assert_eq!(leaf.value().into_result()?, 41);
     Ok(ComArc::new(Nested { dependency }))
 }
 

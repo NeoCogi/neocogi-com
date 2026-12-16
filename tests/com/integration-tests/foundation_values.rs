@@ -23,10 +23,12 @@ struct Receiver {
     entries: Arc<AtomicUsize>,
 }
 impl IReceiver for Receiver {
-    fn retain(&self, value: NcValueRef<'_, Payload>) -> Result<u32, NcStatus> {
-        self.entries.fetch_add(1, Ordering::SeqCst);
-        let owned = value.to_owned()?;
-        Ok(owned.batches.iter().map(Vec::len).sum::<usize>() as u32)
+    fn retain(&self, value: NcValueRef<'_, Payload>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.entries.fetch_add(1, Ordering::SeqCst);
+            let owned = value.to_owned()?;
+            Ok(owned.batches.iter().map(Vec::len).sum::<usize>() as u32)
+        })
     }
 }
 
@@ -87,10 +89,10 @@ fn generated_calls_accept_fitting_values_in_both_sibling_orders() {
         if reverse {
             value.batches.reverse();
         }
-        assert_eq!(receiver.retain(NcValueRef::new(&value).unwrap()), Ok(200_000));
+        assert_eq!(receiver.retain(NcValueRef::new(&value).unwrap()), ComResult::Ok(200_000));
         let (wire, _storage) = value.encode_value(&mut ValueBudget::new(MAX_VALUE_BYTES, 900_004, 6)).unwrap();
         // SAFETY: independently initialized raw input shares the retained producer backing.
-        assert_eq!(receiver.retain(unsafe { NcValueRef::from_raw(&wire) }.unwrap()), Ok(200_000));
+        assert_eq!(receiver.retain(unsafe { NcValueRef::from_raw(&wire) }.unwrap()), ComResult::Ok(200_000));
     }
     assert_eq!(entries.load(Ordering::SeqCst), 4);
 }
@@ -155,8 +157,8 @@ struct Item {
     drops: Arc<AtomicUsize>,
 }
 impl IItem for Item {
-    fn value(&self) -> Result<u32, NcStatus> {
-        Ok(73)
+    fn value(&self) -> u32 {
+        73
     }
 }
 impl Drop for Item {
@@ -169,15 +171,17 @@ impl Drop for Item {
 /// Stateless implementation deliberately uses individual writes on the consuming path.
 struct Output;
 impl IOutput for Output {
-    fn ordinary(&self, bulk: bool, mut output: NcOutputWriter<'_, Deep>) -> Result<(), NcStatus> {
+    fn ordinary(&self, bulk: bool, mut output: NcOutputWriter<'_, Deep>) -> ComResult<(), NcStatus> {
         match bulk {
-            true => output.extend_from_slice(&[deep()]),
-            false => output.push(deep()),
+            true => output.extend_from_slice(&[deep()]).into(),
+            false => output.push(deep()).into(),
         }
     }
-    fn consuming(&self, owner: ComBox<IItemAbi>, mut output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
-        output.push(deep())?;
-        Ok(owner)
+    fn consuming(&self, owner: ComBox<IItemAbi>, mut output: NcOutputWriter<'_, Deep>) -> ComResult<ComBox<IItemAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            output.push(deep())?;
+            Ok(owner)
+        })
     }
 }
 
@@ -190,7 +194,10 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     for bulk in [false, true] {
         let mut slots = [core::mem::MaybeUninit::<Deep>::uninit(); 1];
         let mut count = 0;
-        implementation.ordinary(bulk, NcOutput::from_slots(0, &mut slots, &mut count).unwrap()).unwrap();
+        implementation
+            .ordinary(bulk, NcOutput::from_slots(0, &mut slots, &mut count).unwrap())
+            .into_result()
+            .unwrap();
         assert_eq!(count, 1);
         // SAFETY: successful generated publication initialized precisely one element.
         assert_eq!(unsafe { slots[0].assume_init() }, deep());
@@ -198,18 +205,21 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     let owner = ComBox::<IItemAbi>::new(Item { drops: Arc::default() });
     let identity = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();
-    let owner = implementation.consuming(owner, output.output(0, 1)).unwrap();
+    let owner = implementation.consuming(owner, output.output(0, 1)).into_result().unwrap();
     assert_eq!(owner.as_raw().object, identity);
-    assert_eq!(owner.value(), Ok(73));
+    assert_eq!(owner.value(), 73);
     assert_eq!(output.as_slice(), &[deep()]);
     let mut raw_output = core::mem::MaybeUninit::<<Deep as ComValue>::AbiRepr>::uninit();
     let mut written = 99;
     let raw = implementation.as_raw();
+    let mut unit = core::mem::MaybeUninit::uninit();
     // SAFETY: a live receiver, one aligned writable wire slot, and separate count.
     assert_eq!(
-        unsafe { ((*raw.vtable).ordinary)(raw.object, 0, 0, 1, raw_output.as_mut_ptr(), &mut written) },
+        unsafe { ((*raw.vtable).ordinary)(raw.object, 0, 0, 1, raw_output.as_mut_ptr(), &mut written, unit.as_mut_ptr()) },
         NC_OK
     );
+    // SAFETY: native success initialized the tagged unit result.
+    assert_eq!(unsafe { unit.assume_init().take() }, Ok(0));
     assert_eq!(written, 1);
     // Ordinary inline conversion remains budgeted: only admitted identity buffers
     // get this exemption, not arbitrary deep copied results.
@@ -224,7 +234,7 @@ unsafe extern "C" fn absent_moved_result(
     _capacity: u64,
     _output: *mut <Deep as ComValue>::AbiRepr,
     written: *mut u64,
-    result: *mut ComBox<IItemAbi>,
+    result: *mut neocogi_com_sdk::NcMethodResult<ComBox<IItemAbi>>,
 ) -> NcStatus {
     // SAFETY: the generated caller supplies distinct writable addresses and
     // one genuine boxed token. This fixture publishes an empty output buffer.
@@ -234,7 +244,7 @@ unsafe extern "C" fn absent_moved_result(
     }
     match unsafe { ComBox::try_from_raw(ComRaw::null()) } {
         Ok(owner) => {
-            unsafe { result.write(owner) };
+            unsafe { result.write(neocogi_com_sdk::NcMethodResult::ok(owner)) };
             NC_OK
         }
         Err(status) => status,
@@ -255,7 +265,7 @@ fn absent_required_result_returns_status_after_input_move() {
     let drops = Arc::new(AtomicUsize::new(0));
     let owner = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
     let mut output = NcOutputBuffer::new();
-    assert!(matches!(caller.consuming(owner, output.output(0, 0)), Err(NC_E_POINTER)));
+    assert!(matches!(caller.consuming(owner, output.output(0, 0)), ComResult::Err(NC_E_POINTER)));
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
@@ -266,12 +276,12 @@ struct ForwardOutput {
 }
 
 impl IOutput for ForwardOutput {
-    fn ordinary(&self, bulk: bool, output: NcOutputWriter<'_, Deep>) -> Result<(), NcStatus> {
-        self.target.ordinary(bulk, output.forward()?)
+    fn ordinary(&self, bulk: bool, output: NcOutputWriter<'_, Deep>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| self.target.ordinary(bulk, output.forward()?).into_result())
     }
 
-    fn consuming(&self, owner: ComBox<IItemAbi>, output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
-        self.target.consuming(owner, output.forward()?)
+    fn consuming(&self, owner: ComBox<IItemAbi>, output: NcOutputWriter<'_, Deep>) -> ComResult<ComBox<IItemAbi>, NcStatus> {
+        ComResult::from_fn(|| self.target.consuming(owner, output.forward()?).into_result())
     }
 }
 
@@ -284,7 +294,7 @@ fn moving_input_completes_the_forwarded_writer() {
     let owner = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
     let original = owner.as_raw();
     let mut output = NcOutputBuffer::new();
-    let owner = outer.consuming(owner, output.output(0, 1)).unwrap();
+    let owner = outer.consuming(owner, output.output(0, 1)).into_result().unwrap();
     assert_eq!(owner.as_raw(), original);
     assert_eq!(output.as_slice(), &[deep()]);
     drop(outer);
@@ -302,7 +312,7 @@ unsafe extern "C" fn overreport_after_echo(
     capacity: u64,
     output: *mut <Deep as ComValue>::AbiRepr,
     written: *mut u64,
-    result: *mut ComBox<IItemAbi>,
+    result: *mut neocogi_com_sdk::NcMethodResult<ComBox<IItemAbi>>,
 ) -> NcStatus {
     // SAFETY: the test calls this slot through the live Output object with the generated signature.
     let status = unsafe { (IOutputVtblFor::<Output>::VTABLE.consuming)(object, input, offset, capacity, output, written, result) };
@@ -329,7 +339,7 @@ fn returned_input_drops_once_on_bad_companion_count() {
     let drops = Arc::new(AtomicUsize::new(0));
     let input = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
     let mut buffer = NcOutputBuffer::new();
-    assert_eq!(caller.consuming(input, buffer.output(0, 1)).unwrap_err(), NC_E_OUT_OF_RANGE);
+    assert_eq!(caller.consuming(input, buffer.output(0, 1)).into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
     assert!(buffer.is_empty());
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     drop(output);

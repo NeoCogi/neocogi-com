@@ -112,6 +112,8 @@ def classifyNativeStatus (status : Int32) : NativeStatus :=
 /-- Internal error causes. Rust can use one status code for distinct causes. -/
 inductive Error where
   | native (code : Nat)
+  /-- Raw tagged error payload, independent of the native status sign. -/
+  | application (status : Int32)
   | malformedPair
   | invalidTag
   | missingIdentity
@@ -325,6 +327,29 @@ def readResult (status : NativeStatus) (read : Unit → α)
 theorem failed_status_skips_result_reader (code : Nat) (read : Unit → α)
     (decode : α → ResultCompletion) :
     readResult (.failure code) read decode = .rejected (.native code) none := rfl
+
+/-- A successful native call initializes a tagged `ComResult<T, Status>`.
+Each reader stands for the use of just its selected arm, including any
+ownership transfer or checked decoding of the success payload. -/
+def completeMethodResult (status : NativeStatus) (readTag : Unit → Int)
+    (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) : ResultCompletion :=
+  readResult status readTag fun tag =>
+    if tag = 0 then readOk ()
+    else if tag = 1 then .rejected (.application (readErr ())) none
+    else .rejected .invalidTag none
+
+theorem method_failure_ignores_tag (code : Nat) (readTag : Unit → Int)
+    (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) :
+    completeMethodResult (.failure code) readTag readOk readErr =
+      .rejected (.native code) none := rfl
+
+theorem method_invalid_tag_ignores_payload (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1)
+    (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) :
+    completeMethodResult .success (fun () => tag) readOk readErr = .rejected .invalidTag none := by
+  simp [completeMethodResult, readResult, invalid.1, invalid.2]
+
+theorem method_ok_selects_success (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) :
+    completeMethodResult .success (fun () => 0) readOk readErr = readOk () := rfl
 
 /-- A successful optional borrow result validates the tag before reading
 the pair. This path grants the chosen view without transferring ownership. -/

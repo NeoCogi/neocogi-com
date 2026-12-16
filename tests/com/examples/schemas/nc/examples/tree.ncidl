@@ -21,13 +21,13 @@ enum TreeMutation: u32 {
 
 #[id("57938557-9120-5569-9071-4ac14aa88d02")]
 interface IElement {
-    fn kind(&self) -> NodeKind;
+    fn kind(&self) -> ComResult<NodeKind, Status>;
     fn child_count(&self) -> i32;
     fn first_child(&self) -> ComOption<&IElement>;
 }
 
 #[id("a1ce4d53-530b-530d-a2b7-f50c25d56269")]
 interface IDocument {
-    fn root_kind(&self) -> NodeKind;
+    fn root_kind(&self) -> ComResult<NodeKind, Status>;
     fn root_child_count(&self) -> i32;
 }

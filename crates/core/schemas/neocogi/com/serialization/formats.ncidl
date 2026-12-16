@@ -1,110 +1,110 @@
 /// A mutable format session. Failures poison it; finish commits one complete document.
 interface ISerializer {
     /// Writes a unit value.
-    fn serialize_unit(&mut self);
+    fn serialize_unit(&mut self) -> ComResult<(), Status>;
     /// Writes a bool value with its declared width.
-    fn serialize_bool(&mut self, value: bool);
+    fn serialize_bool(&mut self, value: bool) -> ComResult<(), Status>;
     /// Writes a u8 value with its declared width.
-    fn serialize_u8(&mut self, value: u8);
+    fn serialize_u8(&mut self, value: u8) -> ComResult<(), Status>;
     /// Writes a u16 value with its declared width.
-    fn serialize_u16(&mut self, value: u16);
+    fn serialize_u16(&mut self, value: u16) -> ComResult<(), Status>;
     /// Writes a u32 value with its declared width.
-    fn serialize_u32(&mut self, value: u32);
+    fn serialize_u32(&mut self, value: u32) -> ComResult<(), Status>;
     /// Writes a u64 value with its declared width.
-    fn serialize_u64(&mut self, value: u64);
+    fn serialize_u64(&mut self, value: u64) -> ComResult<(), Status>;
     /// Writes a i8 value with its declared width.
-    fn serialize_i8(&mut self, value: i8);
+    fn serialize_i8(&mut self, value: i8) -> ComResult<(), Status>;
     /// Writes a i16 value with its declared width.
-    fn serialize_i16(&mut self, value: i16);
+    fn serialize_i16(&mut self, value: i16) -> ComResult<(), Status>;
     /// Writes a i32 value with its declared width.
-    fn serialize_i32(&mut self, value: i32);
+    fn serialize_i32(&mut self, value: i32) -> ComResult<(), Status>;
     /// Writes a i64 value with its declared width.
-    fn serialize_i64(&mut self, value: i64);
+    fn serialize_i64(&mut self, value: i64) -> ComResult<(), Status>;
     /// Writes a f32 value with its declared width.
-    fn serialize_f32(&mut self, value: f32);
+    fn serialize_f32(&mut self, value: f32) -> ComResult<(), Status>;
     /// Writes a f64 value with its declared width.
-    fn serialize_f64(&mut self, value: f64);
+    fn serialize_f64(&mut self, value: f64) -> ComResult<(), Status>;
     /// Copies one UTF-8 string during this call.
-    fn serialize_string(&mut self, value: &str);
+    fn serialize_string(&mut self, value: &str) -> ComResult<(), Status>;
     /// Opens optional presence; the present child completes the option.
-    fn write_option(&mut self, present: bool);
+    fn write_option(&mut self, present: bool) -> ComResult<(), Status>;
     /// Opens a named record containing exactly fields members.
-    fn write_record(&mut self, fields: u32);
+    fn write_record(&mut self, fields: u32) -> ComResult<(), Status>;
     /// Selects the next named field before writing its typed value.
-    fn field(&mut self, name: &str);
+    fn field(&mut self, name: &str) -> ComResult<(), Status>;
     /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
-    fn write_sequence(&mut self, length: u32);
+    fn write_sequence(&mut self, length: u32) -> ComResult<(), Status>;
     /// Opens a map; keys and values alternate for exactly pairs entries.
-    fn write_map(&mut self, pairs: u32);
+    fn write_map(&mut self, pairs: u32) -> ComResult<(), Status>;
     /// Writes a case identified by ordinal and name. A present payload completes the case.
-    fn write_variant(&mut self, index: u32, name: &str, has_payload: bool);
+    fn write_variant(&mut self, index: u32, name: &str, has_payload: bool) -> ComResult<(), Status>;
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    fn fail(&mut self, status: Status, message: &str);
+    fn fail(&mut self, status: Status, message: &str) -> ComResult<(), Status>;
     /// Commits a complete document; repeated finish and further writes fail.
-    fn finish(&mut self);
+    fn finish(&mut self) -> ComResult<(), Status>;
 }
 
 /// A mutable typed source; each value scope constructs one caller-owned value.
 interface IDeserializer {
     /// Opens one typed value, charging nesting and construction limits.
-    fn enter_value(&mut self);
+    fn enter_value(&mut self) -> ComResult<(), Status>;
     /// Validates complete consumption, including the children of a selected container.
-    fn leave_value(&mut self);
+    fn leave_value(&mut self) -> ComResult<(), Status>;
     /// Reads a unit value.
-    fn deserialize_unit(&mut self);
+    fn deserialize_unit(&mut self) -> ComResult<(), Status>;
     /// Acquires one validated bool value.
-    fn deserialize_bool(&mut self) -> bool;
+    fn deserialize_bool(&mut self) -> ComResult<bool, Status>;
     /// Acquires one validated u8 value.
-    fn deserialize_u8(&mut self) -> u8;
+    fn deserialize_u8(&mut self) -> ComResult<u8, Status>;
     /// Acquires one validated u16 value.
-    fn deserialize_u16(&mut self) -> u16;
+    fn deserialize_u16(&mut self) -> ComResult<u16, Status>;
     /// Acquires one validated u32 value.
-    fn deserialize_u32(&mut self) -> u32;
+    fn deserialize_u32(&mut self) -> ComResult<u32, Status>;
     /// Acquires one validated u64 value.
-    fn deserialize_u64(&mut self) -> u64;
+    fn deserialize_u64(&mut self) -> ComResult<u64, Status>;
     /// Acquires one validated i8 value.
-    fn deserialize_i8(&mut self) -> i8;
+    fn deserialize_i8(&mut self) -> ComResult<i8, Status>;
     /// Acquires one validated i16 value.
-    fn deserialize_i16(&mut self) -> i16;
+    fn deserialize_i16(&mut self) -> ComResult<i16, Status>;
     /// Acquires one validated i32 value.
-    fn deserialize_i32(&mut self) -> i32;
+    fn deserialize_i32(&mut self) -> ComResult<i32, Status>;
     /// Acquires one validated i64 value.
-    fn deserialize_i64(&mut self) -> i64;
+    fn deserialize_i64(&mut self) -> ComResult<i64, Status>;
     /// Acquires one validated f32 value.
-    fn deserialize_f32(&mut self) -> f32;
+    fn deserialize_f32(&mut self) -> ComResult<f32, Status>;
     /// Acquires one validated f64 value.
-    fn deserialize_f64(&mut self) -> f64;
+    fn deserialize_f64(&mut self) -> ComResult<f64, Status>;
     /// Admits a complete UTF-8 string and reports its byte length before allocation.
-    fn string_len(&mut self) -> u32;
+    fn string_len(&mut self) -> ComResult<u32, Status>;
     /// Copies exactly the admitted string into fresh caller-owned output.
-    fn copy_string(&mut self, output: &mut [u8]) -> u32;
+    fn copy_string(&mut self, output: &mut [u8]) -> ComResult<u32, Status>;
     /// Reads optional presence; a present child follows within this value scope.
-    fn read_option(&mut self) -> bool;
+    fn read_option(&mut self) -> ComResult<bool, Status>;
     /// Opens a record and rejects more than maximum fields.
-    fn read_record(&mut self, maximum: u32) -> u32;
+    fn read_record(&mut self, maximum: u32) -> ComResult<u32, Status>;
     /// Selects a named field in schema order; false means genuinely absent.
-    fn field(&mut self, name: &str) -> bool;
+    fn field(&mut self, name: &str) -> ComResult<bool, Status>;
     /// Opens an ordered collection and reports its bounded element count.
-    fn read_sequence(&mut self) -> u32;
+    fn read_sequence(&mut self) -> ComResult<u32, Status>;
     /// Opens a map and reports its bounded pair count.
-    fn read_map(&mut self) -> u32;
+    fn read_map(&mut self) -> ComResult<u32, Status>;
     /// Tests one declared case by ordinal and name. A match selects its declared payload.
     /// A nonmatch leaves the payload unselected.
-    fn variant_is(&mut self, index: u32, name: &str, has_payload: bool) -> bool;
+    fn variant_is(&mut self, index: u32, name: &str, has_payload: bool) -> ComResult<bool, Status>;
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    fn fail(&mut self, status: Status, message: &str);
+    fn fail(&mut self, status: Status, message: &str) -> ComResult<(), Status>;
     /// Requires a complete root with no trailing input and closes the session.
-    fn finish(&mut self);
+    fn finish(&mut self) -> ComResult<(), Status>;
 }
 
 /// Byte output of a completed serializer, independent of its document format.
 interface ISerializationOutput {
     /// Reports the complete document length after successful finish.
-    fn byte_len(&self) -> u64;
+    fn byte_len(&self) -> ComResult<u64, Status>;
     /// Copies the complete document; insufficient capacity publishes no prefix.
-    fn copy_to(&self, output: &mut [u8]) -> u64;
+    fn copy_to(&self, output: &mut [u8]) -> ComResult<u64, Status>;
 }
 
 /// An optional serializer capability for producing values before their sequence order is known.
@@ -112,30 +112,30 @@ interface ISerializationSequenceAssembly {
     /// Starts a sequence of captured values. A false result leaves the writer unchanged.
     /// If last_first is true, the pristine three-member root moves its last completed member to the front.
     /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> bool;
+    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> ComResult<bool, Status>;
     /// Writes a u32 at the selected value position, to be resolved from the supplied table.
     /// Only available inside an assembly, including its trailing sibling.
-    fn serialize_deferred_u32(&mut self, index: u32);
+    fn serialize_deferred_u32(&mut self, index: u32) -> ComResult<(), Status>;
     /// Finishes with a permutation of the completed sequence value indices, starting at zero.
     /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
     /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-    fn end_sequence_assembly(&mut self, order: &[u32], values: &[u32]);
+    fn end_sequence_assembly(&mut self, order: &[u32], values: &[u32]) -> ComResult<(), Status>;
 }
 
 /// A format plugin's shared root; each document receives its own exclusive session.
 interface ISerializationFormat {
     /// Creates a bounded serializer with format-owned output storage.
-    fn create_serializer(&self, max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> ComBox<ISerializer>;
+    fn create_serializer(&self, max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> ComResult<ComBox<ISerializer>, Status>;
     /// Copies the complete borrowed document into a new bounded source session.
-    fn create_deserializer(&self, input: &[u8], max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> ComBox<IDeserializer>;
+    fn create_deserializer(&self, input: &[u8], max_bytes: u64, max_elements: u32, max_depth: u32, max_values: u64) -> ComResult<ComBox<IDeserializer>, Status>;
 }
 
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
 interface ISerializationPlugin {
     /// Returns the unconditional default NCB format factory.
-    fn default_format(&self) -> ComArc<ISerializationFormat>;
+    fn default_format(&self) -> ComResult<ComArc<ISerializationFormat>, Status>;
     /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-    fn format(&self, name: &str) -> ComArc<ISerializationFormat>;
+    fn format(&self, name: &str) -> ComResult<ComArc<ISerializationFormat>, Status>;
 }
 
 /// Copied status, source coordinates and UTF-8 lengths for one failed operation.
@@ -157,9 +157,9 @@ struct DiagnosticInfo {
 /// Immutable first-failure details on an owning serializer/deserializer session.
 interface ISerializationDiagnostics {
     /// Copies the first failure's status, coordinates and both text lengths.
-    fn metadata(&self) -> DiagnosticInfo;
+    fn metadata(&self) -> ComResult<DiagnosticInfo, Status>;
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    fn copy_message(&self, output: &mut [u8]) -> u32;
+    fn copy_message(&self, output: &mut [u8]) -> ComResult<u32, Status>;
     /// Copies the complete logical path, rooted at $, into fresh output.
-    fn copy_path(&self, output: &mut [u8]) -> u32;
+    fn copy_path(&self, output: &mut [u8]) -> ComResult<u32, Status>;
 }

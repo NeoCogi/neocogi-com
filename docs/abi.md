@@ -73,8 +73,9 @@ Rust types supplied by Core and re-exported by the SDK. Their C records use an
 `i64` tag and a union with the active payload. Each closed declaration has
 its own IDL GUID and signature. Copied values, borrowed values, and buffer
 elements use the identity of that declaration. Conversions to and from
-the corresponding standard Rust enums move only the active payload. A generated
-method's outer Rust `Result<T, NcStatus>` still represents call status.
+the corresponding standard Rust enums move only the active payload. Only the
+bundled `ComResult<T, Status>` at the root of a method return declares that
+the Rust caller can recover from a failed call.
 
 A concrete Rust type implements an interface by supplying its methods. A factory is an object that constructs other objects. A plugin is the module that exports a descriptor and a factory entry point. Host code can implement interfaces too.
 
@@ -264,19 +265,47 @@ Each selected borrowed interface has its own signed threading permission. In `Co
 return status independently reports whether the call succeeded.
 
 A scoped implementation keeps the owner or field guard live through one
-synchronous ABI callback on the calling thread. It delivers the whole enum
-once on success, including when the case contains only copied data, and zero
-times on failure. Rust receives that enum with a fresh lifetime and returns
-its own value through `Result<R, NcStatus>`. The generated implementation
+synchronous ABI callback on the calling thread. Native success delivers the
+complete record once, including an application error. A negative native status
+requires zero deliveries. The Rust helper runs the user's callback on the
+plain value or the selected `Ok` payload with a fresh lifetime. For callback
+return type `R`, it returns `R` for a plain method and `ComResult<R, NcStatus>`
+for a fallible method. An error skips the user's callback. The implementation
 instantiates its generic continuation with a private completion value from
 the same invocation. The borrow cannot escape the callback, and any workers
 using it must join before it returns. Neither callback may unwind across the ABI.
 
-Generated Rust methods expose the native call status as `Result<T, NcStatus>`.
-The NCIDL return type declares the successful value `T`. Successful optional
-absence is a value. Writable output buffers use the same status channel, so
-implementations can propagate writer failure. Borrowed results require a method
-without writable output buffers.
+### Explicit method results
+
+Every native method returns `NcStatus`. A negative status leaves the result
+unread. On native success, the declared method return determines the wire
+and the Rust API on both sides.
+
+| NCIDL output | Rust output | Ordinary native result |
+| --- | --- | --- |
+| Omitted or `()` | `()` | No output pointer |
+| `T` | The corresponding Rust type | One writable slot for the declared wire |
+| `ComResult<T, Status>` | `ComResult<T, NcStatus>` | One writable `NcMethodResult<W>` where `W` is the success wire |
+| `ComResult<(), Status>` | `ComResult<(), NcStatus>` | One writable `NcMethodResult<u8>` with zero for successful unit |
+
+`NcMethodResult<W>` is a C record with an `int64_t` tag followed by a union
+of the success wire (tag 0) and `NcStatus` (tag 1). The union uses native C
+alignment. For a shared owner, the success wire is an `NcRawSharedOwner`.
+For a direct borrow it is the declared object/table pair. Scoped delivery passes
+the record by value to the native callback. The caller checks the tag before
+accessing the payload. Unknown tags produce `NC_E_INVALID_TAG`.
+
+The generated provider delivers either declared variant with `NC_OK`. Only
+`Ok` transfers a success value and publishes output counts. An `Err` payload
+is preserved even when it equals `NC_OK` or is positive. The generated caller
+also maps preparation, native dispatch and completion failures to
+`ComResult::Err`. Rust callers consequently cannot distinguish those failures
+from the same application error by status alone.
+
+Plain methods promise success. If a failure prevents delivery, the generated
+Rust caller panics at the call site. A provider must handle its own writer
+errors or declare a recoverable result. A panic must never unwind across native
+code. Borrowed results require a method without writable output buffers.
 
 Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
@@ -352,15 +381,15 @@ retaining. Clone and drop change the common header's strong count once.
 Both borrows leave the count unchanged. A `ComMut` can be moved or reborrowed
 for shared access.
 
-A unit method uses a status-only slot. A scoped getter uses a synchronous
+A plain unit method uses a status-only slot. A scoped getter uses a synchronous
 callback. Other successful results use an ordinary result slot. A negative
 `NcStatus` leaves that slot unwritten and the caller must leave it unread.
 Writable buffer arguments can already contain modified bytes on failure. Their
 publication rules are described under [Raw output parameter](#raw-output-parameter).
 Panics must not cross an `extern "C"` boundary.
 
-Generated Rust callers return failures from input preparation, dispatch
-and output completion. If preparation fails before dispatch, the caller drops
+The [declared result](#explicit-method-results) governs how Rust callers handle
+input preparation, dispatch and completion failures. If preparation fails before dispatch, the caller drops
 its moved inputs locally.
 
 Mutable IDL methods lower from `&mut self` and require exclusive access
@@ -612,15 +641,17 @@ the two-word `NcRawInterface` in C. The Rust vtable declares the layout-compatib
 owning `ComBox<I>` parameter by value. A declared
 owned result still uses a separate output pair.
 
-NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32)`.
+NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32) -> ComResult<(), Status>`.
 The generated caller and Rust implementation both take those arguments in declaration
-order and return `Result<(), NcStatus>`.
+order and return `ComResult<(), NcStatus>`.
 
 ```rust,ignore
-fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> Result<(), NcStatus> {
-    let target = self.children.get_mut(slot as usize).ok_or(NC_E_INVALID_ARG)?;
+fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> ComResult<(), NcStatus> {
+    let Some(target) = self.children.get_mut(slot as usize) else {
+        return ComResult::Err(NC_E_INVALID_ARG);
+    };
     *target = Some(child);
-    Ok(())
+    ComResult::Ok(())
 }
 ```
 
@@ -712,7 +743,8 @@ the exact sixteen bytes `neocogi.unit:v1\0` (hex
 This core-owned intrinsic differs from U8 and Void. Its checked wire is one byte,
 valid only as zero; its native Rust layout is zero-sized and grants no direct
 wire borrowing. Arrays include this element identity even at length zero.
-Named unit-containing results have output storage; a method returning unit has only a call status. Canonical IDL Unit tags, closed-type identity encoding and structural
+Unit inside a named value or an explicit method result has output storage.
+A plain unit method has only a call status. Canonical IDL Unit tags, closed-type identity encoding and structural
 Unit metadata retain their existing encodings.
 
 IDL supports public `struct`, `enum`, `bitenum` and ordinary `interface`
@@ -818,7 +850,8 @@ initialized. Padding, inactive payloads, and the tail are never inspected.
 On error no prefix is published. Raw bytes may have been modified and must be
 ignored. An entered thunk initializes `written` to zero when it checks the buffer.
 An earlier rejection can occur before that initialization. The caller uses
-the count as a published prefix only after success. Pointer checks cannot prove arbitrary
+the count as a published prefix only after native success and, for a fallible
+method, the `Ok` tag. Pointer checks cannot prove arbitrary
 memory validity.
 
 ## Typed views and ordering
@@ -1354,7 +1387,7 @@ admission applies its own [declared-row validation](#plugin-descriptor-and-regis
 path selects trusted native code, and opening can execute platform loader code.
 It validates a descriptor and invokes the callback synchronously exactly once,
 without registering the plugin, acquiring a factory or following dependencies.
-The host must lend the validated descriptor and return the caller's opaque
+The host must pass the validated descriptor by reference and return the caller's opaque
 context unchanged. The general C callback accepts a caller-selected null
 context. The private Rust adapter supplies a live stack address and relies
 on receiving that same address and a valid descriptor, including with custom

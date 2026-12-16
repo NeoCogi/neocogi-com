@@ -2,7 +2,7 @@
 /// A natural self-reference previously failed constant evaluation.
 interface INode {
     /// Returns the explicit shared owner carried by the input value.
-    fn echo(&self, input: &NodeInput) -> ComArc<INode>;
+    fn echo(&self, input: &NodeInput) -> ComResult<ComArc<INode>, Status>;
 }
 
 /// Recursive owner-bearing input to the node's echo method.
@@ -14,12 +14,12 @@ struct NodeInput {
 /// First half of a mutual reference, without storing a strong ownership cycle.
 interface ILeft {
     /// Provides the opposing capability when available.
-    fn right(&self) -> ComOption<ComArc<IRight>>;
+    fn right(&self) -> ComResult<ComOption<ComArc<IRight>>, Status>;
 }
 
 #[id("56e24810-4944-53f9-a3bf-8ff3bdb9c9fb")]
 /// Second half of a mutually recursive contract.
 interface IRight {
     /// Provides the opposing capability when available.
-    fn left(&self) -> ComOption<ComArc<ILeft>>;
+    fn left(&self) -> ComResult<ComOption<ComArc<ILeft>>, Status>;
 }

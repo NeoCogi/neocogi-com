@@ -155,7 +155,7 @@ pub(crate) enum Suite {
     /// Both sanitizer cases, successful only after both finish.
     Sanitizers,
 }
-/// Parsed options preserve caller-relative report paths despite lent source roots.
+/// Parsed options preserve caller-relative report paths when the source root is borrowed.
 pub(crate) struct Options {
     /// One complete qualification workload.
     pub suite: Suite,

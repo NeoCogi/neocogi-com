@@ -24,8 +24,8 @@ mod tests {
         drops: Arc<AtomicUsize>,
     }
     impl Counter for CounterObject {
-        fn value(&self) -> Result<u32, NcStatus> { Ok(self.value.get()) }
-        fn set_value(&self, value: u32) -> Result<(), NcStatus> { self.value.set(value); Ok(()) }
+        fn value(&self) -> u32 { self.value.get() }
+        fn set_value(&self, value: u32) { self.value.set(value); }
     }
     impl Drop for CounterObject {
         fn drop(&mut self) { self.drops.fetch_add(1, Ordering::SeqCst); }
@@ -34,7 +34,7 @@ mod tests {
     /// Shared interface demonstrates that generated weak results retain thread permission.
     struct SharedObject;
     impl Shared for SharedObject {
-        fn value(&self) -> Result<u32, NcStatus> { Ok(73) }
+        fn value(&self) -> u32 { 73 }
     }
     #[com_object(Store, ownership = exclusive, persist = false)]
     /// Copies weak facts without owning their producers.
@@ -47,34 +47,44 @@ mod tests {
         pending: Option<ComWeak<CounterAbi>>,
     }
     impl Store for StoreObject {
-        fn get(&self) -> Result<ComWeak<CounterAbi>, NcStatus> { Ok(self.values.one.clone()) }
+        fn get(&self) -> ComResult<ComWeak<CounterAbi>, NcStatus> { ComResult::Ok(self.values.one.clone()) }
         /// Returns the pending owner after emitting one boolean.
-        fn take_with_flags(&mut self, mut flags: NcOutputWriter<'_, bool>) -> Result<ComWeak<CounterAbi>, NcStatus> {
-            flags.push(true)?;
-            self.pending.take().ok_or(NC_E_INVALID_ARG)
+        fn take_with_flags(&mut self, mut flags: NcOutputWriter<'_, bool>) -> ComResult<ComWeak<CounterAbi>, NcStatus> {
+            ComResult::from_fn(|| {
+                flags.push(true)?;
+                self.pending.take().ok_or(NC_E_INVALID_ARG)
+            })
         }
-        fn capture(&mut self, values: NcValueRef<'_, References>) -> Result<(), NcStatus> {
-            self.values = values.to_owned()?;
-            Ok(())
+        fn capture(&mut self, values: NcValueRef<'_, References>) -> ComResult<(), NcStatus> {
+            ComResult::from_fn(|| {
+                self.values = values.to_owned()?;
+                Ok(())
+            })
         }
-        fn shared(&self) -> Result<ComWeak<SharedAbi>, NcStatus> { Ok(self.shared.clone()) }
-        fn optional_shared(&self) -> Result<ComOption<ComArc<SharedAbi>>, NcStatus> { self.shared.upgrade().map(Into::into) }
-        fn text_len(&self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<u32, NcStatus> {
-            let text = std::str::from_utf8(value.as_slice()).map_err(|_| NC_E_INVALID_ARG)?;
-            Ok(text.len() as u32)
+        fn shared(&self) -> ComWeak<SharedAbi> { self.shared.clone() }
+        fn optional_shared(&self) -> ComResult<ComOption<ComArc<SharedAbi>>, NcStatus> { self.shared.upgrade().map(Into::into).into() }
+        fn text_len(&self, value: NcCopyFromBufferOffset<'_, u8>) -> ComResult<u32, NcStatus> {
+            ComResult::from_fn(|| {
+                let text = std::str::from_utf8(value.as_slice()).map_err(|_| NC_E_INVALID_ARG)?;
+                Ok(text.len() as u32)
+            })
         }
-        fn check_shared(&self, values: NcValueRef<'_, SharedReferences>) -> Result<u32, NcStatus> {
-            let values = values.to_owned()?;
-            assert!(values.observer.upgrade()?.is_none());
-            std::thread::spawn(move || values.owner.value()).join().unwrap()
+        fn check_shared(&self, values: NcValueRef<'_, SharedReferences>) -> ComResult<u32, NcStatus> {
+            ComResult::from_fn(|| {
+                let values = values.to_owned()?;
+                assert!(values.observer.upgrade()?.is_none());
+                Ok(std::thread::spawn(move || values.owner.value()).join().unwrap())
+            })
         }
         /// Enum acquisition preserves the same weak ownership as record fields.
-        fn event(&mut self, value: NcValueRef<'_, WeakEvent>) -> Result<(), NcStatus> {
-            match value.to_owned()? {
-                WeakEvent::Observed(observer) => self.values.one = observer,
-                WeakEvent::Empty => {}
-            }
-            Ok(())
+        fn event(&mut self, value: NcValueRef<'_, WeakEvent>) -> ComResult<(), NcStatus> {
+            ComResult::from_fn(|| {
+                match value.to_owned()? {
+                    WeakEvent::Observed(observer) => self.values.one = observer,
+                    WeakEvent::Empty => {}
+                }
+                Ok(())
+            })
         }
     }
     /// All nested handles name the same allocation with no strong reference.
@@ -136,21 +146,21 @@ mod tests {
         let (local, weak, drops) = counter();
         let local_weak = local.downgrade();
         let mut store = store(&weak);
-        let returned = store.get().unwrap();
+        let returned = store.get().into_result().unwrap();
         assert!(weak.same_object(&returned));
-        returned.upgrade().unwrap().unwrap().set_value(43).unwrap();
-        assert_eq!(local_weak.upgrade().unwrap().unwrap().value(), Ok(43));
+        returned.upgrade().unwrap().unwrap().set_value(43);
+        assert_eq!(local_weak.upgrade().unwrap().unwrap().value(), 43);
         let facts = references(&weak);
-        store.capture(NcValueRef::new(&facts).unwrap()).unwrap();
+        store.capture(NcValueRef::new(&facts).unwrap()).into_result().unwrap();
         drop(local);
         assert_eq!(drops.load(Ordering::SeqCst), 1);
         assert!(local_weak.upgrade().unwrap().is_none());
-        assert!(store.get().unwrap().upgrade().unwrap().is_none());
-        store.capture(NcValueRef::new(&facts).unwrap()).unwrap();
-        assert!(weak.same_object(&store.get().unwrap()));
-        store.event(NcValueRef::new(&WeakEvent::Observed(weak.clone())).unwrap()).unwrap();
-        store.event(NcValueRef::new(&WeakEvent::Empty).unwrap()).unwrap();
-        assert!(store.get().unwrap().upgrade().unwrap().is_none());
+        assert!(store.get().into_result().unwrap().upgrade().unwrap().is_none());
+        store.capture(NcValueRef::new(&facts).unwrap()).into_result().unwrap();
+        assert!(weak.same_object(&store.get().into_result().unwrap()));
+        store.event(NcValueRef::new(&WeakEvent::Observed(weak.clone())).unwrap()).into_result().unwrap();
+        store.event(NcValueRef::new(&WeakEvent::Empty).unwrap()).into_result().unwrap();
+        assert!(store.get().into_result().unwrap().upgrade().unwrap().is_none());
         let copied = NcValueRef::new(&facts).unwrap().to_owned().unwrap();
         assert!(copied.many[0].upgrade().unwrap().is_none());
         assert!(copied.fixed[1].same_object(&weak));
@@ -166,7 +176,7 @@ mod tests {
         assert_eq!(method("capture").parameters[0].ty, MethodType::BorrowedValue(References::IDL_TYPE.id));
         assert!(matches!(method("optional_shared").returns, MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Named(_))));
         assert_eq!(method("text_len").parameters[0].ty, MethodType::BorrowedText);
-        assert_eq!(store.text_len(NcCopyFromBufferOffset::new(0, "café".as_bytes())), Ok(5));
+        assert_eq!(store.text_len(NcCopyFromBufferOffset::new(0, "café".as_bytes())), ComResult::Ok(5));
     }
 
     #[test]
@@ -201,19 +211,19 @@ mod tests {
             shared: shared.downgrade(),
             pending: None,
         });
-        let result = store.shared().unwrap();
-        std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
+        let result = store.shared();
+        std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), 73)).join().unwrap();
         use neocogi_com_sdk::idl_metadata::{MethodType, ValueType};
         let method = StoreAbi::IDL_INTERFACE.methods.iter().find(|method| method.name == "shared").unwrap();
         assert_eq!(method.returns, MethodType::Value(ValueType::WeakObject(SharedAbi::IDL_INTERFACE.identity)));
-        let projected = Option::<ComArc<SharedAbi>>::from(store.optional_shared().unwrap()).unwrap();
+        let projected = Option::<ComArc<SharedAbi>>::from(store.optional_shared().into_result().unwrap()).unwrap();
         assert!(projected.as_com_ref().same_object(shared.as_com_ref()));
-        std::thread::spawn(move || assert_eq!(projected.value(), Ok(73))).join().unwrap();
+        std::thread::spawn(move || assert_eq!(projected.value(), 73)).join().unwrap();
         drop(shared);
-        assert!(matches!(store.optional_shared(), Ok(ComOption::None)));
-        assert!(store.shared().unwrap().upgrade().unwrap().is_none());
-        let payload = SharedReferences { owner: ::neocogi_com_sdk::ComArc::new(SharedObject), observer: store.shared().unwrap() };
-        assert_eq!(store.check_shared(NcValueRef::new(&payload).unwrap()), Ok(73));
+        assert!(matches!(store.optional_shared(), ComResult::Ok(ComOption::None)));
+        assert!(store.shared().upgrade().unwrap().is_none());
+        let payload = SharedReferences { owner: ::neocogi_com_sdk::ComArc::new(SharedObject), observer: store.shared() };
+        assert_eq!(store.check_shared(NcValueRef::new(&payload).unwrap()), ComResult::Ok(73));
         drop(local);
     }
 
@@ -232,7 +242,7 @@ mod tests {
             unsafe { testing::weak_borrow_from_raw::<CounterAbi>(wrong.as_raw()) }.err().unwrap(),
             NC_E_NOINTERFACE,
         );
-        assert!(store.get().unwrap().same_object(&weak));
+        assert!(store.get().into_result().unwrap().same_object(&weak));
     }
 
     thread_local! {
@@ -278,8 +288,8 @@ mod tests {
         // SAFETY: the encoded record keeps each weak handle's control alive.
         // Decoding checks the trailing raw bool.
         let code = store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap());
-        assert_eq!(code, Err(NC_E_INVALID_ARG));
-        assert!(store.get().unwrap().same_object(&stored));
+        assert_eq!(code, ComResult::Err(NC_E_INVALID_ARG));
+        assert!(store.get().into_result().unwrap().same_object(&stored));
         drop(encoded);
         drop(facts);
         drop(local);
@@ -293,11 +303,11 @@ mod tests {
     /// Checked acquisition releases a present expired result rejected by identity.
     #[test]
     fn wrong_expired_weak_result_releases_its_final_count() {
-        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut ComWeak<CounterAbi>) -> NcStatus {
+        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut NcMethodResult<ComWeak<CounterAbi>>) -> NcStatus {
             let proposal = WEAK_RESULT.replace(NcSharedWeakRaw::null());
             match unsafe { testing::try_weak_from_raw(proposal) } {
                 Ok(owner) => {
-                    unsafe { out.write(owner) };
+                    unsafe { out.write(NcMethodResult::ok(owner)) };
                     NC_OK
                 }
                 Err(status) => status,
@@ -319,7 +329,7 @@ mod tests {
         let token = weak.into_raw();
         WEAK_RESULT.set(token);
         WATCH_FREE.set(token.control.cast());
-        let rejected = malformed.get().unwrap_err();
+        let rejected = malformed.get().into_result().unwrap_err();
         let freed = WATCH_FREE.replace(core::ptr::null_mut()).is_null();
         assert_eq!(rejected, NC_E_NOINTERFACE);
         assert!(freed);
@@ -336,7 +346,7 @@ mod tests {
             capacity: u64,
             flags: *mut u8,
             written: *mut u64,
-            out: *mut ComWeak<CounterAbi>,
+            out: *mut NcMethodResult<ComWeak<CounterAbi>>,
         ) -> NcStatus {
             // SAFETY: the active Store borrow and separate prepared slots are unchanged.
             let status = unsafe { (StoreVtblFor::<StoreObject>::VTABLE.take_with_flags)(this, offset, capacity, flags, written, out) };
@@ -365,7 +375,7 @@ mod tests {
             let mut caller = unsafe { ComMut::<StoreAbi>::try_from_raw(raw) }.unwrap();
             let mut flags = NcOutputBuffer::new();
             WATCH_FREE.set(address);
-            assert_eq!(caller.take_with_flags(flags.output(0, 1)).unwrap_err(), NC_E_INVALID_ARG);
+            assert_eq!(caller.take_with_flags(flags.output(0, 1)).into_result().unwrap_err(), NC_E_INVALID_ARG);
             assert!(flags.is_empty());
             if let Some(owner) = live {
                 assert_eq!(drops.load(Ordering::SeqCst), 0);
@@ -381,10 +391,10 @@ mod tests {
     #[test]
     fn raw_null_weak_result_is_rejected_before_publication() {
         // SAFETY: this fixture supplies the required writable output record.
-        unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut ComWeak<CounterAbi>) -> NcStatus {
+        unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut NcMethodResult<ComWeak<CounterAbi>>) -> NcStatus {
             match unsafe { testing::try_weak_from_raw(NcSharedWeakRaw::null()) } {
                 Ok(owner) => {
-                    unsafe { out.write(owner) };
+                    unsafe { out.write(NcMethodResult::ok(owner)) };
                     NC_OK
                 }
                 Err(status) => status,
@@ -398,7 +408,7 @@ mod tests {
         // SAFETY: the table preserves Store's identity and lifecycle, changes only
         // the test output, and remains alive until the reconstructed ComBox drops.
         let malformed = unsafe { ComBox::<StoreAbi>::from_raw(ComRaw { object: raw.object, vtable: &table }) };
-        assert_eq!(malformed.get().unwrap_err(), NC_E_POINTER);
+        assert_eq!(malformed.get().into_result().unwrap_err(), NC_E_POINTER);
         drop(malformed);
     }
 }

@@ -167,6 +167,5 @@ let storage = ScopedComObject::new(42u32);
 assert_eq!(storage.into_inner(), 42);
 ```
 
-Earlier ABI v4 drafts used `lend` on `ScopedSerializer` and `ScopedDeserializer`.
 Call `ScopedSerializer::borrow_mut` or `ScopedDeserializer::borrow_mut` for
 exclusive access to a stack-backed serialization interface.

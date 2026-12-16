@@ -17,7 +17,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
     let arg_docs = method.args.iter().flat_map(raw_vtable_arg_docs);
     let status_doc = match &method.ok.kind {
         AbiReturnKind::ScopedBorrow { .. } => quote! {
-            #[doc = "On success the native callback receives the tagged borrow exactly once. A negative status requires zero calls."]
+            #[doc = "On success the native callback receives the tagged result exactly once. A negative status requires zero calls."]
         },
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
@@ -47,6 +47,9 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
+    let tag_doc = method.fallible.then(|| quote! {
+        #[doc = "Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload."]
+    });
     let return_docs = raw_vtable_return_docs(&method.ok);
 
     let leading_doc = literal_doc(format!("Raw COM ABI vtable slot for [`{trait_ident}::{method_ident}`]."), method_ident.span());
@@ -55,6 +58,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         #leading_doc
         #[doc = ""]
         #status_doc
+        #tag_doc
         #[doc = ""]
         #[doc = "# Safety"]
         #[doc = ""]
@@ -77,7 +81,9 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
     let native = arg.rust_ty.to_token_stream();
     let contract = match &arg.kind {
         AbiArgKind::OwnerBorrow { source, .. } => match source {
-            crate::OwnerBorrowKind::Shared => "Supply a complete exact shared owner pair. Keep the original strong reference live during the call and its selected table, metadata and code live for all owners retained from this borrow.",
+            crate::OwnerBorrowKind::Shared => {
+                "Supply a complete exact shared owner pair. Keep the original strong reference live during the call and its selected table, metadata and code live for all owners retained from this borrow."
+            }
             crate::OwnerBorrowKind::Weak => {
                 "Supply a non-null weak control pointer and retain its weak reference for the call, including if the value has expired."
             }
@@ -90,7 +96,9 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             "Supply a non-null, aligned pointer to an initialized wire record. Keep the record and its active pointees live through the call."
         }
         AbiArgKind::Plain => "Passed by value.",
-        AbiArgKind::TaggedBorrow { .. } => "Supply the signed variant tag and its initialized fields. Keep the exact interface in a borrowed case alive with the required access through the call.",
+        AbiArgKind::TaggedBorrow { .. } => {
+            "Supply the signed variant tag and its initialized fields. Keep the exact interface in a borrowed case alive with the required access through the call."
+        }
         AbiArgKind::ComRef { access, .. } => match access {
             InterfaceBorrow::Shared => "Supply two non-null pointers to the exact interface with live shared access through the call.",
             InterfaceBorrow::Mutable => "Supply two non-null pointers to the exact interface with exclusive target access through the call.",
@@ -121,6 +129,13 @@ fn returned_ownership(owner: OwnerReturnKind) -> &'static str {
 /// Generates output-slot documentation for one lowered return value.
 fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
+        AbiReturnKind::ScopedBorrow { direct: true, mutable, .. } => vec![literal_doc(
+            format!(
+                "The success case grants {} to the declared interface until the callback returns.",
+                borrow_access(*mutable)
+            ),
+            ok.rust_ty.span(),
+        )],
         AbiReturnKind::ScopedBorrow { mutable, .. } => {
             let access = borrow_access(*mutable);
             vec![literal_doc(
@@ -138,7 +153,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
         AbiReturnKind::Plain => {
             let abi_ty = &ok.abi_ty;
             vec![literal_doc(
-                format!("On success, `out` receives `{abi_ty}`.", abi_ty = abi_ty.to_token_stream()),
+                format!("The success payload is `{abi_ty}`.", abi_ty = abi_ty.to_token_stream()),
                 ok.rust_ty.span(),
             )]
         }
@@ -152,12 +167,15 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             )]
         }
         AbiReturnKind::TaggedBorrow { mutable, .. } => vec![literal_doc(
-            format!("The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.", borrow_access(*mutable)),
+            format!(
+                "The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.",
+                borrow_access(*mutable)
+            ),
             ok.rust_ty.span(),
         )],
         AbiReturnKind::TaggedSharedOwner { .. } => vec![literal_doc(
             format!(
-                "On success, `out` receives `{}`, a signed tag and its active payload. An owning case transfers one shared credit.",
+                "The success payload is `{}`, a signed tag and its active payload. An owning case transfers one shared credit.",
                 ok.abi_ty.to_token_stream(),
             ),
             ok.rust_ty.span(),
@@ -167,7 +185,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let native = ok.rust_ty.to_token_stream();
             let contract = returned_ownership(*owner);
             vec![literal_doc(
-                format!("On success, `out` receives `{physical}` for `{native}`. {contract}"),
+                format!("The success payload is `{physical}` for `{native}`. {contract}"),
                 ok.rust_ty.span(),
             )]
         }
@@ -197,8 +215,10 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         },
     };
     let return_docs = safe_return_docs(&method.ok);
-    let status_doc = quote! {
-        #[doc = "Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`."]
+    let status_doc = if method.fallible {
+        quote! { #[doc = "A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers."] }
+    } else {
+        quote! { #[doc = "Panics if the call cannot deliver the promised value. The declaration has no error case."] }
     };
 
     let leading_doc = literal_doc(
@@ -306,7 +326,10 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             )]
         }
         AbiReturnKind::TaggedBorrow { mutable, .. } => vec![literal_doc(
-            format!("The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.", borrow_access(*mutable)),
+            format!(
+                "The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.",
+                borrow_access(*mutable)
+            ),
             ok.rust_ty.span(),
         )],
         AbiReturnKind::TaggedSharedOwner { .. } => vec![literal_doc(

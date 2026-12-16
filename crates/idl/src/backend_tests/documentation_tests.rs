@@ -160,10 +160,10 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
                 mod calls {{
                     $CALL_BINDING
                     #[neocogi_com_sdk::com_object(interfaces(Call))] struct Implementation;
-                    impl Call for Implementation {{ fn echo(&self, raw_0: [u8;2]) -> Result<[u8;2], neocogi_com_sdk::NcStatus> {{ Ok(raw_0) }} }}
+                    impl Call for Implementation {{ fn echo(&self, raw_0: [u8;2]) -> [u8;2] {{ raw_0 }} }}
                     #[test] fn real_call() {{
                         let owner = ::neocogi_com_sdk::ComArc::<CallAbi>::new(Implementation);
-                        ::core::assert_eq!(owner.echo([17,73]), Ok([17,73]));
+                        ::core::assert_eq!(owner.echo([17,73]), [17,73]);
                     }}
                 }}
             "#
@@ -200,8 +200,8 @@ fn scoped_caller_documents_the_callback_panic_boundary() {
         }
     }
 
-    let source = "interface Loan {} interface Service {
-        #[scoped] fn loan(&self) -> ComOption<&Loan>;
+    let source = "interface Borrow {} interface Service {
+        #[scoped] fn borrow(&self) -> ComOption<&Borrow>;
     }";
     let module = crate::parse_module(Path::new("proof/scoped.ncidl"), source).unwrap();
     let graph = crate::resolve_modules(vec![module]).unwrap();
@@ -209,7 +209,7 @@ fn scoped_caller_documents_the_callback_panic_boundary() {
     let file = syn::parse_file(&generated).unwrap();
     let mut methods = Methods::default();
     methods.visit_file(&file);
-    let helper = "with_loan";
+    let helper = "with_borrow";
     let method = methods
         .0
         .iter()
@@ -234,7 +234,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         struct Payload { value: u32 }
         interface Owned {}
         interface Shapes {
-            fn actions(&self, input: &[Action], output: &mut [Action]);
+            fn actions(&self, input: &[Action], output: &mut [Action]) -> ComResult<(), Status>;
             fn modes(&self, input: &[Mode]) -> Mode;
             fn borrow(&self, value: &Payload, object: &Owned);
             fn borrow_optional(&self, object: ComOption<&Owned>) -> bool;
@@ -246,7 +246,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn weak_shared(&self) -> ComWeak<Owned>;
             fn borrowed(&self) -> &Owned;
         }
-        interface ExclusiveLoans {
+        interface ExclusiveBorrows {
             fn borrowed_mut(&mut self) -> ComOption<&mut Owned>;
             #[scoped]
             fn scoped_mut(&self) -> ComOption<&mut Owned>;
@@ -279,14 +279,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             "A successful required result has two non-null pointers",
         ),
         (
-            "ExclusiveLoansVTable",
+            "ExclusiveBorrowsVTable",
             "borrowed_mut",
             "exclusive target access across all projections for the call",
             "for the lifetime of the receiver borrow",
             "ordinal tag selects",
         ),
         (
-            "ExclusiveLoansVTable",
+            "ExclusiveBorrowsVTable",
             "scoped_mut",
             "shared target access for the call",
             "declared access until the callback returns",
@@ -373,8 +373,8 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         };
         let physical = out.elem.to_token_stream().to_string();
         let docs = definition_docs(&slot.attrs);
-        let returned = docs.lines().find(|line| line.starts_with("On success,")).unwrap();
-        assert!(returned.contains(&format!("`out` receives `{physical}`")), "{method}: {docs}");
+        let returned = docs.lines().find(|line| line.starts_with("The success payload is ")).unwrap();
+        assert!(returned.contains(&format!("The success payload is `{physical}`")), "{method}: {docs}");
         assert!(returned.contains(contract), "{method}: {docs}");
         if method == "optional_shared" {
             let syn::Type::Path(path) = &*out.elem else { panic!("tagged output struct") };
@@ -400,47 +400,47 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         impl Owned for UniqueValue {}
         #[com_object(Shapes)] struct Implementation { shared: ComArc<OwnedAbi> }
         impl Shapes for Implementation {
-            fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut output: NcOutputWriter<'_, Action>) -> Result<(), NcStatus> {
-                output.extend_from_slice(input.as_slice())
+            fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut output: NcOutputWriter<'_, Action>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+                output.extend_from_slice(input.as_slice()).into()
             }
-            fn modes(&self, input: NcCopyFromBufferOffset<'_, Mode>) -> Result<Mode, NcStatus> { Ok(input.as_slice()[0]) }
-            fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) -> Result<(), NcStatus> {
-                assert_eq!(value.to_owned()?.value, 73); Ok(())
+            fn modes(&self, input: NcCopyFromBufferOffset<'_, Mode>) -> Mode { input.as_slice()[0] }
+            fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) {
+                assert_eq!(value.to_owned().unwrap().value, 73);
             }
-            fn borrow_optional(&self, object: ComOption<ComRef<'_, OwnedAbi>>) -> Result<bool, NcStatus> {
-                Ok(matches!(object, ComOption::Some(_)))
+            fn borrow_optional(&self, object: ComOption<ComRef<'_, OwnedAbi>>) -> bool {
+                matches!(object, ComOption::Some(_))
             }
-            fn consume(&self, owner: ComBox<OwnedAbi>) -> Result<(), NcStatus> { drop(owner); Ok(()) }
-            fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
-            fn shared(&self) -> Result<ComArc<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
-            fn optional_shared(&self, present: bool) -> Result<ComOption<ComArc<OwnedAbi>>, NcStatus> {
-                Ok(present.then(|| self.shared.clone()).into())
+            fn consume(&self, owner: ComBox<OwnedAbi>) { drop(owner); }
+            fn number(&self, value: u32) -> u32 { value }
+            fn shared(&self) -> ComArc<OwnedAbi> { self.shared.clone() }
+            fn optional_shared(&self, present: bool) -> ComOption<ComArc<OwnedAbi>> {
+                present.then(|| self.shared.clone()).into()
             }
-            fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
-                Ok(ComBox::new(UniqueValue))
+            fn exclusive(&self) -> ComBox<OwnedAbi> {
+                ComBox::new(UniqueValue)
             }
-            fn weak_shared(&self) -> Result<ComWeak<OwnedAbi>, NcStatus> { Ok(self.shared.downgrade()) }
-            fn borrowed(&self) -> Result<ComRef<'_, OwnedAbi>, NcStatus> { Ok(self.shared.as_com_ref()) }
+            fn weak_shared(&self) -> ComWeak<OwnedAbi> { self.shared.downgrade() }
+            fn borrowed(&self) -> ComRef<'_, OwnedAbi> { self.shared.as_com_ref() }
         }
         #[test] fn actual_documented_shapes_cross_com() {
             let shared = ::neocogi_com_sdk::ComArc::<OwnedAbi>::new(SharedValue);
             let calls = ::neocogi_com_sdk::ComArc::<ShapesAbi>::new(Implementation { shared });
             let input = [Action::Set(73), Action::Idle];
             let mut output = NcOutputBuffer::new();
-            calls.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 2)).unwrap();
+            calls.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 2)).into_result().unwrap();
             assert_eq!(output.as_slice(), &input);
-            assert_eq!(calls.modes(NcCopyFromBufferOffset::new(0, &[Mode::On])), Ok(Mode::On));
-            let shared = calls.shared().unwrap();
-            calls.borrow(NcValueRef::new(&Payload { value: 73 }).unwrap(), shared.as_com_ref()).unwrap();
-            assert_eq!(calls.borrow_optional(ComOption::None), Ok(false));
-            assert_eq!(calls.borrow_optional(ComOption::Some(shared.as_com_ref())), Ok(true));
-            assert!(matches!(calls.optional_shared(false), Ok(ComOption::None)));
-            assert_eq!(Option::<ComArc<OwnedAbi>>::from(calls.optional_shared(true).unwrap()).unwrap().as_raw(), shared.as_raw());
-            assert_eq!(calls.borrowed().unwrap().as_raw(), shared.as_raw());
-            let unique = calls.exclusive().unwrap();
-            calls.consume(unique).unwrap();
-            assert_eq!(calls.number(37), Ok(37));
-            let weak = calls.weak_shared().unwrap();
+            assert_eq!(calls.modes(NcCopyFromBufferOffset::new(0, &[Mode::On])), Mode::On);
+            let shared = calls.shared();
+            calls.borrow(NcValueRef::new(&Payload { value: 73 }).unwrap(), shared.as_com_ref());
+            assert_eq!(calls.borrow_optional(ComOption::None), false);
+            assert_eq!(calls.borrow_optional(ComOption::Some(shared.as_com_ref())), true);
+            assert!(matches!(calls.optional_shared(false), ComOption::None));
+            assert_eq!(Option::<ComArc<OwnedAbi>>::from(calls.optional_shared(true)).unwrap().as_raw(), shared.as_raw());
+            assert_eq!(calls.borrowed().as_raw(), shared.as_raw());
+            let unique = calls.exclusive();
+            calls.consume(unique);
+            assert_eq!(calls.number(37), 37);
+            let weak = calls.weak_shared();
             assert!(weak.upgrade().unwrap().is_some());
             drop(shared);
             drop(calls);

@@ -146,7 +146,7 @@ mod tests {
         let input = EncodedInput::new(NcCopyFromBufferOffset::new(9, values)).unwrap();
         assert_eq!(input.as_ptr().cast::<T>(), values.as_ptr());
         assert_eq!(input.offset(), 9);
-        // SAFETY: the sender lends valid values and retains them through the borrow.
+        // SAFETY: the sender provides valid values and retains them through the borrow.
         let decoded = unsafe { DecodedInput::<T>::from_call(input.as_ptr(), input.len()) }.unwrap();
         let borrowed = decoded.as_slice();
         assert_eq!(borrowed.as_ptr(), values.as_ptr());

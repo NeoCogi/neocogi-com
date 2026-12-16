@@ -98,7 +98,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
         {bindings}
         #[neocogi_com_sdk::com_object(interfaces(IRoot))]
         struct Root;
-        impl IRoot for Root {{ fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }} }}
+        impl IRoot for Root {{ fn value(&self) -> u32 {{ 73 }} }}
         {shadow}
         {plugin}
         #[test]
@@ -118,7 +118,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
             // SAFETY: Factory completion established the exact signed IRoot view
             // and transferred one live reference.
             let root = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::from_raw(raw.cast()) }};
-            assert_eq!(root.value().unwrap(), 73);
+            assert_eq!(root.value(), 73);
         }}
     "#
     )

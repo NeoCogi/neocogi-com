@@ -6,7 +6,7 @@ use crate::{IdlType, parse_module, resolve_modules};
 
 /// Resolves all variants under the same nominal module identity.
 fn resolve(source: &str) -> Result<ResolvedModules, ModuleGraphError> {
-    let module = parse_module(Path::new("proof/loans.ncidl"), source).unwrap();
+    let module = parse_module(Path::new("proof/borrows.ncidl"), source).unwrap();
     resolve_modules(vec![module])
 }
 
@@ -40,7 +40,7 @@ fn bare_str_reports_position_specific_source_errors() {
         assert_eq!(diagnostic.code, code, "{source}: {error}");
         assert!(error.to_string().contains(advice), "{source}: {error}");
         let span = &diagnostic.labels[0].span;
-        assert_eq!(span.path(), "proof/loans.ncidl");
+        assert_eq!(span.path(), "proof/borrows.ncidl");
         assert_eq!(span.start().line, 2);
         assert_eq!(span.start().column, source.rfind("str").unwrap(), "{source}");
         assert_eq!(span.end().column, span.start().column + 3);
@@ -102,7 +102,7 @@ fn substituted_text_preserves_independent_diagnostics() {
 
 /// Gets the actual methods of the named closed declaration.
 fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
-    let DeclarationKind::Interface(interface) = &graph.module("proof.loans").unwrap().declaration_model(name).unwrap().kind else {
+    let DeclarationKind::Interface(interface) = &graph.module("proof.borrows").unwrap().declaration_model(name).unwrap().kind else {
         panic!("interface");
     };
     &interface.methods
@@ -130,7 +130,7 @@ fn unused_scoped_templates_reject_impossible_result_shapes() {
             panic!("expected one scoped result diagnostic: {error}");
         };
         assert_eq!(diagnostic.code, "EIDL062", "{error}");
-        assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
+        assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 4);
         assert!(error.to_string().contains("IUnused::get result: #[scoped] requires an enum with a borrowed interface case"), "{error}");
     }
@@ -142,7 +142,7 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
     for result in ["T", "ComOption<T>", "ComOption<&T>", "neocogi::lang::ComOption<&T>", "ComResult<&mut T, u32>"] {
         let source = format!("interface IVisitor<T> {{ #[scoped] fn get(&self) -> {result}; }}");
         let graph = resolve(&source).unwrap();
-        let template = &graph.module("proof.loans").unwrap().templates()[0];
+        let template = &graph.module("proof.borrows").unwrap().templates()[0];
         let DeclarationKind::Interface(template) = &template.kind else {
             unreachable!()
         };
@@ -160,7 +160,7 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
         );
         let graph = resolve(&source).unwrap();
         let declaration = graph
-            .module("proof.loans")
+            .module("proof.borrows")
             .unwrap()
             .declarations()
             .iter()
@@ -188,7 +188,7 @@ fn standard_optional_root_uses_directional_passing() {
                        edit: ComOption<&mut ISource>, text: &str);
             fn echo(&self, value: ComOption<u32>) -> ComOption<u32>;
             fn child(&self) -> ComOption<ComArc<INcString>>;
-            fn loan(&self) -> neocogi::lang::ComOption<&INcString>;
+            fn borrow(&self) -> neocogi::lang::ComOption<&INcString>;
             fn required(&self) -> &INcString;
             fn required_edit(&mut self) -> &mut ISource;
             fn optional_edit(&mut self) -> ComOption<&mut ISource>;
@@ -259,14 +259,14 @@ fn standard_optional_root_uses_directional_passing() {
     );
     assert_eq!(
         graph
-            .module("proof.loans")
+            .module("proof.borrows")
             .unwrap()
             .declarations()
             .iter()
             .filter(|declaration| declaration.specialization.is_some())
             .count(),
         5,
-        "scalars, unit, loan types and shared owners all use enum specialization"
+        "scalars, unit, borrow types and shared owners all use enum specialization"
     );
 }
 
@@ -281,7 +281,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
         interface ILocal { fn get(&self) -> ComOption<u32>; }
         struct Paths {
             child: ComArc<ILookup<ComArc<INcString>>>,
-            loan: ComArc<ILookup<&INcString>>,
+            borrow: ComArc<ILookup<&INcString>>,
             scalar: ComArc<ILookup<u32>>,
             whole: ComArc<IGeneric<neocogi::lang::ComOption<ComArc<INcString>>>>,
             buffers: ComArc<IBuffer<[u8]>>,
@@ -289,7 +289,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     )
     .unwrap();
     assert_eq!(methods(&graph, "ILocal")[0].return_passing().unwrap(), ReturnPassing::Copied);
-    let actual = graph.module("proof.loans").unwrap().declarations().iter().filter_map(|declaration| {
+    let actual = graph.module("proof.borrows").unwrap().declarations().iter().filter_map(|declaration| {
         let DeclarationKind::Interface(interface) = &declaration.kind else {
             return None;
         };
@@ -386,15 +386,15 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
 #[test]
 fn wrapped_generic_borrows_require_owned_value_fields() {
     for (import, argument) in [
-        ("use neocogi.lang::ComOption;", "Phantom<ComOption<&ILoan>>"),
-        ("use neocogi.lang::ComOption;", "Phantom<ComOption<&mut ILoan>>"),
-        ("", "Phantom<Vec<neocogi::lang::ComOption<&ILoan>>>"),
+        ("use neocogi.lang::ComOption;", "Phantom<ComOption<&IBorrow>>"),
+        ("use neocogi.lang::ComOption;", "Phantom<ComOption<&mut IBorrow>>"),
+        ("", "Phantom<Vec<neocogi::lang::ComOption<&IBorrow>>>"),
         ("", "Phantom<ComOption<&str>>"),
         ("", "Phantom<ComOption<&mut str>>"),
-        ("enum ComOption<T> { Empty, Some(T) }", "Phantom<ComOption<&ILoan>>"),
+        ("enum ComOption<T> { Empty, Some(T) }", "Phantom<ComOption<&IBorrow>>"),
     ] {
         let source = format!(
-            "{import}\ninterface ILoan {{}}\ninterface ILookup<T> {{ fn get(&self) -> T; }}
+            "{import}\ninterface IBorrow {{}}\ninterface ILookup<T> {{ fn get(&self) -> T; }}
              struct Phantom<T> {{ n: u32 }}\nstruct Use {{ value: {argument} }}"
         );
         let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
@@ -402,22 +402,22 @@ fn wrapped_generic_borrows_require_owned_value_fields() {
         };
         let diagnostic = error.diagnostics.iter().find(|diagnostic| diagnostic.message.contains("requires an owned field"))
             .unwrap_or_else(|| panic!("{source}: {error}"));
-        assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
+        assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 5);
         assert!(!diagnostic.message.contains("ComOptionInstance"), "{diagnostic:?}");
     }
     for callable_phantom in [
-        "interface ILoan {} struct Phantom<T> { n: u32 }
-         interface IUse { fn inspect(&self, value: Phantom<ComOption<&ILoan>>); }",
-        "interface ILoan {} enum Loan<T> { Present(&ILoan) }
-         interface IUse { fn get(&self) -> Loan<ComOption<&ILoan>>; }",
-        "interface ILoan {} enum Loan<T> { Present(&ILoan) }
-         interface IUse { fn get(&self) -> Loan<&ILoan>; }",
+        "interface IBorrow {} struct Phantom<T> { n: u32 }
+         interface IUse { fn inspect(&self, value: Phantom<ComOption<&IBorrow>>); }",
+        "interface IBorrow {} enum Borrow<T> { Present(&IBorrow) }
+         interface IUse { fn get(&self) -> Borrow<ComOption<&IBorrow>>; }",
+        "interface IBorrow {} enum Borrow<T> { Present(&IBorrow) }
+         interface IUse { fn get(&self) -> Borrow<&IBorrow>; }",
     ] {
         assert!(resolve(callable_phantom).unwrap_err().to_string().contains("requires an owned field type argument"));
     }
-    let boxed = "interface ILoan {} struct Phantom<T> { n: u32 }
-        struct Use { field: Phantom<ComOption<ComBox<ILoan>>> }";
+    let boxed = "interface IBorrow {} struct Phantom<T> { n: u32 }
+        struct Use { field: Phantom<ComOption<ComBox<IBorrow>>> }";
     assert!(resolve(boxed).is_ok());
 }
 
@@ -443,7 +443,7 @@ interface IService {{ fn read(&self) -> ComResult<{payload}, String>; }}");
         let [diagnostic] = error.diagnostics.as_slice() else { panic!("{error}") };
         assert!(diagnostic.message.contains("ComResult<") && diagnostic.message.contains("has no copied ABI lowering"), "{error}");
         assert!(!diagnostic.message.contains("ComResultInstance"), "{error}");
-        assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
+        assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 2);
         assert_eq!(diagnostic.labels[1].span.path(), "neocogi/lang.ncidl");
     }
@@ -466,13 +466,13 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
     )
     .unwrap();
     let consumer = parse_module(
-        Path::new("proof/loans.ncidl"),
+        Path::new("proof/borrows.ncidl"),
         "extern proof.bridge; use proof.bridge::IWrapped; struct Root { lookup: ComArc<IWrapped<&mut INcString>> }",
     )
     .unwrap();
     let graph = resolve_modules(vec![leaf, bridge, consumer]).unwrap();
     let instance = graph
-        .module("proof.loans")
+        .module("proof.borrows")
         .unwrap()
         .declarations()
         .iter()
@@ -495,12 +495,12 @@ fn threading_modes_form_a_two_guarantee_lattice() {
         "!builtins::Send + builtins::Sync",
         "builtins::Send + builtins::Sync",
     ];
-    // Captured from the pre-migration compiler for `proof.loans.ILoan`.
+    // Captured from the pre-migration compiler for `proof.borrows.IBorrow`.
     let signatures = [
-        "77e01b7dc8fafcb197b61d9a340429eed9097d886c0829a04cd6f6d53d021a40",
-        "9320351ba5e6d8980a77ba473d2b215b3174b06e816fcf8f83a6ada03589bcba",
-        "75697224d1eff2073557deea72dc0b4209fb32afba9c14fd7715c0af84bd496d",
-        "d986ac6a0070e17f747f7d2c13adb274bfe3589a28e9d3059e49eeefec500368",
+        "9e2653cd481801e2c0ce9d69f04b79642644edf3bbddea7ddd77c831ffd7f564",
+        "86054067420ecc8d83d21c547fbc33c424d7a02f17c680637a3318fe3e7b3542",
+        "f12e485c338143730ce226a3e5fe20c41b76321129c8b53efc5a8850bf9c8594",
+        "282649f266a15c0afde08eb6f6300ffb9927281234fe63851f5638416d201e63",
     ];
     for ((bounds, digest), admitted_bases) in modes.into_iter().zip(signatures).zip([
         [true, false, false, false],
@@ -508,15 +508,15 @@ fn threading_modes_form_a_two_guarantee_lattice() {
         [true, false, true, false],
         [true, true, true, true],
     ]) {
-        let source = format!("interface ILoan: {bounds} {{}}");
+        let source = format!("interface IBorrow: {bounds} {{}}");
         let graph = resolve(&source).unwrap();
-        let identity = graph.module("proof.loans").unwrap().declaration("ILoan").unwrap();
-        assert_eq!(identity.id.to_string(), "6d5bcd45-0ca7-5fef-af67-bff3671cdf7e");
+        let identity = graph.module("proof.borrows").unwrap().declaration("IBorrow").unwrap();
+        assert_eq!(identity.id.to_string(), "87cc3a06-8226-52f5-8e26-3790e4816afb");
         let actual = identity.abi_signature.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         assert_eq!(actual, digest);
         for (base, allowed) in modes.into_iter().zip(admitted_bases) {
             for bases in ["IBase", "IFirst + IBase"] {
-                let source = format!("interface IFirst {{}} interface IBase: {base} {{}} interface ILoan: {bounds} + {bases} {{}}");
+                let source = format!("interface IFirst {{}} interface IBase: {base} {{}} interface IBorrow: {bounds} + {bases} {{}}");
                 let result = resolve(&source);
                 if allowed {
                     result.unwrap();
@@ -558,19 +558,19 @@ fn specialized_base_checks_threading_and_hashes_normalized_bounds() {
 #[test]
 fn direct_and_tagged_contracts_change_with_imported_threading() {
     let graph = |bounds: &str| {
-        let loan = format!("interface ILoan{bounds} {{}}");
-        let consumer = "extern proof.permissions; use proof.permissions::ILoan;
-            enum View { Missing, Borrowed(&ILoan) }
-            interface Direct { fn read(&self, value: &ILoan); }
+        let borrow = format!("interface IBorrow{bounds} {{}}");
+        let consumer = "extern proof.permissions; use proof.permissions::IBorrow;
+            enum View { Missing, Borrowed(&IBorrow) }
+            interface Direct { fn read(&self, value: &IBorrow); }
             interface Tagged { fn read(&self, value: View); }";
         resolve_modules(vec![
-            parse_module(Path::new("proof/permissions.ncidl"), &loan).unwrap(),
+            parse_module(Path::new("proof/permissions.ncidl"), &borrow).unwrap(),
             parse_module(Path::new("proof/consumer.ncidl"), consumer).unwrap(),
         ]).unwrap()
     };
     let local = graph("");
     let sync = graph(": builtins::Sync");
-    for (module, names) in [("proof.permissions", &["ILoan"][..]), ("proof.consumer", &["View", "Direct", "Tagged"][..])] {
+    for (module, names) in [("proof.permissions", &["IBorrow"][..]), ("proof.consumer", &["View", "Direct", "Tagged"][..])] {
         for name in names {
             let local = local.module(module).unwrap().declaration(name).unwrap();
             let sync = sync.module(module).unwrap().declaration(name).unwrap();
@@ -620,11 +620,11 @@ fn interface_borrow_cases_follow_their_declared_positions() {
         }}");
     resolve(&valid).unwrap();
     for invalid in [
-        "enum Loan<T> { View(&str) }",
-        "enum Loan<T> { View(&[T]) }",
-        "struct Data { n: u32 } enum Loan<T> { View(&mut Data) }",
-        "enum Loan { Read(&IRead, u32) }",
-        "enum Loan { Read { item: &IRead } }",
+        "enum Borrow<T> { View(&str) }",
+        "enum Borrow<T> { View(&[T]) }",
+        "struct Data { n: u32 } enum Borrow<T> { View(&mut Data) }",
+        "enum Borrow { Read(&IRead, u32) }",
+        "enum Borrow { Read { item: &IRead } }",
         "interface IService { fn result(&self) -> View; }",
         "interface IService { fn input(&self, input: WithOwner); }",
         "interface IService { #[scoped] fn visit(&self) -> WithOwner; }",
@@ -657,7 +657,7 @@ fn scoped_getter_coexists_with_inherited_with_prefix_method() {
 fn native_identity_distinguishes_slots_and_enum_data() {
     let identities = |method: &str| {
         let graph = resolve(&format!("enum ComResult<T, E> {{ Ok(T), Err(E) }} interface IService {{ {method} }}")).unwrap();
-        let declaration = graph.module("proof.loans").unwrap().declaration("IService").unwrap();
+        let declaration = graph.module("proof.borrows").unwrap().declaration("IService").unwrap();
         (declaration.id, declaration.abi_signature, declaration.rust_binding)
     };
     let omitted = identities("fn get(&self);");

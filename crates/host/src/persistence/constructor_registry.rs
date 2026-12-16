@@ -315,7 +315,7 @@ mod tests {
     macro_rules! implement_assignment {
         ($($ty:ty),*) => {$(
             impl IWeakAssignment for $ty {
-                fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
+                fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
                     panic!("registration never calls an object")
                 }
             }

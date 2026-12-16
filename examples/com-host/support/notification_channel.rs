@@ -9,8 +9,11 @@ struct Observer {
     sender: std::sync::mpsc::Sender<ExtentNotification>,
 }
 impl IExtentObserver for Observer {
-    fn changed(&self, notification: NcValueRef<'_, ExtentNotification>) -> Result<(), NcStatus> {
-        self.sender.send(notification.to_owned()?).map_err(|_| NC_E_CLOSED)
+    fn changed(&self, notification: NcValueRef<'_, ExtentNotification>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
+        notification
+            .to_owned()
+            .and_then(|value| self.sender.send(value).map_err(|_| NC_E_CLOSED))
+            .into()
     }
 }
 /// Creates an ordinary host queue behind the domain's typed observer ABI.

@@ -11,7 +11,7 @@ mod tests {
     struct Token;
     impl IToken for Token {
         /// Returns a value after the producer has released its handle.
-        fn value(&self) -> Result<u32, NcStatus> { Ok(42) }
+        fn value(&self) -> u32 { 42 }
     }
     /// Shared receiver methods retain owned fields under their own mutation rules.
     #[com_object(IValues)]
@@ -25,44 +25,67 @@ mod tests {
     }
     impl IValues for Values {
         /// Copied results use the same checked enum wire as copied arguments.
-        fn number(&self, value: ComOption<u32>) -> Result<ComOption<u32>, NcStatus> { Ok(value) }
+        fn number(&self, value: ComOption<u32>) -> ComOption<u32> { value }
         /// Acquires text only from the selected payload, with ordinary value budgets.
-        fn text(&self, value: NcValueRef<'_, MaybeText>) -> Result<(), NcStatus> {
-            match value.to_owned()? { MaybeText::None => {}, MaybeText::Some(text) => self.text.borrow_mut().push(text) }
-            Ok(())
+        fn text(&self, value: NcValueRef<'_, MaybeText>) {
+            match value.to_owned().unwrap() { MaybeText::None => {}, MaybeText::Some(text) => self.text.borrow_mut().push(text) }
         }
         /// Retains the supplied object through the explicit owned payload codec.
-        fn capability(&self, value: NcValueRef<'_, MaybeToken>) -> Result<u32, NcStatus> {
-            match value.to_owned()? {
-                MaybeToken::None => Ok(0),
-                MaybeToken::Some(token) => { let result = token.value()?; self.tokens.borrow_mut().push(token); Ok(result) },
+        fn capability(&self, value: NcValueRef<'_, MaybeToken>) -> u32 {
+            match value.to_owned().unwrap() {
+                MaybeToken::None => 0,
+                MaybeToken::Some(token) => { let result = token.value(); self.tokens.borrow_mut().push(token); result },
             }
         }
         /// Receives typed input buffer elements from a matched caller.
-        fn flags(&self, values: NcCopyFromBufferOffset<'_, MaybeFlag>) -> Result<u32, NcStatus> { Ok(values.len() as u32) }
-        fn outcome(&self, reply: ComResult<ComOption<u32>, NcStatus>) -> Result<ComResult<ComOption<u32>, NcStatus>, NcStatus> {
+        fn flags(&self, values: NcCopyFromBufferOffset<'_, MaybeFlag>) -> u32 { values.len() as u32 }
+        fn outcome(&self, reply: ComResult<ComOption<u32>, NcStatus>) -> ComResult<ComOption<u32>, NcStatus> {
             if reply == ComResult::Ok(ComOption::Some(99)) {
-                return Err(neocogi_com_sdk::NC_E_CLOSED);
+                return ComResult::Err(neocogi_com_sdk::NC_E_CLOSED);
             }
-            Ok(reply)
+            reply
         }
-        fn outcomes(&self, values: NcCopyFromBufferOffset<'_, [ComResult<ComOption<u32>, NcStatus>; 2]>) -> Result<u32, NcStatus> {
+        fn outcomes(&self, values: NcCopyFromBufferOffset<'_, [ComResult<ComOption<u32>, NcStatus>; 2]>) -> u32 {
             assert_eq!(values.as_slice(), &[[ComResult::Ok(ComOption::None), ComResult::Err(neocogi_com_sdk::NC_OK)]]);
-            Ok(values.len() as u32)
+            values.len() as u32
         }
-        fn select(&self, mode: u32) -> Result<Selection, NcStatus> {
-            Ok(match mode {
+        fn select(&self, mode: u32) -> Selection {
+            match mode {
                 0 => Selection::Absent,
                 1 => Selection::Selected(ComArc::new(Token)),
                 _ => Selection::Details { count: mode, valid: true },
-            })
+            }
         }
-        fn select_again(&self, mode: u32) -> Result<Selection, NcStatus> {
+        fn select_again(&self, mode: u32) -> Selection {
             <Self as IValues>::select(self, mode)
         }
-        fn outcome_owner(&self, selected: bool) -> Result<ComResult<ComArc<ITokenAbi>, bool>, NcStatus> {
-            Ok(if selected { ComResult::Ok(ComArc::new(Token)) } else { ComResult::Err(true) })
+        fn outcome_owner(&self, selected: bool) -> ComResult<ComArc<ITokenAbi>, bool> {
+            if selected { ComResult::Ok(ComArc::new(Token)) } else { ComResult::Err(true) }
         }
+    }
+
+    /// Keeps a direct borrow live only during synchronous delivery.
+    #[com_object(IDerivedVisit, persist = false)]
+    struct Visitor(ComArc<ITokenAbi>);
+    impl IDerivedVisit for Visitor {}
+    impl IVisit for Visitor {
+        fn visit<R>(
+            &self,
+            available: bool,
+            callback: impl for<'a> FnOnce(ComResult<neocogi_com_sdk::ComRef<'a, ITokenAbi>, NcStatus>) -> R,
+        ) -> R {
+            callback(if available { ComResult::Ok(self.0.as_com_ref()) } else { ComResult::Err(neocogi_com_sdk::NC_OK) })
+        }
+    }
+
+    #[test]
+    fn inherited_scoped_result_only_calls_the_user_for_a_borrow() {
+        let owner = ComArc::<IDerivedVisitAbi>::new(Visitor(ComArc::new(Token)));
+        assert_eq!(IVisitAbi::with_visit(owner.as_com_ref(), true, |token| token.value()), ComResult::Ok(42));
+        assert_eq!(
+            IVisitAbi::with_visit(owner.as_com_ref(), false, |_| -> u32 { panic!("no borrow") }),
+            ComResult::Err(neocogi_com_sdk::NC_OK)
+        );
     }
 
     /// Both absence and presence survive copied results, owned snapshots, and typed COM storage.
@@ -72,38 +95,38 @@ mod tests {
         let text = std::rc::Rc::default();
         let interface = ::neocogi_com_sdk::ComArc::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
         for input in [ComOption::None, ComOption::Some(7)] {
-            let returned: ComOption<u32> = interface.number(input).unwrap();
+            let returned: ComOption<u32> = interface.number(input);
             assert_eq!(returned, input);
         }
         let supplied_text = MaybeText::Some("retained".into());
-        interface.text(NcValueRef::new(&supplied_text).unwrap()).unwrap();
+        interface.text(NcValueRef::new(&supplied_text).unwrap());
         drop(supplied_text);
         let token = MaybeToken::Some(::neocogi_com_sdk::ComArc::new(Token));
-        assert_eq!(interface.capability(NcValueRef::new(&token).unwrap()).unwrap(), 42);
+        assert_eq!(interface.capability(NcValueRef::new(&token).unwrap()), 42);
         drop(token);
-        assert_eq!(interface.capability(NcValueRef::new(&MaybeToken::None).unwrap()).unwrap(), 0);
+        assert_eq!(interface.capability(NcValueRef::new(&MaybeToken::None).unwrap()), 0);
         let flags = [MaybeFlag::None, MaybeFlag::Some(true)];
-        assert_eq!(interface.flags(NcCopyFromBufferOffset::new(0, &flags)).unwrap(), 2);
-        assert_eq!(tokens.borrow()[0].value().unwrap(), 42);
+        assert_eq!(interface.flags(NcCopyFromBufferOffset::new(0, &flags)), 2);
+        assert_eq!(tokens.borrow()[0].value(), 42);
         assert_eq!(*text.borrow(), ["retained"]);
     }
 
     /// The generated interface uses core COM enums in fields, calls, and arrays.
     #[test]
-    fn rust_result_round_trips_independently_of_outer_call_status() {
+    fn explicit_result_preserves_the_application_tag_and_payload() {
         use neocogi_com_sdk::{NC_E_CLOSED, NC_OK};
         let values = OptionalValues {
             count: ComOption::Some(7), text: ComOption::None, capability: ComOption::None, flag: ComOption::Some(true),
             reply: ComResult::Err(NC_OK), selected: Selection::Absent,
         };
         let interface = ComArc::<IValuesAbi>::new(Values { tokens: Default::default(), text: Default::default() });
-        assert_eq!(interface.outcome(values.reply), Ok(ComResult::Err(NC_OK)));
-        assert_eq!(interface.outcome(ComResult::Ok(values.count)), Ok(ComResult::Ok(ComOption::Some(7))));
-        assert_eq!(interface.outcome(ComResult::Ok(ComOption::Some(99))), Err(NC_E_CLOSED));
-        let reply: ComResult<ComOption<u32>, NcStatus> = interface.outcome(Ok(ComOption::Some(7)).into()).unwrap();
+        assert_eq!(interface.outcome(values.reply), ComResult::Err(NC_OK));
+        assert_eq!(interface.outcome(ComResult::Ok(values.count)), ComResult::Ok(ComOption::Some(7)));
+        assert_eq!(interface.outcome(ComResult::Ok(ComOption::Some(99))), ComResult::Err(NC_E_CLOSED));
+        let reply: ComResult<ComOption<u32>, NcStatus> = interface.outcome(Ok(ComOption::Some(7)).into());
         assert_eq!(Result::from(reply), Ok(ComOption::Some(7)));
         let replies = [[Ok(ComOption::None).into(), Err(NC_OK).into()]];
-        assert_eq!(interface.outcomes(NcCopyFromBufferOffset::new(0, &replies)), Ok(1));
+        assert_eq!(interface.outcomes(NcCopyFromBufferOffset::new(0, &replies)), 1);
         let idl = IValuesAbi::IDL_INTERFACE;
         let result = idl.values.iter().find(|value| matches!(
             value.inline_schema,
@@ -117,7 +140,8 @@ mod tests {
         let expected = ValueType::Named(NamedValue::for_inspection(result.id, result.abi_signature));
         let by_name = |name: &str| idl.methods.iter().find(|method| method.name == name).unwrap();
         let outcome = by_name("outcome");
-        assert_eq!(outcome.returns, MethodType::Value(expected));
+        assert!(outcome.fallible);
+        assert_eq!(outcome.returns, by_name("number").returns);
         assert_eq!(outcome.parameters[0].ty, MethodType::Value(expected));
         let MethodType::InputBuffer(ValueType::Array(element, 2)) = by_name("outcomes").parameters[0].ty else {
             panic!("expected a buffer of fixed-size result arrays");
@@ -129,14 +153,14 @@ mod tests {
     #[test]
     fn tagged_enum_results_transfer_the_active_owner_only() {
         let interface = ComArc::<IValuesAbi>::new(Values { tokens: Default::default(), text: Default::default() });
-        assert!(matches!(interface.select(0), Ok(Selection::Absent)));
-        assert!(matches!(interface.select_again(7), Ok(Selection::Details { count: 7, valid: true })));
-        let Selection::Selected(owned) = interface.select(1).unwrap() else { panic!("owning case expected") };
-        assert!(matches!(interface.outcome_owner(false), Ok(ComResult::Err(true))));
-        let result = Result::from(interface.outcome_owner(true).unwrap()).unwrap();
+        assert!(matches!(interface.select(0), Selection::Absent));
+        assert!(matches!(interface.select_again(7), Selection::Details { count: 7, valid: true }));
+        let Selection::Selected(owned) = interface.select(1) else { panic!("owning case expected") };
+        assert!(matches!(interface.outcome_owner(false), ComResult::Err(true)));
+        let result = Result::from(interface.outcome_owner(true)).unwrap();
         drop(interface);
-        assert_eq!(owned.value(), Ok(42));
-        assert_eq!(result.value(), Ok(42));
+        assert_eq!(owned.value(), 42);
+        assert_eq!(result.value(), 42);
     }
 
     /// By-value thunks and explicit raw imports check tags and active payloads.

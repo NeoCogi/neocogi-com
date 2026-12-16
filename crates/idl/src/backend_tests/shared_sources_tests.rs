@@ -91,11 +91,11 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
         {modules}
         #[neocogi_com_sdk::com_object(service::Service)] struct Counter;
         impl service::Service for Counter {{
-            fn increment(&self, value: value::Value) -> Result<value::Value, neocogi_com_sdk::NcStatus> {{
-                Ok(value::Value {{ count: value.count + 1 }})
+            fn increment(&self, value: value::Value) -> value::Value {{
+                value::Value {{ count: value.count + 1 }}
             }}
-            fn contrast(&self, value: near_values::NearValue) -> Result<private_values::PrivateValue, neocogi_com_sdk::NcStatus> {{
-                Ok(private_values::PrivateValue {{ count: value.count + 100 }})
+            fn contrast(&self, value: near_values::NearValue) -> private_values::PrivateValue {{
+                private_values::PrivateValue {{ count: value.count + 100 }}
             }}
         }}
         pub fn root() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown> {{ ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Counter) }}
@@ -125,8 +125,8 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
             assert_eq!(private_values::ABI_FINGERPRINT, implementation::private_values::ABI_FINGERPRINT);
             assert_ne!(near_values::MODULE_ID, private_values::MODULE_ID);
             let local = implementation::root().query::<service::ServiceAbi>().unwrap();
-            assert_eq!(local.increment(value::Value {{ count: 41 }}).unwrap().count, 42);
-            assert_eq!(local.contrast(near_values::NearValue {{ count: 7 }}).unwrap().count, 107);
+            assert_eq!(local.increment(value::Value {{ count: 41 }}).count, 42);
+            assert_eq!(local.contrast(near_values::NearValue {{ count: 7 }}).count, 107);
         }}
     "#
         ),

@@ -37,7 +37,7 @@ fn valid_json_grammar_is_accepted_without_a_type_assumption() {
     ] {
         let source = format.deserializer(bytes.as_bytes()).unwrap();
         let details = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        assert!(details.metadata().is_err(), "rejected {bytes:?}");
+        assert!(details.metadata().into_result().is_err(), "rejected {bytes:?}");
     }
 }
 /// Each malformed document fails during syntax admission, independently of any
@@ -93,7 +93,7 @@ fn malformed_json_is_rejected_before_typed_construction() {
     ] {
         let source = format.deserializer(bytes.as_bytes()).unwrap();
         let details = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        let metadata = details.metadata().unwrap_or_else(|_| panic!("accepted {bytes:?}"));
+        let metadata = details.metadata().into_result().unwrap_or_else(|_| panic!("accepted {bytes:?}"));
         assert!(metadata.status.is_err() && metadata.message_len > 0);
     }
 }
@@ -146,7 +146,7 @@ fn generated_finite_floats_round_trip_bit_for_bit() {
 fn syntax_errors_identify_the_exact_byte_line_and_column() {
     let bytes = "{\n \"name\": \"é\",\n \"bad\": ]\n}".as_bytes();
     let source = format().deserializer(bytes).unwrap();
-    let metadata = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap();
+    let metadata = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().into_result().unwrap();
     assert_eq!((metadata.byte_offset, metadata.line, metadata.column), (25, 3, 9));
     let error = format().deserialize::<String>(b"\"a\xff\"").unwrap_err();
     assert_eq!(error.byte_offset, Some(2));
@@ -176,56 +176,56 @@ fn utf8(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
 fn json_writer_rejects_impossible_destinations_before_charging_budget() {
     let cases: [(usize, usize, &str, WriteValue); 11] = [
         (1, 2, "write_record", |w| {
-            w.write_sequence(0)?;
-            w.write_record(0)
+            w.write_sequence(0).into_result()?;
+            w.write_record(0).into_result()
         }),
         (1, 4, "write_option", |w| {
-            w.write_option(false)?;
-            w.write_option(true)
+            w.write_option(false).into_result()?;
+            w.write_option(true).into_result()
         }),
         (2, 6, "serialize_bool", |w| {
-            w.write_option(false)?;
-            w.serialize_bool(true)
+            w.write_option(false).into_result()?;
+            w.serialize_bool(true).into_result()
         }),
         (2, 11, "serialize_bool", |w| {
-            w.write_option(true)?;
-            w.serialize_u8(0)?;
-            w.serialize_bool(true)
+            w.write_option(true).into_result()?;
+            w.serialize_u8(0).into_result()?;
+            w.serialize_bool(true).into_result()
         }),
         (2, 3, "write_option", |w| {
-            w.write_sequence(1)?;
-            w.serialize_u8(0)?;
-            w.write_option(false)
+            w.write_sequence(1).into_result()?;
+            w.serialize_u8(0).into_result()?;
+            w.write_option(false).into_result()
         }),
         (3, 16, "write_sequence", |w| {
-            w.write_map(1)?;
-            w.serialize_u8(0)?;
-            w.serialize_u8(0)?;
-            w.write_sequence(0)
+            w.write_map(1).into_result()?;
+            w.serialize_u8(0).into_result()?;
+            w.serialize_u8(0).into_result()?;
+            w.write_sequence(0).into_result()
         }),
         (2, 2, "write_variant", |w| {
-            w.write_record(1)?;
-            w.write_variant(0, utf8("case"), false)
+            w.write_record(1).into_result()?;
+            w.write_variant(0, utf8("case"), false).into_result()
         }),
         (3, 11, "field", |w| {
-            w.write_record(2)?;
-            w.field(utf8("a"))?;
-            w.serialize_bool(true)?;
-            w.field(utf8("a"))
+            w.write_record(2).into_result()?;
+            w.field(utf8("a")).into_result()?;
+            w.serialize_bool(true).into_result()?;
+            w.field(utf8("a")).into_result()
         }),
         (2, 6, "field", |w| {
-            w.write_record(1)?;
-            w.field(utf8("a"))?;
-            w.field(utf8("b"))
+            w.write_record(1).into_result()?;
+            w.field(utf8("a")).into_result()?;
+            w.field(utf8("b")).into_result()
         }),
         (1, 2, "field", |w| {
-            w.write_record(0)?;
-            w.field(utf8("a"))
+            w.write_record(0).into_result()?;
+            w.field(utf8("a")).into_result()
         }),
         (2, 23, "serialize_string", |w| {
-            w.write_variant(0, utf8(""), true)?;
-            w.serialize_u8(0)?;
-            w.serialize_string(utf8("extra"))
+            w.write_variant(0, utf8(""), true).into_result()?;
+            w.serialize_u8(0).into_result()?;
+            w.serialize_string(utf8("extra")).into_result()
         }),
     ];
     for (case, (values, bytes, operation, write)) in cases.into_iter().enumerate() {
@@ -233,9 +233,12 @@ fn json_writer_rejects_impossible_destinations_before_charging_budget() {
         assert_eq!(write(&mut writer), Err(NC_E_INVALID_ARG), "case {case}");
         let failure = Error::capture(NC_E_INVALID_ARG, &writer);
         assert_eq!(failure.message, operation, "case {case}");
-        assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+        assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
         assert_eq!(Error::capture(NC_E_INVALID_ARG, &writer), failure);
-        assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Err(NC_E_INVALID_ARG));
+        assert_eq!(
+            writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(),
+            neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
+        );
     }
 }
 
@@ -249,16 +252,16 @@ fn json_writer_rejects_malformed_inputs_before_charging_budget() {
         ..Limits::default()
     };
     let cases: [WriteValue; 4] = [
-        |w| w.serialize_string(NcCopyFromBufferOffset::new(0, b"\xff")),
-        |w| w.write_variant(0, NcCopyFromBufferOffset::new(1, b"name"), false),
-        |w| w.serialize_f32(f32::NAN),
-        |w| w.serialize_f64(f64::INFINITY),
+        |w| w.serialize_string(NcCopyFromBufferOffset::new(0, b"\xff")).into_result(),
+        |w| w.write_variant(0, NcCopyFromBufferOffset::new(1, b"name"), false).into_result(),
+        |w| w.serialize_f32(f32::NAN).into_result(),
+        |w| w.serialize_f64(f64::INFINITY).into_result(),
     ];
     for write in cases {
         let mut writer = writer(limits);
         assert_eq!(write(&mut writer), Err(NC_E_INVALID_ARG));
     }
-    assert_eq!(writer(limits).serialize_bool(false), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(writer(limits).serialize_bool(false), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
 }
 
 /// The staging bound includes compulsory syntax. For these unescaped,
@@ -266,14 +269,14 @@ fn json_writer_rejects_malformed_inputs_before_charging_budget() {
 #[test]
 fn json_writer_admits_mandatory_bytes_before_staging() {
     let openings: [(usize, WriteValue); 6] = [
-        (2, |w| w.write_sequence(2)),
-        (2, |w| w.write_record(2)),
-        (17, |w| w.write_map(2)),
-        (9, |w| w.write_option(true)),
-        (12, |w| w.write_variant(0, utf8("A"), false)),
+        (2, |w| w.write_sequence(2).into_result()),
+        (2, |w| w.write_record(2).into_result()),
+        (17, |w| w.write_map(2).into_result()),
+        (9, |w| w.write_option(true).into_result()),
+        (12, |w| w.write_variant(0, utf8("A"), false).into_result()),
         (5, |w| {
-            w.write_record(1)?;
-            w.field(utf8("a"))
+            w.write_record(1).into_result()?;
+            w.field(utf8("a")).into_result()
         }),
     ];
     for (bytes, begin) in openings {
@@ -282,66 +285,66 @@ fn json_writer_admits_mandatory_bytes_before_staging() {
     }
 
     let cases: [(&str, WriteValue); 13] = [
-        ("null", |w| w.serialize_unit()),
-        ("true", |w| w.serialize_bool(true)),
-        ("false", |w| w.serialize_bool(false)),
-        ("0", |w| w.serialize_u8(0)),
-        (r#""é""#, |w| w.serialize_string(utf8("é"))),
-        ("[]", |w| w.write_sequence(0)),
+        ("null", |w| w.serialize_unit().into_result()),
+        ("true", |w| w.serialize_bool(true).into_result()),
+        ("false", |w| w.serialize_bool(false).into_result()),
+        ("0", |w| w.serialize_u8(0).into_result()),
+        (r#""é""#, |w| w.serialize_string(utf8("é")).into_result()),
+        ("[]", |w| w.write_sequence(0).into_result()),
         ("[1,2]", |w| {
-            w.write_sequence(2)?;
-            w.serialize_u8(1)?;
-            w.serialize_u8(2)
+            w.write_sequence(2).into_result()?;
+            w.serialize_u8(1).into_result()?;
+            w.serialize_u8(2).into_result()
         }),
         (r#"{"a":1,"b":2}"#, |w| {
-            w.write_record(2)?;
-            w.field(utf8("a"))?;
-            w.serialize_u8(1)?;
-            w.field(utf8("b"))?;
-            w.serialize_u8(2)
+            w.write_record(2).into_result()?;
+            w.field(utf8("a")).into_result()?;
+            w.serialize_u8(1).into_result()?;
+            w.field(utf8("b")).into_result()?;
+            w.serialize_u8(2).into_result()
         }),
         (r#"{"$map":[[1,2],[3,4]]}"#, |w| {
-            w.write_map(2)?;
+            w.write_map(2).into_result()?;
             for n in 1..=4 {
-                w.serialize_u8(n)?;
+                w.serialize_u8(n).into_result()?;
             }
             Ok(())
         }),
-        ("null", |w| w.write_option(false)),
+        ("null", |w| w.write_option(false).into_result()),
         (r#"{"$some":1}"#, |w| {
-            w.write_option(true)?;
-            w.serialize_u8(1)
+            w.write_option(true).into_result()?;
+            w.serialize_u8(1).into_result()
         }),
-        (r#"{"$case":"A"}"#, |w| w.write_variant(0, utf8("A"), false)),
+        (r#"{"$case":"A"}"#, |w| w.write_variant(0, utf8("A"), false).into_result()),
         (r#"{"$case":"A","$value":1}"#, |w| {
-            w.write_variant(0, utf8("A"), true)?;
-            w.serialize_u8(1)
+            w.write_variant(0, utf8("A"), true).into_result()?;
+            w.serialize_u8(1).into_result()
         }),
     ];
     for (expected, write) in cases {
         let bytes = expected.len();
         let mut exact = writer(Limits { bytes, ..Limits::default() });
         assert_eq!(write(&mut exact), Ok(()), "{expected}");
-        exact.finish().unwrap();
+        exact.finish().into_result().unwrap();
         let output = exact.query_ref::<ISerializationOutputAbi>().unwrap();
-        assert_eq!(output.byte_len(), Ok(bytes as u64));
+        assert_eq!(output.byte_len(), neocogi_com_sdk::ComResult::Ok(bytes as u64));
         let mut copied = NcOutputBuffer::<u8>::new();
-        assert_eq!(output.copy_to(copied.output(0, bytes)), Ok(bytes as u64));
+        assert_eq!(output.copy_to(copied.output(0, bytes)), neocogi_com_sdk::ComResult::Ok(bytes as u64));
         assert_eq!(copied.as_slice(), expected.as_bytes());
 
         let mut short = writer(Limits { bytes: bytes - 1, ..Limits::default() });
         assert_eq!(write(&mut short), Err(NC_E_OUT_OF_RANGE), "{expected}");
-        assert_eq!(short.finish(), Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(short.finish(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
     }
 }
 
 #[test]
 fn json_writer_checks_escaped_size_at_finish_without_publishing_output() {
     let mut writer = writer(Limits { bytes: 3, ..Limits::default() });
-    writer.serialize_string(utf8("\n")).unwrap();
-    assert_eq!(writer.finish(), Err(NC_E_OUT_OF_RANGE));
+    writer.serialize_string(utf8("\n")).into_result().unwrap();
+    assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
     let output = writer.query_ref::<ISerializationOutputAbi>().unwrap();
-    assert_eq!(output.byte_len(), Err(NC_E_INVALID_ARG));
+    assert_eq!(output.byte_len(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
 }
 
 /// Entered, selected and missing fields share the unambiguous name rendering.
@@ -396,18 +399,20 @@ fn logical_paths_quote_ambiguous_literal_field_names() {
             let bounded = Format::new(neocogi_com_serialization::json::factory(), limits);
             let mut source = bounded.deserializer(if present { document.as_bytes() } else { b"{}" }).unwrap();
             let mut view = source.as_com_mut();
-            view.enter_value().unwrap();
-            assert_eq!(view.read_record(1), Ok(u32::from(present)));
-            assert_eq!(view.field(key), Ok(present));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.read_record(1), neocogi_com_sdk::ComResult::Ok(u32::from(present)));
+            assert_eq!(view.field(key), neocogi_com_sdk::ComResult::Ok(present));
             let error = if present {
-                view.enter_value().unwrap_err()
+                view.enter_value().into_result().unwrap_err()
             } else {
-                view.fail(NC_E_INVALID_ARG, NcCopyFromBufferOffset::new(0, b"missing field")).unwrap_err()
+                view.fail(NC_E_INVALID_ARG, NcCopyFromBufferOffset::new(0, b"missing field"))
+                    .into_result()
+                    .unwrap_err()
             };
             assert_eq!(error, if present { neocogi_com_sdk::NC_E_OUT_OF_RANGE } else { NC_E_INVALID_ARG });
             let first = Error::capture(error, &source);
             assert_eq!(first.path, path);
-            assert_eq!(source.finish(), Err(error));
+            assert_eq!(source.finish(), neocogi_com_sdk::ComResult::Err(error));
             assert_eq!(Error::capture(error, &source), first);
         }
     }
@@ -415,27 +420,27 @@ fn logical_paths_quote_ambiguous_literal_field_names() {
 
 /// Collects the complete bytes published by a successful document finish.
 fn finish(mut writer: ComBox<ISerializerAbi>) -> Vec<u8> {
-    writer.finish().unwrap();
+    writer.finish().into_result().unwrap();
     let output = writer.query_ref::<ISerializationOutputAbi>().unwrap();
-    let len = output.byte_len().unwrap() as usize;
+    let len = output.byte_len().into_result().unwrap() as usize;
     let mut buffer = NcOutputBuffer::new();
-    assert_eq!(output.copy_to(buffer.output(0, len)).unwrap() as usize, len);
+    assert_eq!(output.copy_to(buffer.output(0, len)).into_result().unwrap() as usize, len);
     buffer.into_vec()
 }
 
 #[test]
 fn counted_children_complete_each_ordinary_parent() {
     let mut writer = format().serializer().unwrap();
-    writer.write_sequence(5).unwrap();
-    writer.write_sequence(0).unwrap();
-    writer.write_record(1).unwrap();
-    writer.field(utf8("empty")).unwrap();
-    writer.write_map(0).unwrap();
-    writer.write_option(false).unwrap();
-    writer.write_variant(0, utf8("Unit"), false).unwrap();
-    writer.write_variant(1, utf8("Payload"), true).unwrap();
-    writer.write_option(true).unwrap();
-    writer.serialize_u32(9).unwrap();
+    writer.write_sequence(5).into_result().unwrap();
+    writer.write_sequence(0).into_result().unwrap();
+    writer.write_record(1).into_result().unwrap();
+    writer.field(utf8("empty")).into_result().unwrap();
+    writer.write_map(0).into_result().unwrap();
+    writer.write_option(false).into_result().unwrap();
+    writer.write_variant(0, utf8("Unit"), false).into_result().unwrap();
+    writer.write_variant(1, utf8("Payload"), true).into_result().unwrap();
+    writer.write_option(true).into_result().unwrap();
+    writer.serialize_u32(9).into_result().unwrap();
     assert_eq!(finish(writer), br#"[[],{"empty":{"$map":[]}},null,{"$case":"Unit"},{"$case":"Payload","$value":{"$some":9}}]"#);
 }
 
@@ -443,53 +448,53 @@ fn counted_children_complete_each_ordinary_parent() {
 fn incomplete_map_and_excess_root_value_poison_the_writer() {
     let format = format();
     let mut writer = format.serializer().unwrap();
-    writer.write_map(1).unwrap();
-    writer.serialize_u32(1).unwrap();
-    assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
-    assert_eq!(writer.serialize_u32(2), Err(NC_E_INVALID_ARG));
-    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+    writer.write_map(1).into_result().unwrap();
+    writer.serialize_u32(1).into_result().unwrap();
+    assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(writer.serialize_u32(2), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
 
     let mut writer = format.serializer().unwrap();
-    writer.write_record(0).unwrap();
-    assert_eq!(writer.serialize_unit(), Err(NC_E_INVALID_ARG));
-    assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+    writer.write_record(0).into_result().unwrap();
+    assert_eq!(writer.serialize_unit(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
 }
 
 #[test]
 fn typed_record_can_probe_absence_after_its_last_child() {
     let format = format();
     let mut reader = format.deserializer(br#"{"present":{"$case":"Payload","$value":[]}}"#).unwrap();
-    reader.enter_value().unwrap();
-    assert_eq!(reader.read_record(2), Ok(1));
-    assert_eq!(reader.field(utf8("present")), Ok(true));
-    reader.enter_value().unwrap();
-    assert_eq!(reader.variant_is(0, utf8("Unit"), false), Ok(false));
-    assert_eq!(reader.variant_is(1, utf8("Payload"), true), Ok(true));
-    reader.enter_value().unwrap();
-    assert_eq!(reader.read_sequence(), Ok(0));
-    reader.leave_value().unwrap();
-    reader.leave_value().unwrap();
-    assert_eq!(reader.field(utf8("missing_default")), Ok(false));
-    reader.leave_value().unwrap();
-    reader.finish().unwrap();
+    reader.enter_value().into_result().unwrap();
+    assert_eq!(reader.read_record(2), neocogi_com_sdk::ComResult::Ok(1));
+    assert_eq!(reader.field(utf8("present")), neocogi_com_sdk::ComResult::Ok(true));
+    reader.enter_value().into_result().unwrap();
+    assert_eq!(reader.variant_is(0, utf8("Unit"), false), neocogi_com_sdk::ComResult::Ok(false));
+    assert_eq!(reader.variant_is(1, utf8("Payload"), true), neocogi_com_sdk::ComResult::Ok(true));
+    reader.enter_value().into_result().unwrap();
+    assert_eq!(reader.read_sequence(), neocogi_com_sdk::ComResult::Ok(0));
+    reader.leave_value().into_result().unwrap();
+    reader.leave_value().into_result().unwrap();
+    assert_eq!(reader.field(utf8("missing_default")), neocogi_com_sdk::ComResult::Ok(false));
+    reader.leave_value().into_result().unwrap();
+    reader.finish().into_result().unwrap();
 }
 
 #[test]
 fn selected_record_fields_and_pending_strings_require_consumption() {
     let format = format();
     let mut reader = format.deserializer(br#"{"kept":1}"#).unwrap();
-    reader.enter_value().unwrap();
-    assert_eq!(reader.read_record(1), Ok(1));
-    assert_eq!(reader.field(utf8("kept")), Ok(true));
-    assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
-    assert_eq!(reader.finish(), Err(NC_E_INVALID_ARG));
+    reader.enter_value().into_result().unwrap();
+    assert_eq!(reader.read_record(1), neocogi_com_sdk::ComResult::Ok(1));
+    assert_eq!(reader.field(utf8("kept")), neocogi_com_sdk::ComResult::Ok(true));
+    assert_eq!(reader.leave_value(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(reader.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
 
     let mut reader = format.deserializer(br#""text""#).unwrap();
-    reader.enter_value().unwrap();
-    assert_eq!(reader.string_len(), Ok(4));
-    assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
+    reader.enter_value().into_result().unwrap();
+    assert_eq!(reader.string_len(), neocogi_com_sdk::ComResult::Ok(4));
+    assert_eq!(reader.leave_value(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     let mut buffer = NcOutputBuffer::new();
-    assert_eq!(reader.copy_string(buffer.output(0, 4)), Err(NC_E_INVALID_ARG));
+    assert_eq!(reader.copy_string(buffer.output(0, 4)), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     assert!(buffer.is_empty());
 }
 
@@ -501,19 +506,28 @@ fn matching_cases_require_the_declared_payload_arity() {
         (&br#"{"$case":"Case","$value":null}"#[..], false),
     ] {
         let mut reader = format.deserializer(input).unwrap();
-        reader.enter_value().unwrap();
-        assert_eq!(reader.variant_is(1, utf8("Case"), has_payload), Err(NC_E_INVALID_ARG));
-        assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
+        reader.enter_value().into_result().unwrap();
+        assert_eq!(
+            reader.variant_is(1, utf8("Case"), has_payload),
+            neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
+        );
+        assert_eq!(reader.leave_value(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     }
 }
 
 #[test]
 fn only_accepted_graph_assembly_rotates_the_pristine_document_sequence() {
     let mut counted = format().serializer().unwrap();
-    counted.write_sequence(3).unwrap();
-    assert_eq!(counted.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false, true), Ok(false));
+    counted.write_sequence(3).into_result().unwrap();
+    assert_eq!(
+        counted
+            .query_mut::<ISerializationSequenceAssemblyAbi>()
+            .unwrap()
+            .begin_sequence_assembly(false, true),
+        neocogi_com_sdk::ComResult::Ok(false)
+    );
     for value in [10, 20, 30] {
-        counted.serialize_u32(value).unwrap();
+        counted.serialize_u32(value).into_result().unwrap();
     }
     assert_eq!(finish(counted), b"[10,20,30]");
 
@@ -526,27 +540,33 @@ fn only_accepted_graph_assembly_rotates_the_pristine_document_sequence() {
     ] {
         let mut writer = format.serializer().unwrap();
         if nested {
-            writer.write_sequence(1).unwrap();
+            writer.write_sequence(1).into_result().unwrap();
         }
-        writer.write_sequence(3).unwrap();
+        writer.write_sequence(3).into_result().unwrap();
         assert_eq!(
             writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(trailing_first, last_first),
-            Ok(true)
+            neocogi_com_sdk::ComResult::Ok(true)
         );
         if trailing_first {
-            writer.serialize_u32(20).unwrap();
+            writer.serialize_u32(20).into_result().unwrap();
         }
-        writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().serialize_deferred_u32(0).unwrap();
-        writer.serialize_u32(30).unwrap();
+        writer
+            .query_mut::<ISerializationSequenceAssemblyAbi>()
+            .unwrap()
+            .serialize_deferred_u32(0)
+            .into_result()
+            .unwrap();
+        writer.serialize_u32(30).into_result().unwrap();
         writer
             .query_mut::<ISerializationSequenceAssemblyAbi>()
             .unwrap()
             .end_sequence_assembly(NcCopyFromBufferOffset::new(0, &[1, 0]), NcCopyFromBufferOffset::new(0, &[40]))
+            .into_result()
             .unwrap();
         if !trailing_first {
-            writer.serialize_u32(20).unwrap();
+            writer.serialize_u32(20).into_result().unwrap();
         }
-        writer.serialize_u32(10).unwrap();
+        writer.serialize_u32(10).into_result().unwrap();
         assert_eq!(finish(writer), expected);
     }
 }
@@ -556,14 +576,14 @@ fn last_first_assembly_requires_an_unstarted_three_member_document() {
     let format = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
     for (count, write_first) in [(2, false), (3, true)] {
         let mut writer = format.serializer().unwrap();
-        writer.write_sequence(count).unwrap();
+        writer.write_sequence(count).into_result().unwrap();
         if write_first {
-            writer.serialize_unit().unwrap();
+            writer.serialize_unit().into_result().unwrap();
         }
         assert_eq!(
             writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false, true),
-            Err(NC_E_INVALID_ARG)
+            neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
         );
-        assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+        assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
     }
 }

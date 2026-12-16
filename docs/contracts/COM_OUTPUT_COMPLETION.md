@@ -4,32 +4,41 @@ Generated callers prepare copied output buffers before native dispatch. They
 publish the results together after checking the status and validating every
 output.
 
-Resolved NCIDL methods with writable output buffers declare an explicit `Result`.
-Implementations can propagate writer failures, and callers receive preparation and
-completion errors. A successful call can publish an empty prefix.
+A method can declare `ComResult<T, Status>` to report preparation, writer
+and completion failures. A plain method promises success. Its provider must
+handle writer errors locally, and a generated caller panics if it cannot
+deliver the promised result. A successful call can publish an empty prefix.
 
 ## Example
 
-```rust,ignore
+<!-- checked-example: output-results -->
+```ncidl
+interface IItem {}
 interface IContainer {
-    fn accept(&mut self, item: ComBox<IItem>, flags: &mut [bool]);
+    fn accept(&mut self, item: ComBox<IItem>, flags: &mut [bool]) -> ComResult<(), Status>;
+    fn words(&self, output: &mut [u64]) -> ComResult<u32, Status>;
 }
 ```
 
-The Rust implementation receives the box by value.
+Both methods declare recoverable failures. The first returns a tagged unit
+on success, and the second returns a tagged count. See the
+[method result rules](../abi.md#explicit-method-results) for plain methods.
+The Rust implementation of `accept` receives the box by value.
 
 ```rust,ignore
 fn accept(
     &mut self,
     item: ComBox<IItemAbi>,
     mut flags: NcOutputWriter<'_, bool>,
-) -> Result<(), NcStatus> {
-    self.prepare_insertion()?;
-    for _ in 0..flags.capacity() {
-        flags.push(true).expect("valid bool fits prepaid inline output");
-    }
-    self.item = Some(item);
-    Ok(())
+) -> ComResult<(), NcStatus> {
+    ComResult::from_fn(|| {
+        self.prepare_insertion()?;
+        for _ in 0..flags.capacity() {
+            flags.push(true)?;
+        }
+        self.item = Some(item);
+        Ok(())
+    })
 }
 ```
 
@@ -122,9 +131,14 @@ drops owners still in its locals. If the thunk rejects the call, Rust drops
 its owning parameters. Once the implementation receives the boxes, Rust manages them
 according to the implementation's moves.
 
-A failed status leaves output storage unread. A successful call moves a typed
-owner from the result slot before buffer validation. A successful optional
-owner result writes a tag for absence or a tag and an owning pair carrying
+A negative native status leaves output storage unread. On native success,
+the `Err` arm of an outer `ComResult<T, Status>` delivers only its status
+payload. The caller skips all buffers even if a writer touched the storage.
+Other enums, including `ComResult<T, u32>`, can publish buffers in either case.
+
+For a plain result or the `Ok` arm, the wrapper takes any transferred owner
+before buffer validation. An optional owner result writes a tag for absence
+or a tag and an owning pair carrying
 the strong credit. The caller completes companion buffers in either case.
 Other result representations use their declared decoders. If a later buffer
 fails, any result still local to the wrapper drops and every buffer remains

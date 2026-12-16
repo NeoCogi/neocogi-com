@@ -20,21 +20,25 @@ use generated_calls::Excessive;
 struct OrdinaryOutputs;
 impl IOrdinaryOutputs for OrdinaryOutputs {
     /// A Filled prefix may exceed this buffer's independent value budget.
-    fn buffers(&self, mut flags: NcOutputWriter<'_, bool>, mut choices: NcOutputWriter<'_, Choice>) -> Result<(), NcStatus> {
-        for _ in 0..flags.capacity() {
-            flags.push(true)?;
-        }
-        for _ in 0..choices.capacity() {
-            choices.push(Choice::Filled(Details { flags: [true; 2] }))?;
-        }
-        Ok(())
+    fn buffers(&self, mut flags: NcOutputWriter<'_, bool>, mut choices: NcOutputWriter<'_, Choice>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            for _ in 0..flags.capacity() {
+                flags.push(true)?;
+            }
+            for _ in 0..choices.capacity() {
+                choices.push(Choice::Filled(Details { flags: [true; 2] }))?;
+            }
+            Ok(())
+        })
     }
     /// Returns a compact array that exceeds the logical value limit.
-    fn result(&self, mut flags: NcOutputWriter<'_, bool>) -> Result<Excessive, NcStatus> {
-        for _ in 0..flags.capacity() {
-            flags.push(true)?;
-        }
-        Ok(generated_calls::excessive_payload())
+    fn result(&self, mut flags: NcOutputWriter<'_, bool>) -> ComResult<Excessive, NcStatus> {
+        ComResult::from_fn(|| {
+            for _ in 0..flags.capacity() {
+                flags.push(true)?;
+            }
+            Ok(generated_calls::excessive_payload())
+        })
     }
 }
 
@@ -58,6 +62,7 @@ fn implementation_validates_all_converted_outputs_before_publishing_any() {
             choices.len() as u64,
             choices.as_mut_ptr(),
             &mut choices_written,
+            core::mem::MaybeUninit::uninit().as_mut_ptr(),
         )
     };
     assert_eq!(status, NC_E_OUT_OF_RANGE);
@@ -82,6 +87,7 @@ unsafe extern "C" fn invalid_later_buffer(
     choices_len: u64,
     choices: *mut <Choice as ComValue>::AbiRepr,
     choices_written: *mut u64,
+    result: *mut neocogi_com_sdk::NcMethodResult<u8>,
 ) -> NcStatus {
     assert_eq!((flags_len, choices_len), (1, 1));
     let mut malformed = encode_inline(&Choice::Filled(Details { flags: [true; 2] })).unwrap();
@@ -93,6 +99,7 @@ unsafe extern "C" fn invalid_later_buffer(
         *choices = malformed;
         *flags_written = 1;
         *choices_written = 1;
+        result.write(neocogi_com_sdk::NcMethodResult::ok(0));
     }
     NC_OK
 }
@@ -112,9 +119,61 @@ fn caller_validates_later_output_before_publishing_earlier_buffer() {
     let mut flags = generated_calls::seeded_output(true);
     let mut choices = generated_calls::seeded_output(Choice::Idle);
     let status = outputs.buffers(flags.output(0, 1), choices.output(0, 1));
-    assert_eq!(status, Err(NC_E_INVALID_TAG));
+    assert_eq!(status, ComResult::Err(NC_E_INVALID_TAG));
     assert!(flags.is_empty());
     assert!(choices.is_empty());
+}
+
+/// Native success does not make an arbitrary byte a valid unit payload.
+#[test]
+fn invalid_tagged_unit_keeps_both_outputs_private() {
+    // SAFETY: the table below is used only with a live OrdinaryOutputs receiver.
+    unsafe extern "C" fn invalid_unit(
+        this: *mut std::ffi::c_void,
+        offset: u64,
+        capacity: u64,
+        flags: *mut u8,
+        written: *mut u64,
+        second_offset: u64,
+        second_capacity: u64,
+        choices: *mut <Choice as ComValue>::AbiRepr,
+        second_written: *mut u64,
+        result: *mut neocogi_com_sdk::NcMethodResult<u8>,
+    ) -> NcStatus {
+        // SAFETY: all arguments are the wrapper's original prepared slots.
+        let status = unsafe {
+            (IOrdinaryOutputsVtblFor::<OrdinaryOutputs>::VTABLE.buffers)(
+                this,
+                offset,
+                capacity,
+                flags,
+                written,
+                second_offset,
+                second_capacity,
+                choices,
+                second_written,
+                result,
+            )
+        };
+        assert_eq!(status, NC_OK);
+        // SAFETY: replace the successful result with initialized, invalid wire data.
+        unsafe { result.write(neocogi_com_sdk::NcMethodResult::ok(7)) };
+        status
+    }
+
+    let owner = ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let table = IOrdinaryOutputsVTable {
+        buffers: invalid_unit,
+        ..IOrdinaryOutputsVtblFor::<OrdinaryOutputs>::VTABLE
+    };
+    let mut raw = owner.as_raw();
+    raw.vtable = &table;
+    // SAFETY: the receiver and substituted table stay live through the call.
+    let outputs = unsafe { ComRef::<IOrdinaryOutputsAbi>::try_from_raw(raw) }.unwrap();
+    let mut flags = generated_calls::seeded_output(true);
+    let mut choices = generated_calls::seeded_output(Choice::Idle);
+    assert_eq!(outputs.buffers(flags.output(0, 1), choices.output(0, 1)), ComResult::Err(NC_E_INVALID_ARG));
+    assert!(flags.is_empty() && choices.is_empty());
 }
 
 /// Ordinary callers have the same freshness rule even when an earlier output never prepares.
@@ -128,7 +187,7 @@ fn ordinary_admission_rejection_discards_seeded_outputs_in_either_order() {
             flags.output(0, if reject_first { usize::MAX } else { 1 }),
             choices.output(0, if reject_first { 1 } else { usize::MAX }),
         );
-        assert_eq!(result, Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(result, ComResult::Err(NC_E_OUT_OF_RANGE));
         assert!(flags.is_empty() && choices.is_empty());
     }
 }
@@ -139,7 +198,7 @@ fn ordinary_empty_success_replaces_seeded_outputs() {
     let implementation = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
     let mut flags = generated_calls::seeded_output(true);
     let mut choices = generated_calls::seeded_output(Choice::Idle);
-    assert_eq!(implementation.buffers(flags.output(0, 0), choices.output(0, 0)), Ok(()));
+    assert_eq!(implementation.buffers(flags.output(0, 0), choices.output(0, 0)), ComResult::Ok(()));
     assert!(flags.is_empty() && choices.is_empty());
 }
 
@@ -198,26 +257,32 @@ fn consuming_output_admission_checks_bytes_count_depth_and_exact_boundaries() {
 struct OneWay;
 impl IOneWay for OneWay {
     /// Failure deliberately leaves raw writes, but no prefix may be published.
-    fn get(&self, reject: bool, mut output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-        output.push(Choice::Filled(Details { flags: [true, false] }))?;
-        match reject {
-            true => Err(NC_E_INVALID_ARG),
-            false => Ok(37), // Required total is independent of initialized prefix.
-        }
-    }
-
-    fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-        for mut output in [left, right] {
-            for _ in 0..output.capacity() {
-                output.push(Choice::Filled(Details { flags: [true, false] }))?;
+    fn get(&self, reject: bool, mut output: NcOutputWriter<'_, Choice>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            output.push(Choice::Filled(Details { flags: [true, false] }))?;
+            match reject {
+                true => Err(NC_E_INVALID_ARG),
+                false => Ok(37), // Required total is independent of initialized prefix.
             }
-        }
-        Ok(37)
+        })
     }
 
-    fn words(&self, mut output: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
-        output.push(19)?;
-        Ok(37)
+    fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            for mut output in [left, right] {
+                for _ in 0..output.capacity() {
+                    output.push(Choice::Filled(Details { flags: [true, false] }))?;
+                }
+            }
+            Ok(37)
+        })
+    }
+
+    fn words(&self, mut output: NcOutputWriter<'_, u64>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            output.push(19)?;
+            Ok(37)
+        })
     }
 }
 
@@ -241,32 +306,36 @@ struct Forwarded {
 }
 impl IOneWay for Forwarded {
     /// The nested generated wrapper validates its prefix before the outer thunk publishes.
-    fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-        let inner = self.source.get(reject, output.forward()?);
-        match (self.mode, inner) {
-            (Forwarding::Recover, Err(NC_E_INVALID_TAG)) => Ok(101),
-            (Forwarding::Recover, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
-            (Forwarding::RefuseAfterSuccess, Ok(37)) => Err(NC_E_CLOSED),
-            (_, other) => other,
-        }
+    fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            let inner = self.source.get(reject, output.forward()?);
+            match (self.mode, inner) {
+                (Forwarding::Recover, ComResult::Err(NC_E_INVALID_TAG)) => Ok(101),
+                (Forwarding::Recover, ComResult::Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+                (Forwarding::RefuseAfterSuccess, ComResult::Ok(37)) => Err(NC_E_CLOSED),
+                (_, other) => other.into_result(),
+            }
+        })
     }
 
-    fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-        let mut fresh = NcOutputBuffer::new();
-        let oversized = MAX_VALUE_COUNT / 5 + 1;
-        let inner = match self.mode {
-            Forwarding::FreshLeft => self.source.siblings(fresh.output(0, oversized), right.forward()?),
-            Forwarding::FreshRight => self.source.siblings(left.forward()?, fresh.output(0, oversized)),
-            _ => self.source.siblings(left.forward()?, right.forward()?),
-        };
-        match inner {
-            Err(NC_E_INVALID_TAG) if self.mode == Forwarding::Recover => Ok(101),
-            other => other,
-        }
+    fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            let mut fresh = NcOutputBuffer::new();
+            let oversized = MAX_VALUE_COUNT / 5 + 1;
+            let inner = match self.mode {
+                Forwarding::FreshLeft => self.source.siblings(fresh.output(0, oversized), right.forward()?),
+                Forwarding::FreshRight => self.source.siblings(left.forward()?, fresh.output(0, oversized)),
+                _ => self.source.siblings(left.forward()?, right.forward()?),
+            };
+            match inner {
+                ComResult::Err(NC_E_INVALID_TAG) if self.mode == Forwarding::Recover => Ok(101),
+                other => other.into_result(),
+            }
+        })
     }
 
-    fn words(&self, output: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
-        self.source.words(output.forward()?)
+    fn words(&self, output: NcOutputWriter<'_, u64>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| self.source.words(output.forward()?).into_result())
     }
 }
 
@@ -281,7 +350,7 @@ unsafe extern "C" fn competing_sibling_errors(
     right_capacity: u64,
     right: *mut <Choice as ComValue>::AbiRepr,
     right_written: *mut u64,
-    out: *mut u32,
+    out: *mut neocogi_com_sdk::NcMethodResult<u32>,
 ) -> NcStatus {
     // SAFETY: callers supply real receiver backing and the generated slots.
     let status = unsafe {
@@ -347,7 +416,7 @@ fn generated_group_checks_outputs_in_parameter_and_element_order() {
     for (scenario, expected) in [(0, NC_E_INVALID_TAG), (1, NC_E_INVALID_ARG), (2, NC_E_INVALID_TAG), (3, NC_E_INVALID_ARG)] {
         let mut left = generated_calls::seeded_output(Choice::Idle);
         let mut right = generated_calls::seeded_output(Choice::Idle);
-        assert_eq!(source.siblings(left.output(scenario, 2), right.output(0, 2)), Err(expected));
+        assert_eq!(source.siblings(left.output(scenario, 2), right.output(0, 2)), ComResult::Err(expected));
         assert!(left.is_empty() && right.is_empty());
     }
 }
@@ -365,7 +434,7 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
     let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Recover });
     let mut left = generated_calls::seeded_output(Choice::Idle);
     let mut right = generated_calls::seeded_output(Choice::Idle);
-    assert_eq!(outer.siblings(left.output(4, 2), right.output(0, 2)), Ok(101));
+    assert_eq!(outer.siblings(left.output(4, 2), right.output(0, 2)), ComResult::Ok(101));
     assert!(left.is_empty() && right.is_empty());
 }
 
@@ -376,15 +445,15 @@ fn generated_forwarding_preserves_short_prefix_and_discards_failed_output() {
     let source = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(OneWay);
     let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Propagate });
     let mut output = NcOutputBuffer::new();
-    assert_eq!(forwarded.get(false, output.output(0, 4)), Ok(37));
+    assert_eq!(forwarded.get(false, output.output(0, 4)), ComResult::Ok(37));
     assert_eq!(output.as_slice(), [Choice::Filled(Details { flags: [true, false] })]);
     // The complete nested call uses already reserved capacity on both sides.
     let probe = Probe::start(Some(0));
     let result = forwarded.get(false, output.output(0, 4));
     let rejected = forwarded.get(true, output.output(0, 4));
     let attempts = probe.finish().attempts;
-    assert_eq!(result, Ok(37));
-    assert_eq!(rejected, Err(NC_E_INVALID_ARG));
+    assert_eq!(result, ComResult::Ok(37));
+    assert_eq!(rejected, ComResult::Err(NC_E_INVALID_ARG));
     assert!(output.is_empty());
     assert_eq!(attempts, 0);
 }
@@ -400,10 +469,12 @@ fn outer_refusal_leaves_a_successfully_forwarded_prefix_private() {
     let raw = outer.as_raw();
     let mut slot = encode_inline(&Choice::Idle).unwrap();
     let mut written = 0;
-    let mut result = 17;
+    let mut result = neocogi_com_sdk::NcMethodResult::ok(17);
     // SAFETY: the receiver and independent output, count and result slots are live.
     let status = unsafe { ((*raw.vtable).get)(raw.object, 0, 0, 1, &mut slot, &mut written, &mut result) };
-    assert_eq!((status, written, result), (NC_E_CLOSED, 0, 17));
+    assert_eq!((status, written), (NC_OK, 0));
+    // SAFETY: success delivered the tagged error without publishing the prefix.
+    assert_eq!(unsafe { result.take() }, Err(NC_E_CLOSED));
     // SAFETY: the test owns the initialized wire and observes the inner write directly.
     assert_eq!(
         unsafe { decode_inline::<Choice>(&slot) }.unwrap(),
@@ -423,7 +494,7 @@ fn forwarding_preserves_fresh_sibling_capacity_checks() {
         let probe = Probe::start(Some(0));
         let result = outer.siblings(left.output(0, 1), right.output(0, 1));
         assert_eq!(probe.finish().attempts, 0);
-        assert_eq!(result, Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(result, ComResult::Err(NC_E_OUT_OF_RANGE));
         assert!(left.is_empty() && right.is_empty());
     }
 }
@@ -439,7 +510,7 @@ fn identity_forwarding_uses_the_existing_stack_slots() {
     let probe = Probe::start(Some(0));
     let result = outer.words(NcOutput::from_slots(0, &mut slots, &mut written).unwrap());
     assert_eq!(probe.finish().attempts, 0);
-    assert_eq!((result, written), (Ok(37), 1));
+    assert_eq!((result, written), (ComResult::Ok(37), 1));
     // SAFETY: the first slot is in the checked prefix and the second kept its initial value.
     assert_eq!(unsafe { slots.map(|slot| slot.assume_init()) }, [19, 5]);
 }
@@ -453,7 +524,7 @@ unsafe extern "C" fn invalid_forwarded_output(
     capacity: u64,
     output: *mut <Choice as ComValue>::AbiRepr,
     written: *mut u64,
-    result: *mut u32,
+    result: *mut neocogi_com_sdk::NcMethodResult<u32>,
 ) -> NcStatus {
     // SAFETY: the exact OneWay receiver and caller-prepared slots are forwarded.
     let status = unsafe { (IOneWayVtblFor::<OneWay>::VTABLE.get)(this, 0, offset, capacity, output, written, result) };
@@ -485,7 +556,7 @@ fn generated_forwarding_validates_before_outer_recovery() {
     let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Recover });
     let mut output = NcOutputBuffer::new();
     for (bad_count, recovered) in [(false, 101), (true, 102)] {
-        assert_eq!(forwarded.get(bad_count, output.output(0, 1)), Ok(recovered));
+        assert_eq!(forwarded.get(bad_count, output.output(0, 1)), ComResult::Ok(recovered));
         assert!(output.is_empty());
     }
 }

@@ -38,16 +38,16 @@ impl Error {
         let Ok(details) = source.query_ref::<ISerializationDiagnosticsAbi>() else {
             return result;
         };
-        let Ok(metadata) = details.metadata() else {
+        let crate::ComResult::Ok(metadata) = details.metadata() else {
             return result;
         };
         if metadata.status != status {
             return result;
         }
-        if let Some(message) = copied(metadata.message_len, |output| details.copy_message(output)) {
+        if let Some(message) = copied(metadata.message_len, |output| details.copy_message(output).into_result()) {
             result.message = message;
         }
-        if let Some(path) = copied(metadata.path_len, |output| details.copy_path(output)) {
+        if let Some(path) = copied(metadata.path_len, |output| details.copy_path(output).into_result()) {
             result.path = path;
         }
         result.byte_offset = (metadata.byte_offset != u64::MAX).then_some(metadata.byte_offset);

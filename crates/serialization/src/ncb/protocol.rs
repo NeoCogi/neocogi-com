@@ -1,6 +1,7 @@
 //! NCB implementations of the shared COM format sessions and their bounded state machine.
 
 use super::*;
+use neocogi_com_sdk::ComResult;
 use neocogi_com_sdk::NcCopyFromBufferOffset;
 use neocogi_com_sdk::serialization::{ISerializer, IDeserializer};
 
@@ -349,56 +350,58 @@ impl Decoder<'static> {
 }
 
 impl ISerializer for Encoder<'_> {
-    fn serialize_unit(&mut self) -> Result<(), NcStatus> {
-        self.run(Self::serialize_unit)
+    fn serialize_unit(&mut self) -> ComResult<(), NcStatus> {
+        self.run(Self::serialize_unit).into()
     }
-    fn serialize_bool(&mut self, value: bool) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_bool(value))
+    fn serialize_bool(&mut self, value: bool) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_bool(value)).into()
     }
-    fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_u8(value))
+    fn serialize_u8(&mut self, value: u8) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_u8(value)).into()
     }
-    fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_u16(value))
+    fn serialize_u16(&mut self, value: u16) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_u16(value)).into()
     }
-    fn serialize_u32(&mut self, value: u32) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_u32(value))
+    fn serialize_u32(&mut self, value: u32) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_u32(value)).into()
     }
-    fn serialize_u64(&mut self, value: u64) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_u64(value))
+    fn serialize_u64(&mut self, value: u64) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_u64(value)).into()
     }
-    fn serialize_i8(&mut self, value: i8) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_i8(value))
+    fn serialize_i8(&mut self, value: i8) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_i8(value)).into()
     }
-    fn serialize_i16(&mut self, value: i16) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_i16(value))
+    fn serialize_i16(&mut self, value: i16) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_i16(value)).into()
     }
-    fn serialize_i32(&mut self, value: i32) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_i32(value))
+    fn serialize_i32(&mut self, value: i32) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_i32(value)).into()
     }
-    fn serialize_i64(&mut self, value: i64) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_i64(value))
+    fn serialize_i64(&mut self, value: i64) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_i64(value)).into()
     }
-    fn serialize_f32(&mut self, value: f32) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_f32(value))
+    fn serialize_f32(&mut self, value: f32) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_f32(value)).into()
     }
-    fn serialize_f64(&mut self, value: f64) -> Result<(), NcStatus> {
-        self.run(|writer| writer.serialize_f64(value))
+    fn serialize_f64(&mut self, value: f64) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.serialize_f64(value)).into()
     }
-    fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             let value = read_text(value).map_err(|message| writer.error(message))?;
             writer.serialize_string(value)
         })
+        .into()
     }
-    fn write_option(&mut self, present: bool) -> Result<(), NcStatus> {
+    fn write_option(&mut self, present: bool) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             writer.enter()?;
             writer.shape(Value::Ordered { remaining: usize::from(present) })?;
             writer.write(&[u8::from(present)])
         })
+        .into()
     }
-    fn write_record(&mut self, count: u32) -> Result<(), NcStatus> {
+    fn write_record(&mut self, count: u32) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             writer.enter()?;
             writer.count(count as usize, 1)?;
@@ -407,8 +410,9 @@ impl ISerializer for Encoder<'_> {
                 selected: false,
             })
         })
+        .into()
     }
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             read_text(name).map_err(|message| writer.error(message))?;
             if !writer.protocol.field().map_err(|message| writer.error(message))? {
@@ -416,8 +420,9 @@ impl ISerializer for Encoder<'_> {
             }
             Ok(())
         })
+        .into()
     }
-    fn write_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
+    fn write_sequence(&mut self, count: u32) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             writer.enter()?;
             if count != 0 {
@@ -429,79 +434,83 @@ impl ISerializer for Encoder<'_> {
             writer.count(count as usize, 1)?;
             writer.shape(Value::Ordered { remaining: count as usize })
         })
+        .into()
     }
-    fn write_map(&mut self, count: u32) -> Result<(), NcStatus> {
+    fn write_map(&mut self, count: u32) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             writer.enter()?;
             writer.count(count as usize, 2)?;
             let remaining = (count as usize).checked_mul(2).ok_or_else(|| writer.error("collection count overflow"))?;
             writer.shape(Value::Ordered { remaining })
         })
+        .into()
     }
-    fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
+    fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<(), NcStatus> {
         self.run(|writer| {
             read_text(name).map_err(|message| writer.error(message))?;
             writer.enter()?;
             writer.write(&index.to_le_bytes())?;
             writer.shape(Value::Ordered { remaining: usize::from(has_payload) })
         })
+        .into()
     }
-    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.fail_application(status, message, |_| {})
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.fail_application(status, message, |_| {}).into()
     }
-    fn finish(&mut self) -> Result<(), NcStatus> {
-        self.run(|writer| writer.protocol.finish().map_err(|message| writer.error(message)))?;
-        self.phase = Phase::Finished;
-        Ok(())
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
+        self.run(|writer| writer.protocol.finish().map_err(|message| writer.error(message)))
+            .map(|()| self.phase = Phase::Finished)
+            .into()
     }
 }
 impl IDeserializer for Decoder<'_> {
-    fn enter_value(&mut self) -> Result<(), NcStatus> {
+    fn enter_value(&mut self) -> ComResult<(), NcStatus> {
         self.run(|reader| {
             reader.budget.enter(reader.offset, reader.protocol.open_depth())?;
             reader.protocol.enter(reader.offset)
         })
+        .into()
     }
-    fn leave_value(&mut self) -> Result<(), NcStatus> {
-        self.run(|reader| reader.protocol.leave().map_err(|message| reader.error(message)))
+    fn leave_value(&mut self) -> ComResult<(), NcStatus> {
+        self.run(|reader| reader.protocol.leave().map_err(|message| reader.error(message))).into()
     }
-    fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
-        self.read_scalar(Self::deserialize_unit)
+    fn deserialize_unit(&mut self) -> ComResult<(), NcStatus> {
+        self.read_scalar(Self::deserialize_unit).into()
     }
-    fn deserialize_bool(&mut self) -> Result<bool, NcStatus> {
-        self.read_scalar(Self::deserialize_bool)
+    fn deserialize_bool(&mut self) -> ComResult<bool, NcStatus> {
+        self.read_scalar(Self::deserialize_bool).into()
     }
-    fn deserialize_u8(&mut self) -> Result<u8, NcStatus> {
-        self.read_scalar(Self::deserialize_u8)
+    fn deserialize_u8(&mut self) -> ComResult<u8, NcStatus> {
+        self.read_scalar(Self::deserialize_u8).into()
     }
-    fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
-        self.read_scalar(Self::deserialize_u16)
+    fn deserialize_u16(&mut self) -> ComResult<u16, NcStatus> {
+        self.read_scalar(Self::deserialize_u16).into()
     }
-    fn deserialize_u32(&mut self) -> Result<u32, NcStatus> {
-        self.read_scalar(Self::deserialize_u32)
+    fn deserialize_u32(&mut self) -> ComResult<u32, NcStatus> {
+        self.read_scalar(Self::deserialize_u32).into()
     }
-    fn deserialize_u64(&mut self) -> Result<u64, NcStatus> {
-        self.read_scalar(Self::deserialize_u64)
+    fn deserialize_u64(&mut self) -> ComResult<u64, NcStatus> {
+        self.read_scalar(Self::deserialize_u64).into()
     }
-    fn deserialize_i8(&mut self) -> Result<i8, NcStatus> {
-        self.read_scalar(Self::deserialize_i8)
+    fn deserialize_i8(&mut self) -> ComResult<i8, NcStatus> {
+        self.read_scalar(Self::deserialize_i8).into()
     }
-    fn deserialize_i16(&mut self) -> Result<i16, NcStatus> {
-        self.read_scalar(Self::deserialize_i16)
+    fn deserialize_i16(&mut self) -> ComResult<i16, NcStatus> {
+        self.read_scalar(Self::deserialize_i16).into()
     }
-    fn deserialize_i32(&mut self) -> Result<i32, NcStatus> {
-        self.read_scalar(Self::deserialize_i32)
+    fn deserialize_i32(&mut self) -> ComResult<i32, NcStatus> {
+        self.read_scalar(Self::deserialize_i32).into()
     }
-    fn deserialize_i64(&mut self) -> Result<i64, NcStatus> {
-        self.read_scalar(Self::deserialize_i64)
+    fn deserialize_i64(&mut self) -> ComResult<i64, NcStatus> {
+        self.read_scalar(Self::deserialize_i64).into()
     }
-    fn deserialize_f32(&mut self) -> Result<f32, NcStatus> {
-        self.read_scalar(Self::deserialize_f32)
+    fn deserialize_f32(&mut self) -> ComResult<f32, NcStatus> {
+        self.read_scalar(Self::deserialize_f32).into()
     }
-    fn deserialize_f64(&mut self) -> Result<f64, NcStatus> {
-        self.read_scalar(Self::deserialize_f64)
+    fn deserialize_f64(&mut self) -> ComResult<f64, NcStatus> {
+        self.read_scalar(Self::deserialize_f64).into()
     }
-    fn string_len(&mut self) -> Result<u32, NcStatus> {
+    fn string_len(&mut self) -> ComResult<u32, NcStatus> {
         self.read_value(|reader| {
             let len = reader.deserialize_u32()?;
             let start = reader.offset;
@@ -509,8 +518,9 @@ impl IDeserializer for Decoder<'_> {
             core::str::from_utf8(text).map_err(|_| Failure::invalid(start + len as usize, "invalid UTF-8"))?;
             Ok((Value::StringPending(len), len))
         })
+        .into()
     }
-    fn copy_string(&mut self, mut output: neocogi_com_sdk::NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
+    fn copy_string(&mut self, mut output: neocogi_com_sdk::NcOutputWriter<'_, u8>) -> ComResult<u32, NcStatus> {
         self.run(|reader| {
             if output.offset() != 0 {
                 return Err(reader.error("invalid output offset"));
@@ -531,14 +541,16 @@ impl IDeserializer for Decoder<'_> {
             reader.protocol.set_current(Value::Done);
             Ok(len)
         })
+        .into()
     }
-    fn read_option(&mut self) -> Result<bool, NcStatus> {
+    fn read_option(&mut self) -> ComResult<bool, NcStatus> {
         self.read_value(|reader| {
             let present = reader.deserialize_bool()?;
             Ok((Value::Ordered { remaining: usize::from(present) }, present))
         })
+        .into()
     }
-    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
+    fn read_record(&mut self, maximum: u32) -> ComResult<u32, NcStatus> {
         self.read_value(|reader| {
             let count = reader.count(1)?;
             if count > maximum as usize {
@@ -546,27 +558,31 @@ impl IDeserializer for Decoder<'_> {
             }
             Ok((Value::Record { remaining: count, selected: false }, count as u32))
         })
+        .into()
     }
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<bool, NcStatus> {
         self.run(|reader| {
             read_text(name).map_err(|message| reader.error(message))?;
             reader.protocol.field().map_err(|message| reader.error(message))
         })
+        .into()
     }
-    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
+    fn read_sequence(&mut self) -> ComResult<u32, NcStatus> {
         self.read_value(|reader| {
             let count = reader.count(1)?;
             Ok((Value::Ordered { remaining: count }, count as u32))
         })
+        .into()
     }
-    fn read_map(&mut self) -> Result<u32, NcStatus> {
+    fn read_map(&mut self) -> ComResult<u32, NcStatus> {
         self.read_value(|reader| {
             let count = reader.count(2)?;
             let remaining = count.checked_mul(2).ok_or_else(|| reader.error("collection count overflow"))?;
             Ok((Value::Ordered { remaining }, count as u32))
         })
+        .into()
     }
-    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
+    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<bool, NcStatus> {
         self.run(|reader| {
             read_text(name).map_err(|message| reader.error(message))?;
             let ordinal = match reader.protocol.current().map_err(|message| reader.error(message))? {
@@ -582,20 +598,21 @@ impl IDeserializer for Decoder<'_> {
             });
             Ok(matched)
         })
+        .into()
     }
-    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.fail_application(status, message, |_| {})
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.fail_application(status, message, |_| {}).into()
     }
-    fn finish(&mut self) -> Result<(), NcStatus> {
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
         self.run(|reader| {
             reader.protocol.finish().map_err(|message| reader.error(message))?;
             if reader.offset != reader.bytes.as_slice().len() {
                 return Err(reader.error("trailing bytes"));
             }
             Ok(())
-        })?;
-        self.phase = Phase::Finished;
-        Ok(())
+        })
+        .map(|()| self.phase = Phase::Finished)
+        .into()
     }
 }
 
@@ -625,23 +642,23 @@ mod tests {
     fn wrong_phase_byte_operations_preserve_the_cursor_and_first_failure() {
         type Call = fn(&mut neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::serialization::IDeserializerAbi>) -> Result<(), NcStatus>;
         let calls: [Call; 7] = [
-            |view| view.deserialize_u8().map(|_| ()),
-            |view| view.read_option().map(|_| ()),
-            |view| view.read_record(1).map(|_| ()),
-            |view| view.read_sequence().map(|_| ()),
-            |view| view.read_map().map(|_| ()),
-            |view| view.string_len().map(|_| ()),
-            |view| view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), true).map(|_| ()),
+            |view| view.deserialize_u8().into_result().map(|_| ()),
+            |view| view.read_option().into_result().map(|_| ()),
+            |view| view.read_record(1).into_result().map(|_| ()),
+            |view| view.read_sequence().into_result().map(|_| ()),
+            |view| view.read_map().into_result().map(|_| ()),
+            |view| view.string_len().into_result().map(|_| ()),
+            |view| view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), true).into_result().map(|_| ()),
         ];
         for (entered, position, reason) in [(false, 4, "no active value"), (true, 5, "value already consumed")] {
             for call in calls {
                 let reader = decode_scoped(b"NCB\x01\x01", |mut view| {
                     if entered {
-                        view.enter_value().unwrap();
-                        assert_eq!(view.deserialize_u8().unwrap(), 1);
+                        view.enter_value().into_result().unwrap();
+                        assert_eq!(view.deserialize_u8().into_result().unwrap(), 1);
                     }
                     assert_eq!(call(&mut view), Err(NC_E_INVALID_ARG));
-                    assert_eq!(view.finish(), Err(NC_E_INVALID_ARG));
+                    assert_eq!(view.finish(), ComResult::Err(NC_E_INVALID_ARG));
                 });
                 assert_eq!(reader.offset, position);
                 assert_eq!(reader.last_error(), Some(Error { message: reason, offset: position }));
@@ -649,13 +666,13 @@ mod tests {
         }
         // In a valid phase, malformed/truncated framing still reports its own error.
         let reader = decode_scoped(b"NCB\x01", |mut view| {
-            view.enter_value().unwrap();
-            assert_eq!(view.read_sequence(), Err(NC_E_INVALID_ARG));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.read_sequence(), ComResult::Err(NC_E_INVALID_ARG));
         });
         assert_eq!(reader.last_error().unwrap().message, "truncated value");
         let reader = decode_scoped(b"NCB\x01\x01\0\x01\0", |mut view| {
-            view.enter_value().unwrap();
-            assert_eq!(view.read_sequence(), Err(NC_E_OUT_OF_RANGE));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.read_sequence(), ComResult::Err(NC_E_OUT_OF_RANGE));
         });
         assert_eq!(reader.last_error().unwrap().message, "collection or value limit");
     }
@@ -667,27 +684,27 @@ mod tests {
         let first = NcCopyFromBufferOffset::new(0, b"First");
         let second = NcCopyFromBufferOffset::new(0, b"Second");
         let reader = decode_scoped(b"NCB\x01\x01\0\0\0\x17", |mut view| {
-            view.enter_value().unwrap();
-            assert_eq!(view.variant_is(0, first, true), Ok(false));
-            assert_eq!(view.variant_is(1, second, true), Ok(true));
-            view.enter_value().unwrap();
-            assert_eq!(view.deserialize_u8(), Ok(23));
-            view.leave_value().unwrap();
-            view.leave_value().unwrap();
-            view.finish().unwrap();
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.variant_is(0, first, true), ComResult::Ok(false));
+            assert_eq!(view.variant_is(1, second, true), ComResult::Ok(true));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.deserialize_u8(), ComResult::Ok(23));
+            view.leave_value().into_result().unwrap();
+            view.leave_value().into_result().unwrap();
+            view.finish().into_result().unwrap();
         });
         assert!(reader.last_error().is_none());
 
         for probe_matches in [false, true] {
             let reader = decode_scoped(b"NCB\x01\x01\0\0\0", |mut view| {
-                view.enter_value().unwrap();
-                assert_eq!(view.variant_is(u32::from(probe_matches), second, true), Ok(probe_matches));
+                view.enter_value().into_result().unwrap();
+                assert_eq!(view.variant_is(u32::from(probe_matches), second, true), ComResult::Ok(probe_matches));
                 if probe_matches {
-                    assert_eq!(view.variant_is(0, first, true), Err(NC_E_INVALID_ARG));
+                    assert_eq!(view.variant_is(0, first, true), ComResult::Err(NC_E_INVALID_ARG));
                 } else {
-                    assert_eq!(view.leave_value(), Err(NC_E_INVALID_ARG));
+                    assert_eq!(view.leave_value(), ComResult::Err(NC_E_INVALID_ARG));
                 }
-                assert_eq!(view.finish(), Err(NC_E_INVALID_ARG));
+                assert_eq!(view.finish(), ComResult::Err(NC_E_INVALID_ARG));
             });
             assert_eq!(reader.offset, 8);
         }
@@ -701,55 +718,58 @@ mod tests {
 
         for (bytes, expected) in [(b"NCB\x01\0\0\0\0".as_slice(), ""), (b"NCB\x01\x02\0\0\0\xc3\xa9".as_slice(), "é")] {
             let reader = decode_scoped(bytes, |mut view| {
-                view.enter_value().unwrap();
-                assert_eq!(view.string_len(), Ok(expected.len() as u32));
+                view.enter_value().into_result().unwrap();
+                assert_eq!(view.string_len(), ComResult::Ok(expected.len() as u32));
                 let mut slots = [MaybeUninit::new(0_u8); 2];
                 let mut count = 0;
                 assert_eq!(
                     view.copy_string(NcOutput::from_slots(0, &mut slots, &mut count).unwrap()),
-                    Ok(expected.len() as u32)
+                    ComResult::Ok(expected.len() as u32)
                 );
                 assert_eq!(count, expected.len());
                 // SAFETY: the fixture began with initialized bytes and the view only writes u8.
                 let copied = slots.map(|slot| unsafe { slot.assume_init() });
                 assert_eq!(&copied[..count], expected.as_bytes());
-                view.leave_value().unwrap();
-                view.finish().unwrap();
+                view.leave_value().into_result().unwrap();
+                view.finish().into_result().unwrap();
             });
             assert_eq!(reader.offset, bytes.len());
         }
         let bytes = b"NCB\x01\x02\0\0\0hi";
         for (offset, capacity, status) in [(0, 1, NC_E_OUT_OF_RANGE), (1, 2, NC_E_INVALID_ARG)] {
             let reader = decode_scoped(bytes, |mut view| {
-                view.enter_value().unwrap();
-                assert_eq!(view.string_len(), Ok(2));
+                view.enter_value().into_result().unwrap();
+                assert_eq!(view.string_len(), ComResult::Ok(2));
                 let mut slots = [MaybeUninit::uninit(); 2];
                 let mut count = 9;
                 assert_eq!(
                     view.copy_string(NcOutput::from_slots(offset, &mut slots[..capacity], &mut count).unwrap()),
-                    Err(status)
+                    ComResult::Err(status)
                 );
                 assert_eq!(count, 0);
-                assert_eq!(view.copy_string(NcOutput::from_slots(0, &mut slots, &mut count).unwrap()), Err(status));
+                assert_eq!(
+                    view.copy_string(NcOutput::from_slots(0, &mut slots, &mut count).unwrap()),
+                    ComResult::Err(status)
+                );
             });
             assert_eq!(reader.offset, bytes.len());
         }
         let reader = decode_scoped(bytes, |mut view| {
-            view.enter_value().unwrap();
-            assert_eq!(view.string_len(), Ok(2));
-            assert_eq!(view.read_map(), Err(NC_E_INVALID_ARG));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.string_len(), ComResult::Ok(2));
+            assert_eq!(view.read_map(), ComResult::Err(NC_E_INVALID_ARG));
         });
         assert_eq!(reader.offset, bytes.len());
         assert_eq!(reader.last_error().unwrap().message, "value already consumed");
         let reader = decode_scoped(bytes, |mut view| {
-            view.enter_value().unwrap();
-            assert_eq!(view.string_len(), Ok(2));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.string_len(), ComResult::Ok(2));
             let mut slots = [MaybeUninit::uninit(); 2];
             let mut count = 0;
-            assert_eq!(view.copy_string(NcOutput::from_slots(0, &mut slots, &mut count).unwrap()), Ok(2));
+            assert_eq!(view.copy_string(NcOutput::from_slots(0, &mut slots, &mut count).unwrap()), ComResult::Ok(2));
             assert_eq!(
                 view.copy_string(NcOutput::from_slots(0, &mut slots, &mut count).unwrap()),
-                Err(NC_E_INVALID_ARG)
+                ComResult::Err(NC_E_INVALID_ARG)
             );
             assert_eq!(count, 0);
         });
@@ -777,17 +797,20 @@ mod tests {
 
         let mut scope = ScopedComObject::new(writer());
         let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scope);
-        assert_eq!(view.fail(custom, message), Err(custom));
-        assert_eq!(view.fail(NC_E_OUT_OF_RANGE, invalid_offset), Err(custom));
-        assert_eq!(view.finish(), Err(custom));
+        assert_eq!(view.fail(custom, message), ComResult::Err(custom));
+        assert_eq!(view.fail(NC_E_OUT_OF_RANGE, invalid_offset), ComResult::Err(custom));
+        assert_eq!(view.finish(), ComResult::Err(custom));
         assert_eq!(scope.into_inner().last_error().unwrap().message, "collection element limit");
 
         let reader = decode_scoped(b"NCB\x01\x17", |mut view| {
-            view.enter_value().unwrap();
-            assert_eq!(view.deserialize_u8(), Ok(23));
-            assert_eq!(view.fail(custom, NcCopyFromBufferOffset::new(0, b"document byte limit")), Err(custom));
-            assert_eq!(view.fail(NC_E_INVALID_ARG, invalid_offset), Err(custom));
-            assert_eq!(view.finish(), Err(custom));
+            view.enter_value().into_result().unwrap();
+            assert_eq!(view.deserialize_u8(), ComResult::Ok(23));
+            assert_eq!(
+                view.fail(custom, NcCopyFromBufferOffset::new(0, b"document byte limit")),
+                ComResult::Err(custom)
+            );
+            assert_eq!(view.fail(NC_E_INVALID_ARG, invalid_offset), ComResult::Err(custom));
+            assert_eq!(view.finish(), ComResult::Err(custom));
         });
         assert_eq!(
             reader.last_error(),
@@ -798,8 +821,8 @@ mod tests {
         );
 
         let reader = decode_scoped(b"NCB\x01", |mut view| {
-            assert_eq!(view.fail(custom, invalid_offset), Err(NC_E_INVALID_ARG));
-            assert_eq!(view.fail(custom, message), Err(NC_E_INVALID_ARG));
+            assert_eq!(view.fail(custom, invalid_offset), ComResult::Err(NC_E_INVALID_ARG));
+            assert_eq!(view.fail(custom, message), ComResult::Err(NC_E_INVALID_ARG));
         });
         assert_eq!(
             reader.last_error(),
@@ -819,10 +842,10 @@ mod tests {
         assert_eq!(core::mem::size_of_val(&raw), 2 * core::mem::size_of::<usize>());
         // SAFETY: this scope and the generated table share the exact implementation type.
         let lease = unsafe { ScopedComObject::<Encoder<'_>>::borrow_mut(core::ptr::NonNull::new(raw.object).unwrap()) }.unwrap();
-        assert_eq!(interface.serialize_u32(7), Err(neocogi_com_sdk::NC_E_BUSY));
+        assert_eq!(interface.serialize_u32(7), ComResult::Err(neocogi_com_sdk::NC_E_BUSY));
         drop(lease);
-        interface.serialize_u32(7).unwrap();
-        interface.finish().unwrap();
+        interface.serialize_u32(7).into_result().unwrap();
+        interface.finish().into_result().unwrap();
     }
 
     /// ABI validation rejects malformed readable values before entering or poisoning the format.
@@ -832,8 +855,11 @@ mod tests {
         let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scope);
         let raw = interface.as_raw();
         // SAFETY: only the scalar wire is malformed; the object/table pair is real and live.
-        assert_eq!(unsafe { ((*raw.vtable).serialize_bool)(raw.object, 2) }, neocogi_com_sdk::NC_E_INVALID_ARG);
-        interface.serialize_bool(true).unwrap();
-        interface.finish().unwrap();
+        assert_eq!(
+            unsafe { ((*raw.vtable).serialize_bool)(raw.object, 2, core::mem::MaybeUninit::uninit().as_mut_ptr()) },
+            neocogi_com_sdk::NC_E_INVALID_ARG
+        );
+        interface.serialize_bool(true).into_result().unwrap();
+        interface.finish().into_result().unwrap();
     }
 }

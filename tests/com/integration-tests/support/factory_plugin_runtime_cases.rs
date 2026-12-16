@@ -12,7 +12,7 @@ pub mod example {
 extern crate self as fixture_factory_plugin_runtime;
 test_contracts::factory_plugin_runtime!();
 
-use neocogi_com_sdk::{ComArc, ComRef, ComStringExt, INcStringAbi, NcString, NcStatus, com_object, guid_from_qualified_name};
+use neocogi_com_sdk::{ComResult, ComArc, ComRef, ComStringExt, INcStringAbi, NcString, NcStatus, com_object, guid_from_qualified_name};
 use std::cell::{Cell, RefCell};
 use neocogi_com_sdk::NC_E_BUSY;
 use crate::example::{ExampleFactory, ExampleFactoryAbi, ExampleObject, ExampleObjectAbi, Extent, IMeasured};
@@ -30,51 +30,57 @@ struct ExampleObjectImplementation {
 
 impl IMeasured for ExampleObjectImplementation {
     /// Returns a copy of the object's current dimensions.
-    fn extent(&self) -> Result<Extent, NcStatus> {
-        Ok(self.extent.get())
+    fn extent(&self) -> Extent {
+        self.extent.get()
     }
     /// Emits a fresh checked prefix using the same contract as the independent plugin.
-    fn reports(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, example::ExtentReport>) -> Result<u32, NcStatus> {
-        use crate::example::ExtentReport;
-        if output.capacity() >= 2 {
-            output.extend_from_slice(&[ExtentReport::Current { extent: self.extent.get(), usable: true }, ExtentReport::Empty])?;
-        }
-        Ok(2)
+    fn reports(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, example::ExtentReport>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            use crate::example::ExtentReport;
+            if output.capacity() >= 2 {
+                output.extend_from_slice(&[ExtentReport::Current { extent: self.extent.get(), usable: true }, ExtentReport::Empty])?;
+            }
+            Ok(2)
+        })
     }
 }
 
 impl ExampleObject for ExampleObjectImplementation {
     /// Keeps the caption field borrowed throughout the caller's visit.
-    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(Result<neocogi_com_sdk::ComOption<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
+    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(ComResult<neocogi_com_sdk::ComOption<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
-            Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref).into())),
-            Err(_) => callback(Err(NC_E_BUSY)),
+            Ok(field) => callback(ComResult::Ok(field.as_ref().map(ComArc::as_com_ref).into())),
+            Err(_) => callback(ComResult::Err(NC_E_BUSY)),
         }
     }
 
     /// Copies a caption through the read-only interface into private storage.
-    fn set_caption(&self, caption: neocogi_com_sdk::ComOption<ComRef<'_, INcStringAbi>>) -> Result<(), NcStatus> {
-        let caption = Option::<ComRef<'_, INcStringAbi>>::from(caption).map(|text| text.to_string()).transpose()?.map(|text| NcString::from_utf8_str(&text));
-        let old = std::mem::replace(&mut *self.caption.try_borrow_mut().map_err(|_| NC_E_BUSY)?, caption);
-        drop(old);
-        Ok(())
+    fn set_caption(&self, caption: neocogi_com_sdk::ComOption<ComRef<'_, INcStringAbi>>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            let caption = Option::<ComRef<'_, INcStringAbi>>::from(caption).map(|text| text.to_string()).transpose()?.map(|text| NcString::from_utf8_str(&text));
+            let old = std::mem::replace(&mut *self.caption.try_borrow_mut().map_err(|_| NC_E_BUSY)?, caption);
+            drop(old);
+            Ok(())
+        })
     }
 
     fn layout_info(
         &self,
         mut has_area: neocogi_com_sdk::NcOutputWriter<'_, bool>,
         mut orientation: neocogi_com_sdk::NcOutputWriter<'_, bool>,
-    ) -> Result<neocogi_com_sdk::ComOption<ComArc<INcStringAbi>>, NcStatus> {
-        let extent = self.extent.get();
-        has_area.push(extent.width != 0 && extent.height != 0)?;
-        orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
-        Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone().into())
+    ) -> ComResult<neocogi_com_sdk::ComOption<ComArc<INcStringAbi>>, NcStatus> {
+        ComResult::from_fn(|| {
+            let extent = self.extent.get();
+            has_area.push(extent.width != 0 && extent.height != 0)?;
+            orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
+            Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone().into())
+        })
     }
 
     /// Publishes dimensions before calling the observer.
-    fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
+    fn resize(&self, extent: Extent) -> ComResult<(), NcStatus> {
         self.extent.set(extent);
-        self.events.changed(extent)
+        self.events.changed(extent).into()
     }
 }
 
@@ -84,12 +90,14 @@ struct ExampleFactoryImplementation;
 
 impl ExampleFactory for ExampleFactoryImplementation {
     /// Creates one object directly without a runtime class registry lookup.
-    fn create(&self, extent: Extent, events: neocogi_com_sdk::NcValueRef<'_, example::ExtentBinding>) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
-        example::notifications::ExtentDelivery::build(events.to_owned()?, |events| {
-            ComArc::new(ExampleObjectImplementation {
-                extent: Cell::new(extent),
-                events,
-                caption: RefCell::new(None),
+    fn create(&self, extent: Extent, events: neocogi_com_sdk::NcValueRef<'_, example::ExtentBinding>) -> ComResult<ComArc<ExampleObjectAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            example::notifications::ExtentDelivery::build(events.to_owned()?, |events| {
+                ComArc::new(ExampleObjectImplementation {
+                    extent: Cell::new(extent),
+                    events,
+                    caption: RefCell::new(None),
+                })
             })
         })
     }
@@ -116,18 +124,20 @@ fn observed_factory_wires_source_before_publication() {
     }
 
     impl example::IExtentObserver for Observer {
-        fn changed(&self, event: NcValueRef<'_, example::ExtentNotification>) -> Result<(), NcStatus> {
-            let event = event.to_owned()?;
-            let source = event.source.upgrade()?.expect("resize retains its source");
-            assert_eq!(source.extent()?, event.extent);
-            let deliveries = self.deliveries.get();
-            self.deliveries.set(deliveries + 1);
-            if deliveries == 0 {
-                assert!(self.source.replace(Some(event.source)).is_none());
-                source.resize(event.extent)?;
-                return Err(NC_E_INVALID_ARG);
-            }
-            Ok(())
+        fn changed(&self, event: NcValueRef<'_, example::ExtentNotification>) -> ComResult<(), NcStatus> {
+            ComResult::from_fn(|| {
+                let event = event.to_owned()?;
+                let source = event.source.upgrade()?.expect("resize retains its source");
+                assert_eq!(source.extent(), event.extent);
+                let deliveries = self.deliveries.get();
+                self.deliveries.set(deliveries + 1);
+                if deliveries == 0 {
+                    assert!(self.source.replace(Some(event.source)).is_none());
+                    source.resize(event.extent).into_result()?;
+                    return Err(NC_E_INVALID_ARG);
+                }
+                Ok(())
+            })
         }
     }
 
@@ -136,12 +146,12 @@ fn observed_factory_wires_source_before_publication() {
     let observer = ComArc::new(Observer { source: source.clone(), deliveries: deliveries.clone() });
     let binding = example::ExtentBinding::Observed(observer);
     let factory = ComArc::<ExampleFactoryAbi>::new(ExampleFactoryImplementation);
-    let object = factory.create(Extent { width: 1, height: 1 }, NcValueRef::new(&binding).unwrap()).unwrap();
+    let object = factory.create(Extent { width: 1, height: 1 }, NcValueRef::new(&binding).unwrap()).into_result().unwrap();
     assert_eq!(deliveries.get(), 0);
     let next = Extent { width: 42, height: 7 };
-    assert_eq!(object.resize(next), Err(NC_E_INVALID_ARG));
+    assert_eq!(object.resize(next), ComResult::Err(NC_E_INVALID_ARG));
     assert_eq!(deliveries.get(), 2);
-    assert_eq!(object.extent(), Ok(next));
+    assert_eq!(object.extent(), next);
     let weak = source.take().unwrap();
     assert!(weak.upgrade().unwrap().unwrap().as_com_ref().same_object(object.as_com_ref()));
     drop(object);
@@ -164,10 +174,10 @@ fn generated_contract_factory_acquires_without_a_class_table() {
             Extent { width: 20, height: 10 },
             neocogi_com_sdk::NcValueRef::new(&example::ExtentBinding::Unobserved).unwrap(),
         )
-        .expect("interface object creation failed");
-    assert_eq!(object.extent().expect("extent query failed"), Extent { width: 20, height: 10 });
-    object.resize(Extent { width: 44, height: 31 }).expect("resize failed");
-    assert_eq!(object.extent().expect("updated extent query failed"), Extent { width: 44, height: 31 });
+        .into_result().expect("interface object creation failed");
+    assert_eq!(object.extent(), Extent { width: 20, height: 10 });
+    object.resize(Extent { width: 44, height: 31 }).into_result().expect("resize failed");
+    assert_eq!(object.extent(), Extent { width: 44, height: 31 });
 
     let plugins = runtime.plugins().expect("plugin enumeration failed");
     assert!(plugins.iter().any(|plugin| plugin.plugin_id == plugin_id));
@@ -211,8 +221,8 @@ fn complete_plugin_info_and_direct_acquisition_work_without_filesystem_path() {
             Extent { width: 10, height: 10 },
             neocogi_com_sdk::NcValueRef::new(&example::ExtentBinding::Unobserved).unwrap(),
         )
-        .expect("interface object creation failed");
-    assert_eq!(object.extent().expect("extent query failed"), Extent { width: 10, height: 10 });
+        .into_result().expect("interface object creation failed");
+    assert_eq!(object.extent(), Extent { width: 10, height: 10 });
 
     // An arbitrary GUID enters the explicit discovery path.
     let unknown_id = NcGuid::from_fields(0xdeadbeef, 0, 0, [0; 8]);
@@ -244,8 +254,8 @@ mod service_root {
     }
 
     impl IService for Service {
-        fn sequence(&self) -> Result<u32, NcStatus> {
-            Ok(self.sequence)
+        fn sequence(&self) -> u32 {
+            self.sequence
         }
     }
 
@@ -279,11 +289,11 @@ mod service_root {
         assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);
         let first: ComArc<IServiceAbi> = plugin.acquire_root().unwrap();
         let second = copy.acquire_root::<IServiceAbi>().unwrap();
-        assert_eq!(first.sequence().unwrap(), 0);
-        assert_eq!(second.sequence().unwrap(), 1);
+        assert_eq!(first.sequence(), 0);
+        assert_eq!(second.sequence(), 1);
         std::thread::spawn(move || {
             let unknown: ComArc<IUnknown> = second.query().unwrap();
-            assert_eq!(second.sequence(), Ok(1));
+            assert_eq!(second.sequence(), 1);
             assert_eq!(unknown.supports_interface_id(&IServiceAbi::INTERFACE_ID), Ok(()));
         })
         .join()

@@ -6,8 +6,8 @@ use neocogi_com_sdk::serialization::{
     ISerializerAbi, ISerializerVtblFor, ISerializerWrapper, Limits, Serializer,
 };
 use neocogi_com_sdk::{
-    ComArc, ComBox, ComSerialize, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset, NcOutputWriter, NcStatus,
-    com_object,
+    ComResult, ComArc, ComBox, ComSerialize, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset, NcOutputWriter,
+    NcStatus, com_object,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -52,7 +52,7 @@ struct ObservedWriter {
 
 impl ObservedWriter {
     /// Records entry before forwarding or supplying a format-owned diagnostic.
-    fn write(&mut self, call: Call, dispatch: impl FnOnce(&mut ISerializerWrapper) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    fn write(&mut self, call: Call, dispatch: impl FnOnce(&mut ISerializerWrapper) -> ComResult<(), NcStatus>) -> ComResult<(), NcStatus> {
         let status = match (self.refusal, &call) {
             (Refusal::Byte, Call::Byte(_)) | (Refusal::Field, Call::Field) | (Refusal::Sequence, Call::Sequence(_)) => Some(NC_E_CLOSED),
             (Refusal::Finish, Call::Finish) => Some(NC_E_OUT_OF_MEMORY),
@@ -70,7 +70,7 @@ impl ObservedWriter {
 /// Keeps the unused scalar and aggregate slots wired to the same format.
 macro_rules! forward_writes {
     ($(fn $method:ident($($arg:ident: $ty:ty),*);)*) => {
-        $(fn $method(&mut self, $($arg: $ty),*) -> Result<(), NcStatus> {
+        $(fn $method(&mut self, $($arg: $ty),*) -> ComResult<(), NcStatus> {
             self.write(Call::Write(stringify!($method)), |inner| inner.$method($($arg),*))
         })*
     };
@@ -95,23 +95,23 @@ impl ISerializer for ObservedWriter {
         fn write_variant(index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool);
     }
 
-    fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
+    fn serialize_u8(&mut self, value: u8) -> ComResult<(), NcStatus> {
         self.write(Call::Byte(value), |inner| inner.serialize_u8(value))
     }
 
-    fn write_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
+    fn write_sequence(&mut self, count: u32) -> ComResult<(), NcStatus> {
         self.write(Call::Sequence(count), |inner| inner.write_sequence(count))
     }
 
-    fn write_record(&mut self, count: u32) -> Result<(), NcStatus> {
+    fn write_record(&mut self, count: u32) -> ComResult<(), NcStatus> {
         self.write(Call::Record(count), |inner| inner.write_record(count))
     }
 
-    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.write(Call::Field, |inner| inner.field(name))
     }
 
-    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         let text = std::str::from_utf8(message.as_slice()).unwrap();
         self.calls.borrow_mut().push(Call::Fail(status, text.to_owned()));
         let status = if matches!(self.refusal, Refusal::DifferentReport) {
@@ -122,37 +122,53 @@ impl ISerializer for ObservedWriter {
         self.inner.as_com_mut().fail(status, message)
     }
 
-    fn finish(&mut self) -> Result<(), NcStatus> {
+    fn finish(&mut self) -> ComResult<(), NcStatus> {
         self.write(Call::Finish, ISerializerWrapper::finish)
     }
 }
 
 impl ISerializationDiagnostics for ObservedWriter {
-    fn metadata(&self) -> Result<DiagnosticInfo, NcStatus> {
-        self.calls.borrow_mut().push(Call::Metadata);
-        self.inner.query_ref::<ISerializationDiagnosticsAbi>()?.metadata()
+    fn metadata(&self) -> ComResult<DiagnosticInfo, NcStatus> {
+        ComResult::from_fn(|| {
+            self.calls.borrow_mut().push(Call::Metadata);
+            self.inner.query_ref::<ISerializationDiagnosticsAbi>()?.metadata().into_result()
+        })
     }
 
-    fn copy_message(&self, output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
-        self.calls.borrow_mut().push(Call::Message);
-        self.inner.query_ref::<ISerializationDiagnosticsAbi>()?.copy_message(output.forward()?)
+    fn copy_message(&self, output: NcOutputWriter<'_, u8>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.calls.borrow_mut().push(Call::Message);
+            self.inner
+                .query_ref::<ISerializationDiagnosticsAbi>()?
+                .copy_message(output.forward()?)
+                .into_result()
+        })
     }
 
-    fn copy_path(&self, output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
-        self.calls.borrow_mut().push(Call::Path);
-        self.inner.query_ref::<ISerializationDiagnosticsAbi>()?.copy_path(output.forward()?)
+    fn copy_path(&self, output: NcOutputWriter<'_, u8>) -> ComResult<u32, NcStatus> {
+        ComResult::from_fn(|| {
+            self.calls.borrow_mut().push(Call::Path);
+            self.inner
+                .query_ref::<ISerializationDiagnosticsAbi>()?
+                .copy_path(output.forward()?)
+                .into_result()
+        })
     }
 }
 
 impl ISerializationOutput for ObservedWriter {
-    fn byte_len(&self) -> Result<u64, NcStatus> {
-        self.calls.borrow_mut().push(Call::ByteLen);
-        self.inner.query_ref::<ISerializationOutputAbi>()?.byte_len()
+    fn byte_len(&self) -> ComResult<u64, NcStatus> {
+        ComResult::from_fn(|| {
+            self.calls.borrow_mut().push(Call::ByteLen);
+            self.inner.query_ref::<ISerializationOutputAbi>()?.byte_len().into_result()
+        })
     }
 
-    fn copy_to(&self, output: NcOutputWriter<'_, u8>) -> Result<u64, NcStatus> {
-        self.calls.borrow_mut().push(Call::CopyOutput);
-        self.inner.query_ref::<ISerializationOutputAbi>()?.copy_to(output.forward()?)
+    fn copy_to(&self, output: NcOutputWriter<'_, u8>) -> ComResult<u64, NcStatus> {
+        ComResult::from_fn(|| {
+            self.calls.borrow_mut().push(Call::CopyOutput);
+            self.inner.query_ref::<ISerializationOutputAbi>()?.copy_to(output.forward()?).into_result()
+        })
     }
 }
 
@@ -170,17 +186,21 @@ struct ObservedFormat {
 }
 
 impl ISerializationFormat for ObservedFormat {
-    fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
-        let inner = neocogi_com_serialization::ncb::factory().create_serializer(bytes, elements, depth, values)?;
-        ComBox::try_new(ObservedWriter {
-            inner,
-            calls: self.calls.clone(),
-            refusal: self.refusal,
+    fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> ComResult<ComBox<ISerializerAbi>, NcStatus> {
+        ComResult::from_fn(|| {
+            let inner = neocogi_com_serialization::ncb::factory()
+                .create_serializer(bytes, elements, depth, values)
+                .into_result()?;
+            ComBox::try_new(ObservedWriter {
+                inner,
+                calls: self.calls.clone(),
+                refusal: self.refusal,
+            })
         })
     }
 
-    fn create_deserializer(&self, _: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<IDeserializerAbi>, NcStatus> {
-        Err(NC_E_INVALID_ARG)
+    fn create_deserializer(&self, _: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> ComResult<ComBox<IDeserializerAbi>, NcStatus> {
+        ComResult::Err(NC_E_INVALID_ARG)
     }
 }
 
@@ -431,7 +451,10 @@ fn successful_finish_commits_once_and_failed_borrowed_writer_stays_failed() {
         assert_eq!(serializer.write(&9u8), Err(NC_E_INVALID_ARG));
         assert_eq!(serializer.error("already finished"), NC_E_INVALID_ARG);
     }
-    assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Ok(bytes.len() as u64));
+    assert_eq!(
+        writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(),
+        ComResult::Ok(bytes.len() as u64)
+    );
     drop(writer);
     assert_eq!(calls.take(), [Call::Byte(7), Call::Finish, Call::ByteLen, Call::Drop]);
 
@@ -441,9 +464,9 @@ fn successful_finish_commits_once_and_failed_borrowed_writer_stays_failed() {
         Err(NC_E_OUT_OF_RANGE)
     });
     assert_eq!(Serializer::new(writer.as_com_mut()).serialize(&child), Err(NC_E_OUT_OF_RANGE));
-    assert_eq!(writer.as_com_mut().serialize_u8(9), Err(NC_E_OUT_OF_RANGE));
-    assert_eq!(writer.as_com_mut().finish(), Err(NC_E_OUT_OF_RANGE));
-    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+    assert_eq!(writer.as_com_mut().serialize_u8(9), ComResult::Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(writer.as_com_mut().finish(), ComResult::Err(NC_E_OUT_OF_RANGE));
+    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
     drop(writer);
     assert_eq!(
         calls.take(),

@@ -10,7 +10,7 @@ struct ExternalFieldsSample {
 #[id("d94975ff-73bd-506d-b3ff-624351004fe7")]
 interface ExternalFieldsIExternalFields {
     fn echo(&self, value: ExternalFieldsSample) -> ExternalFieldsSample;
-    fn sum(&self, values: &[ExternalFieldsSample]) -> f32;
+    fn sum(&self, values: &[ExternalFieldsSample]) -> ComResult<f32, Status>;
 }
 
 #[id("be3b63c2-5ea1-5ddd-aa6e-803343b38af3")]
@@ -22,7 +22,7 @@ interface IPolicyValue {
 interface IPolicyService {
     fn add(&self, a: i32, b: i32) -> i32;
     fn flush(&self);
-    fn retain(&self, value: &IPolicyValue) -> ComArc<IPolicyValue>;
+    fn retain(&self, value: &IPolicyValue) -> ComResult<ComArc<IPolicyValue>, Status>;
 }
 
 #[id("9be73186-f123-47bc-8140-4a57825eeb21")]

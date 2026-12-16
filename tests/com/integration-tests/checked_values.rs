@@ -16,33 +16,37 @@ test_contracts::checked_values!();
 /// Stateless implementation; errors must originate before method dispatch.
 struct Check;
 impl ICheck for Check {
-    fn settings(&self, value: Settings) -> Result<Settings, NcStatus> {
-        Ok(value)
+    fn settings(&self, value: Settings) -> ComResult<Settings, NcStatus> {
+        ComResult::Ok(value)
     }
-    fn action(&self, value: Action) -> Result<Action, NcStatus> {
-        Ok(value)
+    fn action(&self, value: Action) -> ComResult<Action, NcStatus> {
+        ComResult::Ok(value)
     }
-    fn action_set(&self, value: ActionSet) -> Result<ActionSet, NcStatus> {
-        Ok(value)
+    fn action_set(&self, value: ActionSet) -> ComResult<ActionSet, NcStatus> {
+        ComResult::Ok(value)
     }
-    fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut value: NcOutputWriter<'_, Action>) -> Result<(), NcStatus> {
-        // Transform only explicit checked inputs, never destination contents.
-        for &action in input.as_slice() {
-            value.push(match action {
-                Action::Idle => Action::Configure(Settings { flags: Flags { enabled: true } }),
-                Action::Configure(_) => Action::Idle,
-            })?;
-        }
-        Ok(())
+    fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut value: NcOutputWriter<'_, Action>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            // Transform only explicit checked inputs, never destination contents.
+            for &action in input.as_slice() {
+                value.push(match action {
+                    Action::Idle => Action::Configure(Settings { flags: Flags { enabled: true } }),
+                    Action::Configure(_) => Action::Idle,
+                })?;
+            }
+            Ok(())
+        })
     }
-    fn input(&self, value: NcCopyFromBufferOffset<'_, Settings>) -> Result<u32, NcStatus> {
-        Ok(value.len() as u32)
+    fn input(&self, value: NcCopyFromBufferOffset<'_, Settings>) -> ComResult<u32, NcStatus> {
+        ComResult::Ok(value.len() as u32)
     }
-    fn output(&self, mut value: NcOutputWriter<'_, Settings>) -> Result<(), NcStatus> {
-        for _ in 0..value.capacity() {
-            value.push(Settings { flags: Flags { enabled: true } })?;
-        }
-        Ok(())
+    fn output(&self, mut value: NcOutputWriter<'_, Settings>) -> ComResult<(), NcStatus> {
+        ComResult::from_fn(|| {
+            for _ in 0..value.capacity() {
+                value.push(Settings { flags: Flags { enabled: true } })?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -61,7 +65,12 @@ fn invalid_nested_bool_fails_copied_and_explicit_raw_imports() {
         // Old output bytes are not input, even when they contain invalid booleans.
         let mut destination = wire;
         let mut written = 99;
-        assert_eq!(((*ptr.vtable).output)(ptr.object, 0, 1, &mut destination, &mut written), NC_OK);
+        let mut unit = core::mem::MaybeUninit::uninit();
+        assert_eq!(
+            ((*ptr.vtable).output)(ptr.object, 0, 1, &mut destination, &mut written, unit.as_mut_ptr()),
+            NC_OK
+        );
+        assert_eq!(unit.assume_init().take(), Ok(0));
         assert_eq!(written, 1);
         assert_eq!(destination.flags.enabled, 1);
     }
@@ -87,11 +96,11 @@ fn enum_tag_is_checked_before_payload_and_nested_field_is_checked_afterward() {
 fn valid_calls_acquire_output_buffers_and_nested_return_values() {
     let check = ::neocogi_com_sdk::ComArc::<ICheckAbi>::new(Check);
     let settings = Settings { flags: Flags { enabled: false } };
-    assert_eq!(check.settings(settings).unwrap(), settings);
+    assert_eq!(check.settings(settings).into_result().unwrap(), settings);
     let mut values = NcOutputBuffer::new();
-    check.output(values.output(0, 1)).unwrap();
+    check.output(values.output(0, 1)).into_result().unwrap();
     assert!(values[0].flags.enabled);
-    assert_eq!(check.input(NcCopyFromBufferOffset::new(0, &values)).unwrap(), 1);
+    assert_eq!(check.input(NcCopyFromBufferOffset::new(0, &values)).into_result().unwrap(), 1);
 }
 
 /// A readable argument may reject before the generated wrapper prepares a later output.
@@ -100,12 +109,15 @@ fn early_readable_input_rejection_discards_the_previous_output_result() {
     let check = ::neocogi_com_sdk::ComArc::<ICheckAbi>::new(Check);
     let mut output = NcOutputBuffer::new();
     let input = [Action::Configure(Settings { flags: Flags { enabled: true } })];
-    check.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 1)).unwrap();
+    check
+        .actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 1))
+        .into_result()
+        .unwrap();
     assert_eq!(output.as_slice(), &[Action::Idle]);
     let excessive = vec![Action::Idle; MAX_VALUE_COUNT + 1];
     assert_eq!(
         check.actions(NcCopyFromBufferOffset::new(0, &excessive), output.output(0, 1)),
-        Err(NC_E_OUT_OF_RANGE),
+        ComResult::Err(NC_E_OUT_OF_RANGE),
     );
     assert!(output.is_empty());
 }
@@ -116,12 +128,15 @@ fn native_enums_cross_copied_nested_array_and_buffer_slots() {
     let check = ::neocogi_com_sdk::ComArc::<ICheckAbi>::new(Check);
     let configured = Action::Configure(Settings { flags: Flags { enabled: true } });
     for action in [Action::Idle, configured] {
-        assert_eq!(check.action(action).unwrap(), action);
+        assert_eq!(check.action(action).into_result().unwrap(), action);
     }
     let set = ActionSet { actions: [Action::Idle, configured] };
-    assert_eq!(check.action_set(set).unwrap(), set);
+    assert_eq!(check.action_set(set).into_result().unwrap(), set);
     let mut actions = NcOutputBuffer::new();
-    check.actions(NcCopyFromBufferOffset::new(0, &set.actions), actions.output(0, 2)).unwrap();
+    check
+        .actions(NcCopyFromBufferOffset::new(0, &set.actions), actions.output(0, 2))
+        .into_result()
+        .unwrap();
     assert_eq!(actions.as_slice(), [configured, Action::Idle]);
     // Metadata retains the same nominal identity while raw and native storage
     // remain separate even if a particular compiler happens to size them equally.

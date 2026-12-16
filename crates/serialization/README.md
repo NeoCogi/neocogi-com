@@ -31,7 +31,7 @@ fn register_formats(runtime: RuntimeHandle) -> Result<ComArc<ISerializationPlugi
 }
 
 fn select_json(formats: &ComArc<ISerializationPluginAbi>) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
-    formats.format(NcCopyFromBufferOffset::new(0, b"json"))
+    formats.format(NcCopyFromBufferOffset::new(0, b"json")).into_result()
 }
 ```
 

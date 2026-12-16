@@ -22,25 +22,27 @@ mod unit_tests {
     }
     impl Drop for Item { fn drop(&mut self) { self.drops.fetch_add(1,Ordering::SeqCst); } }
     impl IUnits for Units {
-        fn status(&self)->Result<(),NcStatus> { Ok(()) }
-        fn completion(&self,value:Completion)->Result<Completion,NcStatus> { self.accepted.set(self.accepted.get() + 1); Ok(value) }
-        fn optional(&self,value:Maybe)->Result<Maybe,NcStatus> { Ok(value) }
-        fn mixed(&self,value:Mixed)->Result<Mixed,NcStatus> { self.accepted.set(self.accepted.get() + 1); Ok(value) }
-        fn arrays(&self,value:Arrays)->Result<Arrays,NcStatus> { Ok(value) }
-        fn direct(&self,value:[();2])->Result<[();2],NcStatus> { Ok(value) }
-        fn buffers(&self,input:NcCopyFromBufferOffset<'_,()>,mut output:NcOutputWriter<'_,()>)->Result<(),NcStatus> {
-            self.accepted.set(self.accepted.get() + 1); output.extend_from_slice(input.as_slice())
+        fn status(&self) { }
+        fn completion(&self,value:Completion)->Completion { self.accepted.set(self.accepted.get() + 1); value }
+        fn optional(&self,value:Maybe)->Maybe { value }
+        fn mixed(&self,value:Mixed)->Mixed { self.accepted.set(self.accepted.get() + 1); value }
+        fn arrays(&self,value:Arrays)->Arrays { value }
+        fn direct(&self,value:[();2])->[();2] { value }
+        fn buffers(&self,input:NcCopyFromBufferOffset<'_,()>,mut output:NcOutputWriter<'_,()>) -> ComResult<(), NcStatus> {
+            self.accepted.set(self.accepted.get() + 1); output.extend_from_slice(input.as_slice()).into()
         }
-        fn finish(&self,mut output:NcOutputWriter<'_,Completion>)->Result<ComArc<IUnknown>,NcStatus> {
-            output.push(Completion::Done(()))?;
-            Ok(::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Item { drops:self.drops.clone() }))
+        fn finish(&self,mut output:NcOutputWriter<'_,Completion>)->ComResult<ComArc<IUnknown>, NcStatus> {
+            ComResult::from_fn(|| {
+                output.push(Completion::Done(()))?;
+                Ok(::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Item { drops:self.drops.clone() }))
+            })
         }
     }
 
     /// Forwards a successful real implementation call, then corrupts an initialized
     /// active wire byte. The returned owner observes cleanup in its destructor.
     unsafe extern "C" fn malformed_finish(this:*mut core::ffi::c_void,offset:u64,count:u64,
-        output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut ComArc<IUnknown>)->NcStatus {
+        output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut NcMethodResult<NcRawSharedOwner<IUnknown>>)->NcStatus {
         // SAFETY: this table is paired only with Units; all storage is the
         // generated wrapper's real prepared output and return slots.
         let status=unsafe { (IUnitsVtblFor::<Units>::VTABLE.finish)(this,offset,count,output,written,out) };
@@ -60,20 +62,20 @@ mod unit_tests {
         let drops=Arc::new(AtomicUsize::new(0));
         let calls = std::rc::Rc::new(Cell::new(0));
         let owner = ::neocogi_com_sdk::ComArc::<IUnitsAbi>::new(Units { accepted: calls.clone(),drops:drops.clone() });
-        owner.status().unwrap();
-        assert_eq!(owner.completion(Completion::Done(())).unwrap(),Completion::Done(()));
-        assert_eq!(owner.optional(Maybe::Some(())).unwrap(),Maybe::Some(()));
-        assert_eq!(owner.optional(Maybe::None).unwrap(),Maybe::None);
+        owner.status();
+        assert_eq!(owner.completion(Completion::Done(())),Completion::Done(()));
+        assert_eq!(owner.optional(Maybe::Some(())),Maybe::Some(()));
+        assert_eq!(owner.optional(Maybe::None),Maybe::None);
         let mixed=Mixed { before:3,unit:(),enabled:true,after:7 };
-        assert_eq!(owner.mixed(mixed).unwrap(),mixed);
+        assert_eq!(owner.mixed(mixed),mixed);
         let arrays=Arrays { nested:[[();2];2] };
-        assert_eq!(owner.arrays(arrays).unwrap(),arrays);
-        assert_eq!(owner.direct([();2]).unwrap(),[();2]);
+        assert_eq!(owner.arrays(arrays),arrays);
+        assert_eq!(owner.direct([();2]),[();2]);
         let input=[();3];
         let encoded=EncodedInput::new(NcCopyFromBufferOffset::new(0,&input)).unwrap();
         assert_ne!(encoded.as_ptr().cast::<()>(), input.as_ptr());
         let mut output=NcOutputBuffer::new();
-        owner.buffers(NcCopyFromBufferOffset::new(0,&input),output.output(0,3)).unwrap();
+        assert_eq!(owner.buffers(NcCopyFromBufferOffset::new(0,&input),output.output(0,3)), ComResult::Ok(()));
         assert_eq!(output.as_slice(),input);
         let accepted=calls.get();
         let raw=owner.as_raw();
@@ -120,7 +122,7 @@ mod unit_tests {
         let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw(transfer) };
         let mut destination=NcOutputBuffer::new();
         let returned=malformed.finish(destination.output(0,1));
-        assert_eq!(returned.err(),Some(NC_E_INVALID_ARG));
+        assert_eq!(returned.into_result().err(),Some(NC_E_INVALID_ARG));
         assert!(destination.is_empty());
         assert_eq!(drops.load(Ordering::SeqCst),1);
     }

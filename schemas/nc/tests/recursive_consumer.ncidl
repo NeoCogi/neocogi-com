@@ -15,7 +15,7 @@ interface ConsumerIValue: ConsumerIBaseValue {
 /// The surrounding local contract only names the value IID.
 interface ConsumerIExchange {
     /// Calls must validate the value against the producer's full contract.
-    fn accept(&self, value: &ConsumerIValue);
+    fn accept(&self, value: &ConsumerIValue) -> ComResult<(), Status>;
     /// Returned values must be checked against the consumer's full contract.
-    fn produce(&self) -> ComArc<ConsumerIValue>;
+    fn produce(&self) -> ComResult<ComArc<ConsumerIValue>, Status>;
 }

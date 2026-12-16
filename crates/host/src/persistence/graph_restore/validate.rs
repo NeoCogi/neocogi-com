@@ -19,12 +19,12 @@ impl<'codec> Input<'codec> {
     /// Charge the host budget even for a provider accepting looser limits.
     fn enter(&mut self) -> Result<(), NcStatus> {
         self.budget.enter_value()?;
-        self.codec.enter_value()
+        self.codec.enter_value().into_result()
     }
 
     /// Require complete consumption before returning to the parent value.
     fn leave(&mut self) -> Result<(), NcStatus> {
-        self.codec.leave_value()?;
+        self.codec.leave_value().into_result()?;
         self.budget.leave_value();
         Ok(())
     }
@@ -32,12 +32,12 @@ impl<'codec> Input<'codec> {
     /// Reads a counted UUID without leaving the host's value and depth accounting.
     fn guid(&mut self) -> Result<NcGuid, NcStatus> {
         self.budget.container(16, 1, 1)?;
-        if self.codec.read_sequence()? != 16 {
+        if self.codec.read_sequence().into_result()? != 16 {
             return Err(NC_E_INVALID_ARG);
         }
         let mut bytes = [0; 16];
         for byte in &mut bytes {
-            *byte = self.read(|reader| reader.codec.deserialize_u8())?;
+            *byte = self.read(|reader| reader.codec.deserialize_u8().into_result())?;
         }
         Ok(NcGuid::from_uuid_bytes(bytes))
     }
@@ -45,7 +45,7 @@ impl<'codec> Input<'codec> {
     /// Graph references have a required payload in every declared case.
     fn select_reference(&mut self, index: u32) -> Result<(), NcStatus> {
         let name = REFERENCE_NAMES[index as usize];
-        if !self.codec.variant_is(index, text(name), true)? {
+        if !self.codec.variant_is(index, text(name), true).into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
         Ok(())
@@ -54,7 +54,7 @@ impl<'codec> Input<'codec> {
     /// Reads one fixed-arity envelope record under the host's codec limits.
     fn record(&mut self, fields: u32) -> Result<(), NcStatus> {
         self.budget.container(fields as usize, 1, 1)?;
-        if self.codec.read_record(fields)? != fields {
+        if self.codec.read_record(fields).into_result()? != fields {
             return Err(NC_E_INVALID_ARG);
         }
         Ok(())
@@ -70,7 +70,7 @@ impl<'codec> Input<'codec> {
 
     /// Selects one required named value in the active record.
     fn field<R>(&mut self, name: &str, run: impl FnOnce(&mut Self) -> Result<R, NcStatus>) -> Result<R, NcStatus> {
-        if !self.codec.field(text(name))? {
+        if !self.codec.field(text(name)).into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
         self.read(run)
@@ -80,11 +80,11 @@ impl<'codec> Input<'codec> {
     pub(super) fn header(&mut self, registry: &ConstructorRegistry) -> Result<Vec<RegisteredObjectType>, NcStatus> {
         self.enter()?;
         self.budget.container(3, 1, 1)?;
-        if self.codec.read_sequence()? != 3 {
+        if self.codec.read_sequence().into_result()? != 3 {
             return Err(NC_E_INVALID_ARG);
         }
         self.enter()?;
-        let count = self.codec.read_sequence()? as usize;
+        let count = self.codec.read_sequence().into_result()? as usize;
         self.budget.container(count, 17, 2)?;
         if count == 0 || count > self.budget.limits.types {
             return Err(NC_E_OUT_OF_RANGE);
@@ -126,7 +126,7 @@ impl<'codec> Input<'codec> {
         graph.definitions(boxed)?;
         let root = graph.root(boxed)?;
         graph.input.leave()?;
-        graph.input.codec.finish()?;
+        graph.input.codec.finish().into_result()?;
         if graph.used.contains(&false) || graph.owners.iter().any(|owner| !owner.used) {
             return Err(NC_E_INVALID_ARG);
         }
@@ -182,7 +182,7 @@ struct Graph<'codec, 'classes, 's> {
 impl<'s> Graph<'_, '_, 's> {
     /// Select the exact ownership policy for a file row and mark it used.
     fn class(&mut self, boxed: bool) -> Result<usize, NcStatus> {
-        let class = self.input.field("type_index", |input| input.codec.deserialize_u32())? as usize;
+        let class = self.input.field("type_index", |input| input.codec.deserialize_u32().into_result())? as usize;
         let row = self.classes.get(class).ok_or(NC_E_INVALID_ARG)?;
         if matches!(row.constructor, RegisteredFactory::Box(_)) != boxed {
             return Err(NC_E_INVALID_ARG);
@@ -195,7 +195,7 @@ impl<'s> Graph<'_, '_, 's> {
     /// for reachability. Any disconnected component has an unused last owner.
     fn definitions(&mut self, boxed: bool) -> Result<(), NcStatus> {
         self.input.enter()?;
-        let count = self.input.codec.read_sequence()? as usize;
+        let count = self.input.codec.read_sequence().into_result()? as usize;
         self.input.budget.container(count, 20, 3)?;
         let known = count.checked_add(usize::from(boxed)).ok_or(NC_E_OUT_OF_RANGE)?;
         self.input.budget.reserve_objects(known)?;
@@ -260,7 +260,7 @@ impl<'s> Graph<'_, '_, 's> {
     /// Decode the application record at the same depth its constructor will
     /// occupy, including the extra native call level for each object.
     fn body(&mut self, class: usize, limits: OwningPaths) -> Result<OwningPaths, NcStatus> {
-        if !self.input.codec.field(text("fields"))? {
+        if !self.input.codec.field(text("fields")).into_result()? {
             return Err(NC_E_INVALID_ARG);
         }
         self.input.enter()?;
@@ -279,7 +279,7 @@ impl<'s> Graph<'_, '_, 's> {
         self.input.record(fields.len() as u32)?;
         let start = self.push(Value::Record(fields))?;
         for field in fields {
-            if !self.input.codec.field(text(field.name))? {
+            if !self.input.codec.field(text(field.name)).into_result()? {
                 return Err(NC_E_INVALID_ARG);
             }
             self.field(schema, field.ty, paths, depth)?;
@@ -327,7 +327,7 @@ impl<'s> Graph<'_, '_, 's> {
         let ty = schema.resolve(ty)?;
         match ty {
             SchemaType::Unit => {
-                self.input.codec.deserialize_unit()?;
+                self.input.codec.deserialize_unit().into_result()?;
                 self.push(Value::Unit)?;
             }
             SchemaType::Scalar(scalar) => self.scalar(scalar, paths, depth)?,
@@ -370,7 +370,7 @@ impl<'s> Graph<'_, '_, 's> {
     /// Check the count before accessing any elements. Arrays and tuples
     /// use the format's sequence encoding with their declared arity.
     fn sequence(&mut self, required: Option<u32>) -> Result<(usize, u32), NcStatus> {
-        let count = self.input.codec.read_sequence()?;
+        let count = self.input.codec.read_sequence().into_result()?;
         self.input.budget.container(count as usize, 1, 1)?;
         if required.is_some_and(|expected| expected != count) {
             return Err(NC_E_INVALID_ARG);
@@ -415,7 +415,7 @@ impl<'s> Graph<'_, '_, 's> {
     fn variant(&mut self, cases: impl Iterator<Item = (&'static str, bool)>) -> Result<(usize, usize), NcStatus> {
         for (index, (name, payload)) in cases.enumerate() {
             let ordinal = index as u32;
-            if self.input.codec.variant_is(ordinal, text(name), payload)? {
+            if self.input.codec.variant_is(ordinal, text(name), payload).into_result()? {
                 let start = self.push(Value::Variant { ordinal, name, payload })?;
                 return Ok((start, index));
             }
@@ -461,17 +461,17 @@ impl<'s> Graph<'_, '_, 's> {
     fn scalar(&mut self, ty: ScalarType, paths: &mut OwningFrame, depth: usize) -> Result<(), NcStatus> {
         let codec = &mut self.input.codec;
         let value = match ty {
-            ScalarType::Bool => Value::Bool(codec.deserialize_bool()?),
-            ScalarType::U8 => Value::U8(codec.deserialize_u8()?),
-            ScalarType::U16 => Value::U16(codec.deserialize_u16()?),
-            ScalarType::U32 => Value::U32(codec.deserialize_u32()?),
-            ScalarType::U64 => Value::U64(codec.deserialize_u64()?),
-            ScalarType::I8 => Value::I8(codec.deserialize_i8()?),
-            ScalarType::I16 => Value::I16(codec.deserialize_i16()?),
-            ScalarType::I32 | ScalarType::Status => Value::I32(codec.deserialize_i32()?),
-            ScalarType::I64 => Value::I64(codec.deserialize_i64()?),
-            ScalarType::F32 => Value::F32(codec.deserialize_f32()?),
-            ScalarType::F64 => Value::F64(codec.deserialize_f64()?),
+            ScalarType::Bool => Value::Bool(codec.deserialize_bool().into_result()?),
+            ScalarType::U8 => Value::U8(codec.deserialize_u8().into_result()?),
+            ScalarType::U16 => Value::U16(codec.deserialize_u16().into_result()?),
+            ScalarType::U32 => Value::U32(codec.deserialize_u32().into_result()?),
+            ScalarType::U64 => Value::U64(codec.deserialize_u64().into_result()?),
+            ScalarType::I8 => Value::I8(codec.deserialize_i8().into_result()?),
+            ScalarType::I16 => Value::I16(codec.deserialize_i16().into_result()?),
+            ScalarType::I32 | ScalarType::Status => Value::I32(codec.deserialize_i32().into_result()?),
+            ScalarType::I64 => Value::I64(codec.deserialize_i64().into_result()?),
+            ScalarType::F32 => Value::F32(codec.deserialize_f32().into_result()?),
+            ScalarType::F64 => Value::F64(codec.deserialize_f64().into_result()?),
             ScalarType::Guid => {
                 paths.aggregates(depth + 1)?;
                 let id = self.input.guid()?;
@@ -490,13 +490,13 @@ impl<'s> Graph<'_, '_, 's> {
     /// Copy straight into the pooled spare capacity. Both reported lengths
     /// must match the admitted length before publishing even a private slice.
     fn string(&mut self) -> Result<(), NcStatus> {
-        let len = self.input.codec.string_len()? as usize;
+        let len = self.input.codec.string_len().into_result()? as usize;
         self.input.budget.text(len)?;
         let start = self.text.len();
         self.text.try_reserve(len).map_err(|_| NC_E_OUT_OF_MEMORY)?;
         let mut published = 0;
         let output = NcOutput::from_slots(0, &mut self.text.spare_capacity_mut()[..len], &mut published)?;
-        let copied = self.input.codec.copy_string(output)? as usize;
+        let copied = self.input.codec.copy_string(output).into_result()? as usize;
         if copied != len || published != len {
             return Err(NC_E_INVALID_ARG);
         }

@@ -150,9 +150,8 @@ For example, a receiver may store an owned message, but never the borrowed guard
 
 ```rust,ignore
 // Part of a generated COM interface implementation; saved: Option<Message>.
-fn retain(&mut self, value: NcValueRef<'_, Message>) -> Result<(), NcStatus> {
-    self.saved = Some(value.to_owned()?);
-    Ok(())
+fn retain(&mut self, value: NcValueRef<'_, Message>) -> ComResult<(), NcStatus> {
+    value.to_owned().map(|message| self.saved = Some(message)).into()
 }
 ```
 

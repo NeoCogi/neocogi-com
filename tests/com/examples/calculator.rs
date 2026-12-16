@@ -11,20 +11,20 @@ use bindings::*;
 pub struct Calculator;
 
 impl ICalculator for Calculator {
-    fn add(&self, a: i32, b: i32) -> Result<i32, NcStatus> {
-        Ok(a + b)
+    fn add(&self, a: i32, b: i32) -> i32 {
+        a + b
     }
 
-    fn subtract(&self, a: i32, b: i32) -> Result<i32, NcStatus> {
-        Ok(a - b)
+    fn subtract(&self, a: i32, b: i32) -> i32 {
+        a - b
     }
 }
 
 impl IFormatter for Calculator {
-    fn describe(&self, value: i32) -> Result<i32, NcStatus> {
+    fn describe(&self, value: i32) -> i32 {
         // This first version only supports C-shaped scalar values.
         // A real string ABI would use a separate buffer/string interface.
-        Ok(value)
+        value
     }
 }
 
@@ -34,12 +34,12 @@ fn main() -> Result<(), NcStatus> {
 
     let calculator = unknown.query::<ICalculatorAbi>()?;
     println!("queried IUnknown -> ICalculatorAbi");
-    println!("2 + 3 = {}", calculator.add(2, 3)?);
-    println!("10 - 4 = {}", calculator.subtract(10, 4)?);
+    println!("2 + 3 = {}", calculator.add(2, 3));
+    println!("10 - 4 = {}", calculator.subtract(10, 4));
 
     let formatter = calculator.query::<IFormatterAbi>()?;
     println!("queried ICalculatorAbi -> IFormatterAbi");
-    println!("formatter echoed {}", formatter.describe(42)?);
+    println!("formatter echoed {}", formatter.describe(42));
 
     let cloned = formatter.clone();
     println!("cloned IFormatterAbi pointer: {cloned:?}");
