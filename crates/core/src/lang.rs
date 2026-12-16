@@ -109,6 +109,12 @@ impl<T> From<ComOption<T>> for Option<T> {
 }
 
 impl<T, E> ComResult<T, E> {
+    /// Moves the selected payload into a Rust `Result` without interpreting it.
+    /// A function returning Rust `Result` can use `reply.into_result()?`.
+    pub fn into_result(self) -> Result<T, E> {
+        self.into()
+    }
+
     /// Borrows the selected success or error payload.
     pub const fn as_ref(&self) -> ComResult<&T, &E> {
         match self {
@@ -166,13 +172,22 @@ mod tests {
 
         let result = ComResult::<&mut i32, u16>::from(Ok(&mut byte));
         assert!(matches!(result.as_ref(), ComResult::Ok(value) if **value == 8));
-        let result: Result<&mut i32, u16> = result.into();
-        *result.unwrap() += 1;
+        *result.into_result().unwrap() += 1;
 
         let result = ComResult::<u16, &mut i32>::from(Err(&mut byte));
         assert!(matches!(result.as_ref(), ComResult::Err(error) if **error == 9));
-        let result: Result<u16, &mut i32> = result.into();
-        *result.unwrap_err() += 1;
+        *result.into_result().unwrap_err() += 1;
         assert_eq!(byte, 10);
+    }
+
+    #[test]
+    fn conversion_propagates_the_selected_case_even_for_success_status_as_data() {
+        fn increment(value: ComResult<u32, crate::NcStatus>) -> Result<u32, crate::NcStatus> {
+            Ok(value.into_result()? + 1)
+        }
+
+        assert_eq!(increment(ComResult::Ok(6)), Ok(7));
+        assert_eq!(increment(ComResult::Err(crate::NC_E_CLOSED)), Err(crate::NC_E_CLOSED));
+        assert_eq!(increment(ComResult::Err(crate::NC_OK)), Err(crate::NC_OK));
     }
 }

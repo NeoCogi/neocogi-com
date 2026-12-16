@@ -11,6 +11,7 @@ language_enums! {
     Result, ComResultTag =>
     /// A COM value with separate success and application error cases.
     /// The outer COM call status independently reports whether this value was delivered.
+    #[must_use = "a ComResult may contain an error that must be handled"]
     enum ComResult<T, E> {
         /// Contains the successful result.
         Ok(T),

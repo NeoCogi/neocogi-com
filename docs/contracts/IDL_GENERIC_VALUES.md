@@ -142,8 +142,10 @@ For `fn read(&self) -> ComResult<u32, Status>`, the generated Rust method return
 `Result<ComResult<u32, NcStatus>, NcStatus>`. A successful call can return
 `Ok(ComResult::Err(NC_OK))` as data. A failed call returns `Err(status)` and
 leaves the output unread. Core supplies `From` conversions in both directions
-with the standard Rust enums. Use `?` for the call status and convert the
-delivered `ComResult` into Rust `Result` to use `?` on its payload outcome.
+with the standard Rust enums. In a function returning Rust `Result`, use
+`let reply = service.read()?` for the call status, then `reply.into_result()?`
+for its payload outcome. The conversion moves the selected payload unchanged.
+Ignoring a `ComResult` triggers Rust's unused-result warning.
 
 The [compiled example](../../crates/idl/examples/generic_values.ncidl) covers
 copied optional results, optional text, optional live capabilities, and
