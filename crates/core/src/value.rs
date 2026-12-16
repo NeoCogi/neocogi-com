@@ -217,9 +217,19 @@ pub unsafe trait ComInlineValue: ComValue + Copy {}
 /// both sides check their local representation before implementation code uses the buffer.
 #[doc(hidden)]
 pub fn check_buffer_output<T: ComInlineValue>(len: u64) -> Result<(), NcStatus> {
-    // Every output region must be representable before reservation or dispatch,
-    // including identity buffers that need no conversion-resource budget.
+    checked_output_count::<T>(len).map(|_| ())
+}
+
+/// Converts the wire capacity once and returns the count admitted for borrowing.
+pub(crate) fn checked_output_count<T: ComInlineValue>(len: u64) -> Result<usize, NcStatus> {
     let count = usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?;
+    check_output_capacity::<T>(count)?;
+    Ok(count)
+}
+
+/// Checks both local representations before reservation or dispatch. Identity
+/// buffers still need representable extents even though conversion costs nothing.
+pub(crate) fn check_output_capacity<T: ComInlineValue>(count: usize) -> Result<(), NcStatus> {
     for size in [core::mem::size_of::<T>(), core::mem::size_of::<T::AbiRepr>()] {
         count.checked_mul(size).filter(|bytes| *bytes <= isize::MAX as usize).ok_or(NC_E_OUT_OF_RANGE)?;
     }
@@ -686,10 +696,26 @@ impl<W: Copy> Clone for ValueSlice<W> {
         *self
     }
 }
-impl<W: Copy> ValueSlice<W> {
+
+/// Local input descriptor after converting only the count. Conversion budgets
+/// can now be charged before checking the region or borrowing any elements.
+pub(crate) struct NativeSlice<W> {
+    /// Original wire pointer, still unchecked and possibly null.
+    pointer: *const W,
+    /// Element count in native units. Its byte extent still needs validation.
+    len: usize,
+}
+
+impl<W> NativeSlice<W> {
+    /// Rejects lengths that would truncate on this target, including 32-bit hosts.
+    pub(crate) fn new(pointer: *const W, len: u64) -> Result<Self, NcStatus> {
+        let len = usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?;
+        Ok(Self { pointer, len })
+    }
+
     /// Bounds the slice extent. Checked imports also verify pointer shape.
     pub(crate) fn checked_len<const CHECK_POINTER: bool>(&self) -> Result<usize, NcStatus> {
-        let len = usize::try_from(self.len).map_err(|_| NC_E_OUT_OF_RANGE)?;
+        let len = self.len;
         if len == 0 {
             return Ok(0);
         }
@@ -708,9 +734,12 @@ impl<W: Copy> ValueSlice<W> {
     }
 
     /// Borrows initialized raw elements after checking their extent.
-    /// A matched call already guarantees non-null and aligned nonempty input.
+    ///
+    /// # Safety
+    /// Nonempty storage that passes the checks must contain initialized elements
+    /// live and immutable for `'a`. Matched calls also guarantee pointer shape.
     #[cfg(feature = "alloc")]
-    pub(crate) unsafe fn borrow_elements<'a, const CHECK_POINTER: bool>(&self) -> Result<&'a [W], NcStatus> {
+    unsafe fn borrow_elements<'a, const CHECK_POINTER: bool>(&self) -> Result<&'a [W], NcStatus> {
         let len = self.checked_len::<CHECK_POINTER>()?;
         if len == 0 {
             return Ok(&[]);
@@ -792,13 +821,13 @@ unsafe impl<T: ComValue> ComValue for Vec<T> {
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|budget| {
-            let len = usize::try_from(wire.len).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            budget.sequence::<T>(len)?;
-            let fixed = budget.exact_elements::<T>(len)?;
-            // SAFETY: the caller supplies live raw elements; size checks precede this borrow.
-            let elements = unsafe { wire.borrow_elements::<true>() }?;
+            let input = NativeSlice::new(wire.pointer, wire.len)?;
+            budget.sequence::<T>(input.len)?;
+            let fixed = budget.exact_elements::<T>(input.len)?;
+            // SAFETY: The caller supplies live raw elements for the bounded region.
+            let elements = unsafe { input.borrow_elements::<true>() }?;
             let mut values = Vec::new();
-            values.try_reserve_exact(len).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+            values.try_reserve_exact(input.len).map_err(|_| NC_E_OUT_OF_MEMORY)?;
             for element in elements {
                 // SAFETY: each element and active backing satisfy the enclosing raw contract.
                 values.push(match fixed {
@@ -831,9 +860,10 @@ unsafe impl ComValue for String {
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|budget| {
-            budget.bytes(usize::try_from(wire.len).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
-            // SAFETY: the caller supplies live bytes and the size was preflighted.
-            let text = core::str::from_utf8(unsafe { wire.borrow_elements::<true>() }?).map_err(|_| NC_E_INVALID_ARG)?;
+            let input = NativeSlice::new(wire.pointer, wire.len)?;
+            budget.bytes(input.len)?;
+            // SAFETY: The caller supplies live bytes and the size was preflighted.
+            let text = core::str::from_utf8(unsafe { input.borrow_elements::<true>() }?).map_err(|_| NC_E_INVALID_ARG)?;
             let mut owned = String::new();
             owned.try_reserve_exact(text.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
             owned.push_str(text);
@@ -1001,11 +1031,11 @@ pub unsafe fn decode_value_buffer<T: ComInlineValue>(pointer: *const T::AbiRepr,
 /// shape. Both paths apply the resource budget before reading any element.
 #[cfg(feature = "alloc")]
 pub(crate) unsafe fn decode_buffer<T: ComInlineValue, const CHECK_POINTER: bool>(pointer: *const T::AbiRepr, len: u64) -> Result<Vec<T>, NcStatus> {
-    let count = usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?;
-    let (budget, prechecked) = buffer_budget::<T, T>(count)?;
-    // SAFETY: the raw producer supplies live initialized storage for this call.
-    let elements = unsafe { ValueSlice { pointer, len }.borrow_elements::<CHECK_POINTER>() }?;
-    let mut result = reserve_value_buffer(count)?;
+    let input = NativeSlice::new(pointer, len)?;
+    let (budget, prechecked) = buffer_budget::<T, T>(input.len)?;
+    // SAFETY: The raw producer supplies live initialized storage for this call.
+    let elements = unsafe { input.borrow_elements::<CHECK_POINTER>() }?;
+    let mut result = reserve_value_buffer(input.len)?;
     // SAFETY: the validated slice borrows the same live raw elements.
     unsafe { decode_buffer_elements(elements, &mut result, budget, prechecked) }?;
     Ok(result)

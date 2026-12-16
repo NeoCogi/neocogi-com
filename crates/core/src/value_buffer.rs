@@ -5,7 +5,7 @@
 //! restricted raw elements before exposing them as typed values.
 #[cfg(not(feature = "alloc"))]
 use crate::NC_E_OUT_OF_MEMORY;
-use crate::{ComInlineValue, NcCopyFromBufferOffset, NcStatus, ValueSlice};
+use crate::{ComInlineValue, NcCopyFromBufferOffset, NcStatus, value::NativeSlice};
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
@@ -110,7 +110,7 @@ impl<'a, T: ComInlineValue> DecodedInput<'a, T> {
             return Ok(Self::Direct(&[]));
         }
         if may_borrow_directly {
-            let len = ValueSlice { pointer, len }.checked_len::<CHECK_POINTER>()?;
+            let len = NativeSlice::new(pointer, len)?.checked_len::<CHECK_POINTER>()?;
             // SAFETY: the entry's proof establishes identical layout and valid
             // typed contents. The caller keeps the bounded storage live and
             // immutable. Borrow T directly so no raw reference is created.

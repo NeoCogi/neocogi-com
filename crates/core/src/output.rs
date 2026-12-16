@@ -53,8 +53,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
 
     /// Capacity bounds apply to every caller. Raw imports also check pointer shape.
     unsafe fn borrow_slots<const CHECK_POINTER: bool>(offset: u64, pointer: *mut T::AbiRepr, capacity: u64, written: &'a mut u64) -> Result<Self, NcStatus> {
-        crate::check_buffer_output::<T>(capacity)?;
-        let count = usize::try_from(capacity).map_err(|_| NC_E_OUT_OF_RANGE)?;
+        let count = crate::value::checked_output_count::<T>(capacity)?;
         let pointer = match count {
             0 => core::ptr::NonNull::<MaybeUninit<T::AbiRepr>>::dangling().as_ptr(),
             _ if CHECK_POINTER && (pointer.is_null() || !pointer.is_aligned()) => return Err(NC_E_POINTER),
@@ -342,7 +341,7 @@ impl<'a, T: ComInlineValue> NcOutput<'a, T> {
     #[doc(hidden)]
     pub fn prepare(mut self) -> Result<PreparedOutput<'a, T>, NcStatus> {
         if !matches!(&self.target, OutputTarget::Forward { .. }) {
-            crate::check_buffer_output::<T>(u64::try_from(self.capacity).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
+            crate::value::check_output_capacity::<T>(self.capacity)?;
         }
         match &mut self.target {
             #[cfg(feature = "alloc")]
