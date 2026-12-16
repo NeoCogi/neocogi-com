@@ -12,6 +12,7 @@ use std::vec::Vec;
 use neocogi_com::NcGuid;
 
 use super::PluginInspection;
+use super::dependencies::{DependencyMatrix, ReadyPlugins};
 
 /// Maximum number of artifacts in a closed dependency plan, independent of a live host catalog.
 pub const NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS: usize = neocogi_com::NC_COM_MAX_PLUGINS;
@@ -108,10 +109,10 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
     // Dependency counts, dependents, and ready bits use GUID order. The sorted
     // indices map each GUID rank back to its original position in the input.
     let mut indegree = [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS];
-    let mut dependents = vec![Vec::new(); plugins.len()];
-    let mut ready = PluginRanks::new();
+    let mut edges = DependencyMatrix::new(plugins.len());
+    let mut ready = ReadyPlugins::new();
     for rank in 0..indices.len() {
-        indegree[rank] = record_dependencies(plugins, indices, rank, &mut dependents)?;
+        indegree[rank] = record_dependencies(plugins, indices, rank, &mut edges)?;
         if indegree[rank] == 0 {
             ready.insert(rank);
         }
@@ -120,7 +121,7 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
     let mut ordered = Vec::with_capacity(plugins.len());
     while let Some(rank) = ready.pop_first() {
         ordered.push(indices[rank]);
-        for &dependent in &dependents[rank] {
+        for dependent in edges.dependents(rank) {
             indegree[dependent] -= 1;
             if indegree[dependent] == 0 {
                 ready.insert(dependent);
@@ -146,17 +147,15 @@ fn record_dependencies(
     plugins: &[&PluginInspection],
     indices: &[usize],
     rank: usize,
-    dependents: &mut [Vec<usize>],
+    edges: &mut DependencyMatrix,
 ) -> Result<usize, PluginDependencyPlanError> {
     let plugin = plugins[indices[rank]];
-    let mut seen = PluginRanks::new();
     let mut count = 0;
     for &dependency_id in &plugin.dependencies {
         let dependency_rank = indices
             .binary_search_by_key(&guid_key(dependency_id), |&index| guid_key(plugins[index].plugin_id))
             .map_err(|_| PluginDependencyPlanError::MissingDependency { plugin_id: plugin.plugin_id, dependency_id })?;
-        if seen.insert(dependency_rank) {
-            dependents[dependency_rank].push(rank);
+        if edges.insert(dependency_rank, rank) {
             count += 1;
         }
     }
@@ -211,41 +210,6 @@ fn sort_and_validate_identities(plugins: &[&PluginInspection], indices: &mut [us
     Ok(())
 }
 
-/// Number of consecutive GUID ranks stored per ready-set word.
-const RANKS_PER_WORD: usize = u64::BITS as usize;
-
-/// Fixed bit set for the selected plugins, indexed by GUID order.
-struct PluginRanks {
-    /// One bit per possible rank, from least to greatest GUID.
-    words: [u64; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS.div_ceil(RANKS_PER_WORD)],
-}
-
-impl PluginRanks {
-    /// Creates an empty set.
-    fn new() -> Self {
-        Self {
-            words: [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS.div_ceil(RANKS_PER_WORD)],
-        }
-    }
-
-    /// Inserts a rank and reports whether it was absent.
-    fn insert(&mut self, rank: usize) -> bool {
-        let word = &mut self.words[rank / RANKS_PER_WORD];
-        let mask = 1 << (rank % RANKS_PER_WORD);
-        let fresh = *word & mask == 0;
-        *word |= mask;
-        fresh
-    }
-
-    /// Removes the ready plugin with the smallest GUID.
-    fn pop_first(&mut self) -> Option<usize> {
-        let (index, word) = self.words.iter_mut().enumerate().find(|(_, word)| **word != 0)?;
-        let rank = index * RANKS_PER_WORD + word.trailing_zeros() as usize;
-        *word &= *word - 1;
-        Some(rank)
-    }
-}
-
 /// Converts a GUID into an orderable field tuple for deterministic tie-breaking.
 fn guid_key(guid: NcGuid) -> (u32, u16, u16, [u8; 8]) {
     (guid.data1, guid.data2, guid.data3, guid.data4)
@@ -286,11 +250,44 @@ mod tests {
         for copies in [1, 2, NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS + 1] {
             let dependent = plugin(2, &vec![1; copies]);
             let plugins = [&dependent, &dependency];
-            let mut dependents = [Vec::new(), Vec::new()];
-            assert_eq!(record_dependencies(&plugins, &[1, 0], 1, &mut dependents), Ok(1));
-            assert_eq!(dependents, [vec![1], vec![]]);
+            let mut edges = DependencyMatrix::new(plugins.len());
+            assert_eq!(record_dependencies(&plugins, &[1, 0], 1, &mut edges), Ok(1));
+            assert!(edges.dependents(0).eq([1]));
+            assert!(edges.dependents(1).next().is_none());
             assert_eq!(plan_plugin_load_order(&plugins), Ok(vec![1, 0]));
         }
+    }
+
+    /// A synthetic inspection can refer to itself, even though admitted
+    /// native descriptors cannot. Repeating the edge must still block the plugin.
+    #[test]
+    fn empty_plan_and_repeated_self_cycle() {
+        assert_eq!(plan_plugin_load_order(&[]), Ok(Vec::new()));
+        assert_eq!(
+            plan_plugin_load_order(&[&plugin(1, &[1, 1])]),
+            Err(PluginDependencyPlanError::DependencyCycle { plugin_ids: vec![guid(1)] })
+        );
+    }
+
+    /// Each plugin first requires every smaller GUID, then every other GUID.
+    /// Use a smaller graph under the interpreter to bound quadratic work.
+    #[test]
+    fn dense_plans_order_every_rank_or_report_the_entire_blocked_set() {
+        let max = NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS as u32;
+        let count = if cfg!(miri) { max.min(65) } else { max };
+        let mut plugins: Vec<_> = (1..=count).rev().map(|id| plugin(id, &(1..id).collect::<Vec<_>>())).collect();
+        let order = plan_plugin_load_order(&plugins.iter().collect::<Vec<_>>()).unwrap();
+        assert!(order.into_iter().eq((0..plugins.len()).rev()));
+
+        for plugin in &mut plugins {
+            plugin.dependencies.extend((plugin.plugin_id.data1 + 1..=count).map(guid));
+        }
+        assert_eq!(
+            plan_plugin_load_order(&plugins.iter().collect::<Vec<_>>()),
+            Err(PluginDependencyPlanError::DependencyCycle {
+                plugin_ids: (1..=count).map(guid).collect(),
+            })
+        );
     }
 
     #[test]

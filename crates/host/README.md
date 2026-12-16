@@ -140,6 +140,13 @@ The diagnostic planner applies the shared limit to its input descriptions
 and sorts only the supplied artifacts. Applications supply their selected paths to the
 issuing host, which orders live batch registrations against its own catalog.
 
+Both planners store reverse dependencies in a single packed matrix. For
+`n` inspected artifacts or distinct new registrations, each of the `n` rows
+uses `ceil(n / 64)` words of 64 bits. At the current limit the matrix uses
+128 KiB. Its size depends on the number of selected plugins, so a sparse
+graph can use more space than a list of edges. Inspection uses GUID order
+to break ties. Live registration uses the first input position.
+
 Native loading, owned inspection and synchronous descriptor callbacks share one
 open-and-admit boundary returning the existing validated descriptor wrapper.
 Inspection borrows its admitted text, signature and dependency table without

@@ -63,6 +63,9 @@ impl PluginRegistry {
 }
 
 #[cfg(test)]
+pub(crate) use tests::capacity_plugins;
+
+#[cfg(test)]
 mod tests {
     use core::ptr;
     use neocogi_com::{
@@ -120,7 +123,7 @@ mod tests {
 
     /// Hash names once at runtime rather than exceeding the const-evaluation
     /// budget. The OnceLock itself owns the complete inline descriptor storage.
-    fn capacity_plugins() -> &'static [NcPluginDescriptor] {
+    pub(crate) fn capacity_plugins() -> &'static [NcPluginDescriptor] {
         static PLUGINS: std::sync::OnceLock<CapacityPlugins> = std::sync::OnceLock::new();
         &PLUGINS
             .get_or_init(|| {

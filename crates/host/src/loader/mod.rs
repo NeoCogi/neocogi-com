@@ -24,6 +24,7 @@ use crate::native_library as library;
 mod batch;
 pub use batch::load_plugin_libraries;
 pub(crate) use batch::{load_required_plugin_libraries, plugin_path_without_nul};
+mod dependencies;
 mod error;
 mod inspection;
 mod plan;

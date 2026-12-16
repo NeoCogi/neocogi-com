@@ -1,7 +1,6 @@
 //! Dependency ordering and atomic publication of admitted native images.
 
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
@@ -16,6 +15,7 @@ use crate::inspection::plugin_info;
 use crate::plugin_registry::{PluginRegistry, RegisteredPlugin};
 use crate::state::RuntimeState;
 
+use super::dependencies::{DependencyMatrix, ReadyPlugins};
 use super::{PluginLoadError, PluginLoadErrorKind, prepare_plugin_library};
 
 /// Loads trusted plugin libraries through the linked host.
@@ -111,8 +111,6 @@ struct PendingPlugin {
     plugin: Option<RegisteredPlugin>,
     /// Number of hard prerequisites that must be added by this batch.
     prerequisites: usize,
-    /// New plugins that can advance when this registration is published.
-    dependents: Vec<usize>,
 }
 
 impl RuntimeState {
@@ -171,7 +169,6 @@ impl PluginRegistry {
                 input,
                 plugin: Some(plugin),
                 prerequisites: 0,
-                dependents: Vec::new(),
             });
         }
 
@@ -209,37 +206,35 @@ impl PluginRegistry {
     /// Performs a topological sort with first input position as the ready tie-break.
     fn plan_new_plugins(&self, paths: &[&Path], new_ids: &HashMap<NcGuid, usize>, pending: &mut [PendingPlugin]) -> Result<Vec<usize>, PluginLoadError> {
         let first = paths[0];
-        let mut ready = BinaryHeap::new();
-        ready.try_reserve_exact(pending.len()).map_err(|_| allocation_error(first))?;
-        for rank in 0..pending.len() {
-            let descriptor = &pending[rank].plugin.as_ref().expect("planning precedes publication").descriptor;
+        // Pending ranks follow first occurrence. Repeated paths and plugins
+        // already in the catalog consume no additional rows.
+        let mut ready = ReadyPlugins::new();
+        let mut edges = DependencyMatrix::try_new(pending.len()).map_err(|_| allocation_error(first))?;
+        for (rank, node) in pending.iter_mut().enumerate() {
+            let descriptor = &node.plugin.as_ref().expect("planning precedes publication").descriptor;
             let id = descriptor.id();
-            let path = paths[pending[rank].input];
+            let path = paths[node.input];
             let mut prerequisites = 0;
             for dependency in descriptor.dependencies() {
                 if let Some(requirement) = self.prerequisite_rank(new_ids, path, id, dependency.plugin_id)? {
-                    let dependents = &mut pending[requirement].dependents;
-                    dependents.try_reserve(1).map_err(|_| allocation_error(path))?;
-                    dependents.push(rank);
-                    prerequisites += 1;
+                    prerequisites += usize::from(edges.insert(requirement, rank));
                 }
             }
-            pending[rank].prerequisites = prerequisites;
+            node.prerequisites = prerequisites;
             if prerequisites == 0 {
-                ready.push(Reverse(rank));
+                ready.insert(rank);
             }
         }
 
         let mut order = Vec::new();
         order.try_reserve_exact(pending.len()).map_err(|_| allocation_error(first))?;
-        while let Some(Reverse(rank)) = ready.pop() {
+        while let Some(rank) = ready.pop_first() {
             order.push(rank);
-            // Detach these edges so their destination nodes can be advanced.
-            for dependent in std::mem::take(&mut pending[rank].dependents) {
+            for dependent in edges.dependents(rank) {
                 let required = &mut pending[dependent].prerequisites;
                 *required -= 1;
                 if *required == 0 {
-                    ready.push(Reverse(dependent));
+                    ready.insert(dependent);
                 }
             }
         }
@@ -340,6 +335,35 @@ mod tests {
             let (_, record) = catalog.find(first.plugin_id).unwrap();
             assert!(matches!(&record.origin, PluginOrigin::Dynamic { path, .. } if path == Path::new("ready-first")));
         }
+    }
+
+    /// One new prerequisite unlocks the first and last input across a word
+    /// boundary. An existing catalog prerequisite needs no pending rank.
+    #[test]
+    fn batch_unblocks_dependents_in_first_input_order_across_words() {
+        static EXISTING: NcPluginDescriptor = plugin("nc.tests.batch.existing", &[]);
+        static SOURCE: NcPluginDescriptor = plugin("nc.tests.batch.source", &[NcPluginDependencyDescriptor { plugin_id: EXISTING.plugin_id }]);
+        static FIRST: NcPluginDescriptor = plugin("nc.tests.batch.first", &[NcPluginDependencyDescriptor { plugin_id: SOURCE.plugin_id }]);
+        static LAST: NcPluginDescriptor = plugin("nc.tests.batch.last", &[NcPluginDependencyDescriptor { plugin_id: SOURCE.plugin_id }]);
+        let mut catalog = PluginRegistry::new();
+        catalog
+            .publish_native_batch(&[Path::new("existing")], vec![candidate(&EXISTING, "existing")])
+            .unwrap();
+
+        // Keep a slot for the existing plugin and three for the linked inputs.
+        let middle = crate::factory_registration::capacity_plugins()
+            .iter()
+            .take((NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS - 4).min(63));
+        let mut inputs = vec![candidate(&FIRST, "first")];
+        inputs.extend(middle.map(|plugin| candidate(plugin, "middle")));
+        inputs.push(candidate(&SOURCE, "source"));
+        inputs.push(candidate(&LAST, "last"));
+        let paths = vec![Path::new("fixture"); inputs.len()];
+        let views = catalog.publish_native_batch(&paths, inputs).unwrap();
+        let n = views.len();
+        assert_eq!(views[n - 2].registration.index(), n - 2);
+        assert_eq!(views[0].registration.index(), n - 1);
+        assert_eq!(views[n - 1].registration.index(), n);
     }
 
     #[test]
