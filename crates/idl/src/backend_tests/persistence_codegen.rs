@@ -31,6 +31,42 @@ fn persistence_bindings_match_idl() {
     check_generated(&consumer.core.join("src/persistence/scoped.rs"), &format!("use super::*; {scoped}"));
 }
 
+/// Regenerating both peers can hide an extra Rust helper or an unadvertised native slot.
+#[test]
+fn persistable_exposes_only_the_declared_writer() {
+    let module = "neocogi.com.persistence";
+    let graph = bundled_graph(module);
+    let bootstrap = crate::generate::generate_bootstrap(&graph, module).unwrap().abi;
+    let peer = crate::generate_rust(&graph, module).unwrap();
+    for (kind, source) in [("bootstrap", bootstrap), ("peer", peer)] {
+        let file = syn::parse_file(&source).unwrap();
+        let mut traits = file.items.iter().filter_map(|item| match item {
+            syn::Item::Trait(item) if item.ident == "IPersistable" => Some(item),
+            _ => None,
+        });
+        let contract = traits.next().expect("missing IPersistable");
+        assert!(traits.next().is_none(), "duplicate {kind} IPersistable");
+        let [syn::TraitItem::Fn(write)] = contract.items.as_slice() else {
+            panic!("{kind} IPersistable must declare only write");
+        };
+        assert_eq!(write.sig.ident, "write");
+        assert!(write.default.is_none());
+        assert!(contract.supertraits.is_empty());
+
+        let table = file
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Struct(item) if item.ident == "IPersistableVTable" => Some(item),
+                _ => None,
+            })
+            .expect("missing IPersistableVTable");
+        assert!(table.attrs.contains(&syn::parse_quote!(#[repr(C)])));
+        let fields: Vec<_> = table.fields.iter().map(|field| field.ident.as_ref().unwrap().to_string()).collect();
+        assert_eq!(fields, ["unknown", "write"], "{kind} IPersistableVTable");
+    }
+}
+
 /// Formats one generated half and either verifies it or explicitly refreshes it.
 fn check_generated(path: &Path, tokens: &str) {
     let file = syn::parse_file(tokens).unwrap();

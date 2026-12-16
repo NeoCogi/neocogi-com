@@ -491,6 +491,11 @@ ordinary callable vtable prefixes keep the one-word `IUnknownVTable`.
 Ownership follows construction and the declared slot. The type information
 carries no ownership tag.
 
+In Rust, `<T as ComObject>::com_typeid()` reads the GUID from
+`T::UNKNOWN_VTABLE` before construction. It is available for every owned
+class. The Rust helper adds no native slot. A live `ComArc` or `ComBox`
+reads the same GUID through its allocation's type information.
+
 Checked adoption validates presence and exact interface identity. An owner
 rejected after transfer is released through its declared policy. Shared weak
 tokens retain their own shared storage and code until their final release. The

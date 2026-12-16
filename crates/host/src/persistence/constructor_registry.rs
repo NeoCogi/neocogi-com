@@ -301,7 +301,7 @@ unsafe fn validate(row: Row<'_>) -> Result<(TypeId, RegisteredObjectType), NcSta
 mod tests {
     use super::*;
     use neocogi_com_sdk::{ComObject, NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
-    use neocogi_com_sdk::persistence::{IPersistable, IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, read_arc_for, read_box_for};
+    use neocogi_com_sdk::persistence::{IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, read_arc_for, read_box_for};
 
     #[com_object(persist = "proof.RegistryRoot")]
     struct Root {}

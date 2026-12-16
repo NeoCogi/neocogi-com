@@ -37,6 +37,7 @@ fn current_generated_persistence_peers_call_builtin_implementations() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     for case in [
+        "persistable_has_one_native_write_slot",
         "fresh_wrappers_call_builtin_implementations",
         "builtin_wrappers_call_fresh_implementations",
         "generated_unit_and_tuple_writers_keep_their_record_shape",

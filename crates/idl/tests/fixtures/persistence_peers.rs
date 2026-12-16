@@ -142,6 +142,18 @@ macro_rules! exercise {
     }};
 }
 
+/// Both generated tables must accept the same native writer call through their own marker types.
+#[test]
+fn persistable_has_one_native_write_slot() {
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<builtin::IObjectWriterAbi>) -> NcStatus = builtin::IPersistableVtblFor::<Builtin>::VTABLE.write;
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<peer::IObjectWriterAbi>) -> NcStatus = peer::IPersistableVtblFor::<Fresh>::VTABLE.write;
+    assert_eq!(builtin::IPersistableAbi::INTERFACE_ID, peer::IPersistableAbi::INTERFACE_ID);
+    for [method] in [builtin::IPersistableAbi::METHOD_DESCRIPTORS, peer::IPersistableAbi::METHOD_DESCRIPTORS] {
+        // SAFETY: Both generated descriptors refer to immutable static strings in this executable.
+        assert_eq!(unsafe { method.name.as_str() }.unwrap(), "write");
+    }
+}
+
 #[test]
 fn fresh_wrappers_call_builtin_implementations() {
     exercise!(ComArc::<IUnknown>::new(Builtin { value: 42 }), peer, &[(b"value", 42)]);
@@ -150,7 +162,9 @@ fn fresh_wrappers_call_builtin_implementations() {
 #[test]
 fn builtin_wrappers_call_fresh_implementations() {
     // SAFETY: Fresh's type info and callback agree on this exact shared backing.
-    exercise!(unsafe { __ComSharedInner::<Fresh>::into_shared::<IUnknown>(Fresh(42)) }, builtin, &[(b"value", 42)]);
+    let root = unsafe { __ComSharedInner::<Fresh>::into_shared::<IUnknown>(Fresh(42)) };
+    assert_eq!(Fresh::com_typeid(), root.com_typeid());
+    exercise!(root, builtin, &[(b"value", 42)]);
 }
 
 #[test]

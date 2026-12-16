@@ -890,15 +890,6 @@ pub trait IPersistable {
         &self,
         writer: crate::ComMut<'_, self::IObjectWriterAbi>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Reads the concrete owned class's GUID without adding a native method.
-    fn com_typeid() -> crate::TypeId
-    where
-        Self: crate::ComObject,
-    {
-        crate::TypeId {
-            guid: Self::UNKNOWN_VTABLE.type_id,
-        }
-    }
 }
 ///Interface marker for [`IPersistable`]; handles carry its object/table pair.
 pub struct IPersistableAbi {

@@ -138,16 +138,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     } else {
         quote! { : #(#implementation_bounds)+* }
     };
-    let class_identity = (qualified_name == "neocogi.com.persistence.IPersistable").then(|| quote! {
-        /// Reads the concrete owned class's GUID without adding a native method.
-        fn com_typeid() -> #nc::TypeId
-        where
-            Self: #nc::ComObject,
-        {
-            #nc::TypeId { guid: Self::UNKNOWN_VTABLE.type_id }
-        }
-    });
-    let input = quote! { #(#docs)* #vis trait #name #supertraits { #(#declarations)* #class_identity } };
+    let input = quote! { #(#docs)* #vis trait #name #supertraits { #(#declarations)* } };
     // All authored syntax is known before introducing implementation/wrapper binders or
     // executable locals. The same spelling policy survives printing/reparsing.
     let mut names = PrivateNames::new(quote! { #input #nc });

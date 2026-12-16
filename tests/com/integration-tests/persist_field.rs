@@ -200,8 +200,6 @@ fn expired_weak_fields_cannot_create_an_object_definition() {
 
 #[test]
 fn the_same_class_works_as_an_inline_recursive_value_and_as_a_shared_owner() {
-    use neocogi_com_sdk::persistence::IPersistable;
-
     #[com_object(persist = "test.Branch")]
     struct Branch {
         id: u16,

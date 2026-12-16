@@ -14,6 +14,35 @@ use std::{
 extern crate self as fixture_implementation_state;
 test_contracts::implementation_state!();
 
+/// Class identity is available before construction, including for classes without a writer.
+fn class_id<T: neocogi_com_sdk::ComObject>() -> neocogi_com_sdk::TypeId {
+    <T as neocogi_com_sdk::ComObject>::com_typeid()
+}
+
+/// Changing the selected view preserves the GUID of each independently declared class.
+#[test]
+fn class_identity_matches_shared_and_boxed_views() {
+    use neocogi_com_sdk::{ComBox, ComObject, IUnknown, persistence::IPersistableAbi};
+
+    #[com_object(persist = "test.SharedIdentity")]
+    struct Shared;
+    #[com_object(ownership = exclusive, persist = "test.BoxedIdentity")]
+    struct Boxed;
+
+    let shared_id = class_id::<Shared>();
+    let boxed_id = class_id::<Boxed>();
+    assert_ne!(shared_id, boxed_id);
+    assert_eq!(shared_id.guid, Shared::UNKNOWN_VTABLE.type_id);
+    assert_eq!(boxed_id.guid, Boxed::UNKNOWN_VTABLE.type_id);
+
+    let shared = ComArc::<IUnknown>::new(Shared);
+    let boxed = ComBox::<IUnknown>::new(Boxed);
+    assert_eq!(shared.com_typeid(), shared_id);
+    assert_eq!(boxed.com_typeid(), boxed_id);
+    assert_eq!(shared.query::<IPersistableAbi>().unwrap().com_typeid(), shared_id);
+    assert_eq!(boxed.query::<IPersistableAbi>().unwrap().com_typeid(), boxed_id);
+}
+
 /// Generated identities for unit classes use module and struct names even for
 /// distinct lexical declarations.
 #[test]
@@ -70,7 +99,8 @@ fn live_objects_keep_their_interfaces_without_advertising_persistence() {
     channel.set_value(42).unwrap();
     assert_eq!(rx.recv().unwrap(), 42);
     let ordinary = NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Channel"));
-    assert_eq!(channel.com_typeid().guid, ordinary.type_id);
+    assert_eq!(class_id::<Channel>().guid, ordinary.type_id);
+    assert_eq!(channel.com_typeid(), class_id::<Channel>());
     assert!(Channel::UNKNOWN_VTABLE.schema.is_null());
     assert_eq!(Channel::UNKNOWN_VTABLE.schema_len, 0);
     assert_eq!(channel.query::<IUnknown>().unwrap().query::<IPersistableAbi>().unwrap_err(), NC_E_NOINTERFACE);

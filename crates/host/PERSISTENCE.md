@@ -30,8 +30,13 @@ explicit stable name and register its reader. For example, `Counter7` and
 implementation with different const arguments. Each generated class has a
 different saved GUID and selects its own constructor.
 
+Import `ComObject` to read a concrete class's GUID before construction.
+For a live owner, `com_typeid()` returns that class identity through any
+selected interface. Both operations also work for ordinary classes, so
+the GUID alone does not tell you whether an object supports persistence.
+
 ```rust,ignore
-use neocogi_com_sdk::{ComArc, IUnknown, com_object};
+use neocogi_com_sdk::{ComArc, ComObject, IUnknown, com_object};
 use neocogi_com_sdk::persistence::{
     GraphLimits, ObjectFactoryRegistry, restore_arc, save_arc,
 };
@@ -45,7 +50,9 @@ struct Gain {
 let format = neocogi_com_serialization::ncb::format(Limits::default());
 let mut registry = ObjectFactoryRegistry::new(&runtime)?;
 registry.register_arc::<Gain>()?;
+let class_id = Gain::com_typeid();
 let root = ComArc::<IUnknown>::try_new(Gain { value: 42 })?;
+assert_eq!(root.com_typeid(), class_id);
 let limits = GraphLimits::default();
 let bytes = save_arc(&format, &registry, &root, limits)?;
 let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits)?;

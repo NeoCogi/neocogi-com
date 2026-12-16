@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Rust class identity moved from `IPersistable` to `ComObject`. Import
+  `ComObject` for `Class::com_typeid()` or use `<T as ComObject>::com_typeid()`.
+  Remove any `com_typeid` override from `impl IPersistable`. Regenerate Rust
+  persistence bindings and rebuild Rust consumers. The native `write` slot,
+  class GUIDs and saved formats are unchanged.
+
 - Rust object persistence now uses direct `write_record`, `write_field`,
   `read_record` and `read_field` calls. Regenerate Rust bindings and rebuild
   consumers. Custom `Persisted` writers must emit one complete value per

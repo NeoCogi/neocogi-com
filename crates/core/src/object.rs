@@ -125,6 +125,15 @@ pub unsafe trait ComObject: Sized + 'static {
     /// class table through its `IUnknown` prefix.
     const VTABLES: &'static [*const crate::IUnknownVTable];
 
+    /// Returns the class identity without allocating an object.
+    ///
+    /// Persisted classes use their saved schema GUID. Ordinary classes also
+    /// have a GUID, so identity alone does not establish persistence support.
+    /// Any override must return the GUID recorded in [`Self::UNKNOWN_VTABLE`].
+    fn com_typeid() -> TypeId {
+        TypeId { guid: Self::UNKNOWN_VTABLE.type_id }
+    }
+
     /// Recovers the live target for a shared borrow.
     ///
     /// # Safety
