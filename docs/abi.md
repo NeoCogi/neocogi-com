@@ -890,7 +890,16 @@ IDL assigns shared weak ownership its own fingerprint tag.
 
 `INcBytes::copy_to` and `INcString::copy_to` retain their exact-range
 `offset, length, pointer` slots.
-These built-in contracts copy a prescribed number of unrestricted bytes or fail.
+Both interfaces require a live receiver paired with the selected table.
+Length and indexed read slots require writable scalar outputs. The SDK relies
+on these preconditions directly. Both views of an SDK string address the same
+UTF-8 bytes, including ranges that split a code point.
+
+A nonempty copy requires a writable destination disjoint from the source.
+An empty copy permits a null destination and still checks the offset. The SDK
+also rejects a null destination for a nonempty native-sized copy with
+`NC_E_POINTER`. These built-in contracts validate the whole range before
+writing, so failures leave the destination unchanged.
 They have never interpreted old bytes as input, need no enum conversion, and do
 not represent the removed generic mutable-value path. IDL and its typed backend
 output parameters always use the new four-slot protocol.

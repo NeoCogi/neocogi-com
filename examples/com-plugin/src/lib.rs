@@ -2,15 +2,14 @@
 
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    ptr::NonNull,
     rc::Rc,
 };
 extern crate self as neocogi_example_com_plugin;
 /// Independently generated bindings from the common example IDL.
 pub mod contracts;
 use neocogi_com_sdk::{
-    ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef,
-    NcRawSharedOwner, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
+    ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef, NcRawSharedOwner, NcStatus,
+    SharedBorrow, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
 };
 use neocogi_com_sdk::persistence::{
     IObjectReaderAbi, NcArcReadEntry, NcPersistenceConstructors, ObjectReader,
@@ -48,7 +47,7 @@ impl DynamicExampleObject {
         let observed = self.observer.is_some();
         let owner = ComArc::<ExampleObjectAbi>::try_new(self)?;
         if observed {
-            let allocation = NonNull::new(owner.as_raw().object).ok_or(NC_E_POINTER)?;
+            let allocation = SharedBorrow::from_arc(&owner).allocation_key();
             // SAFETY: this exact owner was just constructed from DynamicExampleObject.
             let value = unsafe { Self::borrow_abi_ref(allocation) }?;
             value.source.set(owner.try_downgrade()?).map_err(|_| NC_E_INVALID_ARG)?;

@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::mem::{ManuallyDrop, MaybeUninit};
+use core::ptr::NonNull;
 
 use neocogi_com::{
     ComInterface, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUnknownVTable, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
@@ -74,7 +75,7 @@ unsafe impl ComObject for BytesObject {
     const UNKNOWN_VTABLE: &'static NcObjectUnknownVTable = &NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::BytesObject"));
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE.as_unknown_ptr(), (&raw const BYTES_VTABLE).cast()];
 
-    unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
+    unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live borrow establish our storage.
         Ok(unsafe { __ComSharedInner::<Self>::borrow_ref(object) })
     }
@@ -90,7 +91,7 @@ unsafe impl ComObject for StringObject {
         (&raw const STRING_BYTES_VTABLE).cast(),
     ];
 
-    unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
+    unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live borrow establish our storage.
         Ok(unsafe { __ComSharedInner::<Self>::borrow_ref(object) })
     }
@@ -401,147 +402,76 @@ static STRING_VTABLE: INcStringVTable = INcStringVTable {
     copy_to: string_copy_to,
 };
 
-/// Byte-sequence projection dispatch table for string objects.
+/// The byte facet has its own identity but receives the same StringObject
+/// allocation and uses the same byte offsets as the primary table.
 static STRING_BYTES_VTABLE: INcBytesVTable = INcBytesVTable {
     unknown: IUnknownVTable { interface_id: &INcBytesAbi::INTERFACE_ID },
-    len: string_bytes_len,
-    byte_at: string_bytes_byte_at,
-    copy_to: string_bytes_copy_to,
+    len: string_byte_len,
+    byte_at: string_byte_at,
+    copy_to: string_copy_to,
 };
 
-/// Writes the immutable byte vector's length to an ABI output slot.
+/// Returns a byte only after checking both the native index and slice bounds.
+fn checked_byte(bytes: &[u8], index: u64) -> Option<u8> {
+    bytes.get(usize::try_from(index).ok()?).copied()
+}
+
+/// Writes the immutable byte vector's length under the INcBytes slot contract.
 unsafe extern "C" fn bytes_len(this: *mut c_void, out: *mut u64) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: this table borrows the live shared BytesObject for the call.
-    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(this) };
-    // SAFETY: `out` was checked non-null and is valid for one `u64` write.
-    unsafe { *out = storage.value.len() as u64 };
+    // SAFETY: This table receives a live BytesObject allocation.
+    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(NonNull::new_unchecked(this)) };
+    // SAFETY: The caller supplies a writable length output.
+    unsafe { out.write(storage.value.len() as u64) };
     NC_OK
 }
 
-/// Writes one checked element of a byte object to an ABI output slot.
+/// Writes one byte under the INcBytes slot contract, leaving the output untouched on failure.
 unsafe extern "C" fn bytes_byte_at(this: *mut c_void, index: u64, out: *mut u8) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: this table borrows the live shared BytesObject for the call.
-    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(this) };
-    let Ok(index) = usize::try_from(index) else {
+    // SAFETY: This table receives the live shared BytesObject allocation.
+    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(NonNull::new_unchecked(this)) };
+    let Some(byte) = checked_byte(&storage.value, index) else {
         return NC_E_OUT_OF_RANGE;
     };
-    let Some(byte) = storage.value.get(index).copied() else {
-        return NC_E_OUT_OF_RANGE;
-    };
-    // SAFETY: `out` was checked non-null and is valid for one `u8` write.
-    unsafe { *out = byte };
+    // SAFETY: The caller supplies a writable scalar output for this slot.
+    unsafe { out.write(byte) };
     NC_OK
 }
 
 /// Copies a checked byte-object range into caller-owned ABI memory.
 unsafe extern "C" fn bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    // SAFETY: this table borrows the live shared BytesObject for the call.
-    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(this) };
-    copy_slice_to_raw(&storage.value, offset, len, out)
+    // SAFETY: This table receives the live shared BytesObject allocation.
+    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(NonNull::new_unchecked(this)) };
+    // SAFETY: The slot requires disjoint writable storage for a nonempty copy.
+    unsafe { copy_slice_to_raw(&storage.value, offset, len, out) }
 }
 
-/// Writes the UTF-8 storage length through the primary string interface.
+/// Writes the UTF-8 byte count through either string-object table.
 unsafe extern "C" fn string_byte_len(this: *mut c_void, out: *mut u64) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: this table borrows the live shared StringObject for the call.
-    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
-    // SAFETY: `out` was checked non-null and is valid for one `u64` write.
-    unsafe { *out = storage.value.len() as u64 };
+    // SAFETY: Both tables receive a live StringObject allocation.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(NonNull::new_unchecked(this)) };
+    // SAFETY: The caller supplies a writable length output.
+    unsafe { out.write(storage.value.len() as u64) };
     NC_OK
 }
 
-/// Reads one UTF-8 byte through the primary string interface.
+/// Reads one byte through either string-object table, including UTF-8 continuation bytes.
 unsafe extern "C" fn string_byte_at(this: *mut c_void, index: u64, out: *mut u8) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
+    // SAFETY: Both tables receive the live shared StringObject allocation.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(NonNull::new_unchecked(this)) };
+    let Some(byte) = checked_byte(storage.value.as_bytes(), index) else {
+        return NC_E_OUT_OF_RANGE;
     };
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: this table borrows the live shared StringObject for the call.
-    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
-    string_byte_from_storage(storage, index, out)
+    // SAFETY: Both slots require a writable scalar output.
+    unsafe { out.write(byte) };
+    NC_OK
 }
 
-/// Copies a UTF-8 byte range through the primary string interface.
+/// Copies an exact UTF-8 byte range through either string-object table.
 unsafe extern "C" fn string_copy_to(this: *mut c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    // SAFETY: this table borrows the live shared StringObject for the call.
-    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
-    copy_slice_to_raw(storage.value.as_bytes(), offset, len, out)
-}
-
-/// Writes the UTF-8 storage length through its byte-sequence projection.
-unsafe extern "C" fn string_bytes_len(this: *mut c_void, out: *mut u64) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: this byte facet borrows the live shared StringObject for the call.
-    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
-    // SAFETY: `out` was checked non-null and is valid for one `u64` write.
-    unsafe { *out = storage.value.len() as u64 };
-    NC_OK
-}
-
-/// Reads one UTF-8 byte through the byte-sequence projection.
-unsafe extern "C" fn string_bytes_byte_at(this: *mut c_void, index: u64, out: *mut u8) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: this byte facet borrows the live shared StringObject for the call.
-    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
-    string_byte_from_storage(storage, index, out)
-}
-
-/// Copies UTF-8 bytes through the string object's byte-sequence projection.
-unsafe extern "C" fn string_bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
-    let Some(this) = core::ptr::NonNull::new(this) else {
-        return NC_E_POINTER;
-    };
-    // SAFETY: this byte facet borrows the live shared StringObject for the call.
-    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
-    copy_slice_to_raw(storage.value.as_bytes(), offset, len, out)
-}
-
-/// Implements the checked byte lookup shared by both string interfaces.
-fn string_byte_from_storage(storage: &StringObject, index: u64, out: *mut u8) -> NcStatus {
-    let Ok(index) = usize::try_from(index) else {
-        return NC_E_OUT_OF_RANGE;
-    };
-    let Some(byte) = storage.value.as_bytes().get(index).copied() else {
-        return NC_E_OUT_OF_RANGE;
-    };
-    // SAFETY: Callers check `out` for null before reaching this helper.
-    unsafe { *out = byte };
-    NC_OK
+    // SAFETY: Both tables receive the live shared StringObject allocation.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(NonNull::new_unchecked(this)) };
+    // SAFETY: Both slots require disjoint writable storage for a nonempty copy.
+    unsafe { copy_slice_to_raw(storage.value.as_bytes(), offset, len, out) }
 }
 
 /// Calls a byte interface's bulk-copy slot and maps its status to `Result`.
@@ -561,7 +491,13 @@ fn copy_string_to_raw(this: ComRaw<INcStringAbi>, offset: u64, len: u64, out: *m
 }
 
 /// Validates an ABI range and copies it from an immutable Rust byte slice.
-fn copy_slice_to_raw(value: &[u8], offset: u64, len: u64, out: *mut u8) -> NcStatus {
+///
+/// # Safety
+///
+/// For a nonempty copy, a non-null destination must be writable for `len`
+/// bytes and disjoint from the source. Null is accepted for an empty range
+/// and rejected before any write for a nonempty range.
+unsafe fn copy_slice_to_raw(value: &[u8], offset: u64, len: u64, out: *mut u8) -> NcStatus {
     let Ok(len) = usize::try_from(len) else {
         return NC_E_OUT_OF_RANGE;
     };

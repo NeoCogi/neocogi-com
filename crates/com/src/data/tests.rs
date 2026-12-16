@@ -129,6 +129,39 @@ fn byte_and_string_receivers_preserve_index_and_copy_bounds() {
     }
 }
 
+/// Each view can outlive the other and copy across UTF-8 character boundaries.
+#[test]
+fn both_string_views_copy_exact_byte_ranges_as_sole_owner() {
+    let text = NcString::from_utf8_str("éλ");
+    let bytes = text.query::<INcBytesAbi>().unwrap();
+    drop(text);
+    let mut out = [0; 2];
+    bytes.copy_to(1, &mut out).unwrap();
+    assert_eq!(out, [0xa9, 0xce]);
+    assert_eq!(bytes.copy_to(3, &mut out), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(bytes.copy_to(u64::MAX, &mut out), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(out, [0xa9, 0xce]);
+    let raw = bytes.as_raw();
+    // SAFETY: The byte owner is live and empty ranges permit a null destination.
+    let empty = |offset| unsafe { ((*raw.vtable).copy_to)(raw.object, offset, 0, core::ptr::null_mut()) };
+    assert_eq!(empty(4), NC_OK);
+    assert_eq!(empty(5), NC_E_OUT_OF_RANGE);
+
+    let text = bytes.query::<INcStringAbi>().unwrap();
+    drop(bytes);
+    out.fill(0);
+    text.copy_to(1, &mut out).unwrap();
+    assert_eq!(out, [0xa9, 0xce]);
+    assert_eq!(text.copy_to(3, &mut out), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(text.copy_to(u64::MAX, &mut out), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(out, [0xa9, 0xce]);
+    let raw = text.as_raw();
+    // SAFETY: The string owner is live and empty ranges permit a null destination.
+    let empty = |offset| unsafe { ((*raw.vtable).copy_to)(raw.object, offset, 0, core::ptr::null_mut()) };
+    assert_eq!(empty(4), NC_OK);
+    assert_eq!(empty(5), NC_E_OUT_OF_RANGE);
+}
+
 #[test]
 fn string_and_its_byte_facet_keep_one_header_and_two_exact_tables() {
     let expected = "café 🦀";
