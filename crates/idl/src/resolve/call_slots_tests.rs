@@ -10,6 +10,96 @@ fn resolve(source: &str) -> Result<ResolvedModules, ModuleGraphError> {
     resolve_modules(vec![module])
 }
 
+/// Intrinsic text has no declaration key. Diagnose the authored position
+/// before looking up a concrete projection, including after substitution.
+#[test]
+fn bare_str_reports_position_specific_source_errors() {
+    for (source, code, advice) in [
+        ("struct Record { label: str }", "EIDL060", "String"),
+        ("struct Record { labels: Vec<[str; 2]> }", "EIDL060", "String"),
+        ("enum Label { Text(str) }", "EIDL060", "String"),
+        ("struct Unused<T> { label: str, extra: T }", "EIDL060", "String"),
+        ("interface Reader { fn read(&self, text: str); }", "EIDL061", "&str"),
+        ("interface Reader { fn read(&self) -> str; }", "EIDL062", "ComArc<INcString>"),
+        (
+            "interface Reader<T> { fn read(&self) -> T; } interface Child: Reader<str> {}",
+            "EIDL062",
+            "ComArc<INcString>",
+        ),
+        ("interface Reader { fn read(&self) -> [str; 2]; }", "EIDL060", "copied element"),
+        ("interface Reader { fn read(&self, text: &[str]); }", "EIDL060", "copied element"),
+        ("interface Reader { fn read(&self, text: &mut [str]); }", "EIDL060", "copied element"),
+    ] {
+        let source = format!("\n{source}");
+        let Err(ModuleGraphError::Resolution(error)) = resolve(&source) else {
+            panic!("{source}")
+        };
+        let [diagnostic] = error.diagnostics.as_slice() else {
+            panic!("{source}: {error}")
+        };
+        assert_eq!(diagnostic.code, code, "{source}: {error}");
+        assert!(error.to_string().contains(advice), "{source}: {error}");
+        let span = &diagnostic.labels[0].span;
+        assert_eq!(span.path(), "proof/loans.ncidl");
+        assert_eq!(span.start().line, 2);
+        assert_eq!(span.start().column, source.rfind("str").unwrap(), "{source}");
+        assert_eq!(span.end().column, span.start().column + 3);
+    }
+
+    // A declared result enum stores its payload. A bare Result name has
+    // no special meaning in NCIDL. Rust adds call failure to every method.
+    for source in [
+        "struct Slot<T> { value: T }\nstruct Use { label: Slot<str> }",
+        "enum Result<T> { Ok(T), Err }\ninterface Reader { fn read(&self) -> Result<str>; }",
+        "\ninterface Reader { fn read(&self) -> ComResult<str, u32>; }",
+    ] {
+        let Err(ModuleGraphError::Resolution(error)) = resolve(source) else {
+            panic!("{source}")
+        };
+        let [diagnostic] = error.diagnostics.as_slice() else { panic!("{error}") };
+        assert_eq!(diagnostic.code, "EIDL060", "{error}");
+        assert!(error.to_string().contains("String"), "{error}");
+        assert_eq!(diagnostic.labels[0].span.start().line, 2);
+        if source.contains("ComResult") {
+            assert_eq!(diagnostic.labels[1].span.path(), "neocogi/lang.ncidl");
+        } else {
+            assert_eq!(diagnostic.labels[1].span.start().line, 1);
+        }
+    }
+    let error = resolve("interface Reader { fn read(&self) -> Result<str>; }").unwrap_err();
+    assert!(error.to_string().contains("EIDL070"), "{error}");
+    resolve(
+        "struct Slot<T> { value: T } struct Valid { slot: Slot<u32>, text: String }
+        interface Reader { fn read(&self, text: &str) -> ComArc<INcString>; }",
+    )
+    .unwrap();
+}
+
+/// Every invalid specialization gets one storage error, including payloads
+/// shared by several methods. Independent result errors must still surface.
+#[test]
+fn substituted_text_preserves_independent_diagnostics() {
+    let source = "struct Bad { name: str }
+        struct Slot<T> { value: T }
+        struct Other<T> { value: Vec<T> }
+        struct Use { left: Slot<str>, right: Other<str> }
+        interface IItem {}
+        interface Reader {
+            fn read(&self) -> ComResult<ComArc<IItem>, str>;
+            fn again(&self) -> ComResult<ComArc<IItem>, str>;
+            fn invalid(&self) -> str;
+        }";
+    let Err(ModuleGraphError::Resolution(error)) = resolve(source) else {
+        panic!("invalid stored text")
+    };
+    assert_eq!(error.diagnostics.len(), 5, "{error}");
+    for name in ["Bad", "Slot<str>", "Other<str>", "ComResult<", "Reader::invalid"] {
+        assert_eq!(error.diagnostics.iter().filter(|d| d.message.contains(name)).count(), 1, "{error}");
+    }
+    assert_eq!(error.diagnostics.iter().filter(|d| d.code == "EIDL060").count(), 4);
+    assert!(error.diagnostics.iter().any(|d| d.code == "EIDL062"));
+}
+
 /// Gets the actual methods of the named closed declaration.
 fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
     let DeclarationKind::Interface(interface) = &graph.module("proof.loans").unwrap().declaration_model(name).unwrap().kind else {

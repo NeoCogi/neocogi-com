@@ -2,23 +2,21 @@
 //!
 //! Handles provide generated wrappers through Deref. A handle's own receiver methods
 //! take precedence, so public contract names must exclude those operations. IDL
-//! and handwritten macro declarations consume this one inventory; private field
-//! and parameter names impose no such restriction.
+//! uses this inventory for callable methods. Private fields and parameters
+//! impose no such restriction.
 
 /// Names occupied by supported method-bearing COM handles and their helper traits.
 ///
-/// This is the union for `ComArc`, `ComRef`, `ComMut`, `ComBox`, plus native
-/// lifecycle slots. It includes default `Clone::clone_from`; associated functions
-/// without a receiver do not shadow wrapper method lookup. New public receiver
+/// This is the union for `ComArc`, `ComRef`, `ComMut` and `ComBox`.
+/// `ComWeak` has no callable wrapper. Native prefix names depend on the
+/// interface's inheritance. Associated functions without a receiver do not
+/// shadow wrapper method lookup. New public receiver
 /// helpers must extend this inventory. Standard-prelude blanket methods are part
 /// of this receiver surface even though their impls live outside this crate.
 /// Arbitrarily imported extension traits can require qualified wrapper calls.
 /// Recheck the prelude surface on compiler/edition changes. This is build-time
 /// policy, not wire metadata.
 pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
-    "query_interface",
-    "add_ref",
-    "release",
     "clone",
     "clone_from",
     "try_clone",
@@ -43,7 +41,6 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "supports_interface_bytes",
     "same_object",
     "com_typeid",
-    "into_unknown",
     "fmt",
     "deref",
     "deref_mut",
@@ -63,17 +60,18 @@ pub fn is_reserved_com_method(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     //! Source audits stay inside the independently packaged handle owner.
-    use super::is_reserved_com_method;
-    use std::string::ToString;
+    use super::{NC_COM_HANDLE_METHOD_NAMES, is_reserved_com_method};
+    use std::{collections::BTreeSet, string::ToString};
 
     /// Audits actual handle impls, including trait methods, so adding a helper cannot
     /// silently leave the admission inventory behind. Blanket prelude impls are
     /// checked by executable compiler consumers, not discovered from local source.
-    /// Generic impls are parsed in
-    /// all source configurations; no runtime feature selection hides a public method.
+    /// Check both directions so retiring a helper frees its name too. Parse
+    /// generic impls in all configurations regardless of enabled features.
     #[test]
     fn every_public_handle_receiver_is_reserved() {
         let mut audited = 0;
+        let mut receivers = BTreeSet::new();
         for source in [include_str!("arc.rs"), include_str!("boxed.rs")] {
             for item in syn::parse_file(source).unwrap().items {
                 let syn::Item::Impl(item) = item else { continue };
@@ -92,14 +90,16 @@ mod tests {
                     }
                     let name = method.sig.ident.to_string();
                     assert!(is_reserved_com_method(&name), "public {name} must enter the shared inventory");
+                    receivers.insert(name);
                     audited += 1;
                 }
             }
         }
         assert!(audited > 30, "must inspect the actual owned/borrowed/exclusive handle implementations");
-        // These default/helper trait methods are not all explicit impl items above.
-        for name in ["clone_from", "deref", "deref_mut"] {
-            assert!(is_reserved_com_method(name));
-        }
+        // Only Clone's default and the prelude blankets lack local impl items.
+        receivers.extend(["clone_from", "into", "try_into", "to_owned", "clone_into"].map(|name| name.to_string()));
+        let reserved = NC_COM_HANDLE_METHOD_NAMES.iter().copied().collect::<BTreeSet<_>>();
+        assert_eq!(reserved.len(), NC_COM_HANDLE_METHOD_NAMES.len(), "duplicate reservation");
+        assert_eq!(reserved, receivers.iter().map(|name| name.as_str()).collect());
     }
 }

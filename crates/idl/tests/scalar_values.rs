@@ -22,6 +22,7 @@ fn scalar_bindings_compile_and_execute_without_default_features_or_alloc() {
         bitenum OverlapFlags: u8 { NONE = 0, LOW = 1, MID = 2, BOTH = 3, HIGH = 128 }
         bitenum EmptyFlags: u8 { NONE = 0 }
         bitenum FullFlags: u8 { ALL = 255 }
+        #[dense] #[names(snake_case)] enum Label: u8 { UrlValue, URLValue }
         "#,
     );
     let module = parse_module(Path::new("proof/scalars.ncidl"), &source).unwrap();
@@ -52,6 +53,9 @@ fn scalar_bindings_compile_and_execute_without_default_features_or_alloc() {
                 assert_eq!(encode_inline(&Byte::from_raw(42)), Err(neocogi_com_sdk::NC_E_INVALID_TAG));
                 assert_eq!(encode_inline(&(TinyFlags::HIGH | TinyFlags::LOW)), Ok(129));
                 assert_eq!(Order::FirstItem.canonical_name(), Some("first_item"));
+                assert_eq!(Label::NAMES, ["url_value", "url_value"]);
+                assert_eq!(encode_inline(&Label::UrlValue), Ok(0));
+                assert_eq!(encode_inline(&Label::URLValue), Ok(1));
                 let mut bytes = [0; 8];
                 let count = binary::to_slice(&WideFlags::from_raw(u32::MAX), &mut bytes).unwrap();
                 assert_eq!(count, 8);

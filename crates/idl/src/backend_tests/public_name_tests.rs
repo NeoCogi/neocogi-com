@@ -70,14 +70,18 @@ fn flag_metadata_conflict_is_source_local_and_other_public_names_stay_legal() {
     }
 }
 
-/// One real SDK consumer exercises legal prefixes, metadata, implementation statuses and
-/// standard blanket operations on the outer handle. All four ownership views call
-/// accepted application methods; parameter spellings cannot affect dispatch.
+/// Exercise the released names directly and by inheritance. Prefix names,
+/// metadata, implementation statuses and prelude methods retain their owners.
 #[test]
 fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
     let bindings = super::name_ownership_tests::contract(
         r#"
-        interface Parent {}
+        interface Parent {
+            fn query_interface(&self) -> u32;
+            fn add_ref(&self) -> u32;
+            fn release(&self) -> u32;
+            fn into_unknown(&self) -> u32;
+        }
         interface Root { fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> u32; }
         interface Child: Parent { fn unknown(&self) -> u32; }
         bitenum Flags: u8 { KNOWN_BITS = 1, USER_BITS = 2 }
@@ -93,7 +97,12 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
         #[neocogi_com_sdk::com_object(interfaces(Root, Child), ownership = exclusive)] struct Exclusive;
         macro_rules! implement {
             ($ty:ty) => {
-                impl Parent for $ty {}
+                impl Parent for $ty {
+                    fn query_interface(&self) -> Result<u32, NcStatus> { Ok(11) }
+                    fn add_ref(&self) -> Result<u32, NcStatus> { Ok(12) }
+                    fn release(&self) -> Result<u32, NcStatus> { Ok(13) }
+                    fn into_unknown(&self) -> Result<u32, NcStatus> { Ok(14) }
+                }
                 impl Root for $ty {
                     fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> Result<u32, NcStatus> {
                         ENTRIES.fetch_add(1, Ordering::SeqCst);
@@ -110,6 +119,17 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
             use neocogi_com_sdk::ComArc;
 
             let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Shared);
+            macro_rules! check_methods {
+                ($view:expr) => {{
+                    let view = $view;
+                    assert_eq!(view.query_interface(), Ok(11));
+                    assert_eq!(view.add_ref(), Ok(12));
+                    assert_eq!(view.release(), Ok(13));
+                    assert_eq!(view.into_unknown(), Ok(14));
+                }}
+            }
+            check_methods!(owner.query::<ParentAbi>().unwrap());
+            check_methods!(owner.query::<ChildAbi>().unwrap());
             let root = owner.query::<RootAbi>().unwrap();
             assert_eq!(root.base(1, 2, 3, 67), Ok(73));
             assert_eq!(root.as_com_ref().base(1, 2, 3, 67), Ok(73));
@@ -125,6 +145,7 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
             drop(owner);
             assert!(weak.upgrade().unwrap().is_none());
             let boxed = neocogi_com_sdk::ComBox::<RootAbi>::new(Exclusive);
+            check_methods!(boxed.query_ref::<ChildAbi>().unwrap());
             assert_eq!(boxed.base(1, 2, 3, 67), Ok(73));
             assert_eq!(boxed.query_ref::<ChildAbi>().unwrap().unknown(), Err(NC_E_CLOSED));
             assert_eq!(ENTRIES.load(Ordering::SeqCst), 6);
@@ -134,12 +155,71 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
         }
     "#
     .replace("$BINDINGS", &bindings);
-    super::name_ownership_tests::run_consumers(
-        "public-name-controls",
+    super::name_ownership_tests::run_consumers_with_files(
+        super::test_consumer::Consumer::new("public-name-controls"),
         [
             ("ordinary".into(), source.clone()),
             ("printed".into(), prettyplease::unparse(&syn::parse_file(&source).unwrap())),
         ],
+        &[],
+        &["calls_and_metadata_keep_their_owners"],
+    );
+}
+
+/// Forward display labels can coincide without collapsing authored metadata,
+/// numeric identity or the result of a real copied call. Exercise a closed
+/// specialization without depending on its generated Rust identifier.
+#[test]
+fn dense_labels_preserve_authored_names_and_numeric_calls() {
+    let graph = resolve(
+        "#[dense] #[names(snake_case)] enum Axis: u8 { UrlValue, URLValue }
+         #[dense] #[names(snake_case)] enum Mark<T>: u8 { UrlValue, URLValue }
+         #[dense] enum Unnamed: u8 { UrlValue, URLValue }
+         interface Echo {
+             fn axis(&self, value: Axis) -> Axis;
+             fn mark(&self, value: Mark<u32>) -> Mark<u32>;
+         }",
+    )
+    .unwrap();
+    let module = graph.module("proof.names").unwrap();
+    let mark = module.declarations().iter().find(|d| d.specialization.is_some()).unwrap();
+    let source = r#"
+        $BINDINGS
+        type Closed = $MARK;
+        #[neocogi_com_sdk::com_object(Echo)]
+        struct Mirror;
+        impl Echo for Mirror {
+            fn axis(&self, value: Axis) -> Result<Axis, neocogi_com_sdk::NcStatus> { Ok(value) }
+            fn mark(&self, value: Closed) -> Result<Closed, neocogi_com_sdk::NcStatus> { Ok(value) }
+        }
+        #[test]
+        fn labels_are_forward_only() {
+            let echo = neocogi_com_sdk::ComArc::<EchoAbi>::new(Mirror);
+            for shape in [Axis::IDL_TYPE.shape, Closed::IDL_TYPE.shape, Unnamed::IDL_TYPE.shape] {
+                let neocogi_com_sdk::idl_metadata::TypeShape::NumericEnum { variants, .. } = shape else { panic!() };
+                assert_eq!((variants[0].name, variants[0].tag), ("UrlValue", 0));
+                assert_eq!((variants[1].name, variants[1].tag), ("URLValue", 1));
+            }
+            assert_eq!(Axis::NAMES, ["url_value", "url_value"]);
+            assert_eq!(Closed::NAMES, Axis::NAMES);
+            for raw in [0, 1] {
+                let axis = echo.axis(Axis::from_raw(raw)).unwrap();
+                let mark = echo.mark(Closed::from_raw(raw)).unwrap();
+                assert_eq!((axis.raw(), mark.raw()), (raw, raw));
+                assert_eq!(axis.canonical_name(), Some("url_value"));
+                assert_eq!(mark.canonical_name(), Some("url_value"));
+            }
+            assert_eq!(Axis::from_raw(2).canonical_name(), None);
+            assert_eq!(Closed::from_raw(255).canonical_name(), None);
+        }
+    "#
+    .replace("$BINDINGS", &crate::generate_rust(&graph, "proof.names").unwrap())
+    .replace("$MARK", &mark.name);
+    super::name_ownership_tests::run_consumers_with_files(
+        super::test_consumer::Consumer::new("dense-name-controls"),
+        [("ordinary".into(), source)],
+        &[],
+        &["labels_are_forward_only"],
     );
 }
 

@@ -177,9 +177,9 @@ pub fn emit_scalar(plan: &ScalarPlan, nc: &syn::Path) -> TokenStream {
                 let names_member = Ident::new(DenseMember::Names.name(), name.span());
                 let canonical = Ident::new(DenseMember::CanonicalName.name(), name.span());
                 quote! {
-                    /// Canonical text in the same order as the complete dense value table.
+                    /// Display labels in dense ordinal order. Distinct variants may share a label.
                     pub const #names_member: [&'static ::core::primitive::str; Self::#count] = [#(#names),*];
-                    /// Returns the canonical name, or None for raw values outside the domain.
+                    /// Returns the display label, which may repeat, or None for an unknown raw value.
                     pub const fn #canonical(self) -> ::core::option::Option<&'static ::core::primitive::str> {
                         let #ordinal = self.raw() as ::core::primitive::usize;
                         if #ordinal < Self::#count {

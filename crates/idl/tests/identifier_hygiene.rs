@@ -9,7 +9,6 @@ fn public_handle_names_reject_before_rust_generation() {
         for source in [
             format!("interface ICollision {{ fn {name}(&self) -> u32; }}"),
             format!("interface Collision {{ fn {name}(&self) -> u32; }}"),
-            format!("interface Collision {{ fn {name}(&self) -> u32; }}"),
             format!("interface IBase {{ fn {name}(&self) -> u32; }} interface IDerived: IBase {{}}"),
             format!("interface ICollision<T> {{ fn {name}(&self) -> T; }} interface Closed: ICollision<u32> {{}}"),
             format!("interface IUnused<T> {{ fn {name}(&self) -> T; }}"),
@@ -27,6 +26,10 @@ fn public_handle_names_reject_before_rust_generation() {
         // Rust declaration frontend with a different admission rule.
         let raw = format!("interface ICollision {{ fn r#{name}(&self) -> u32; }}");
         assert!(neocogi_idl::parse_module(Path::new("proof/raw_collision.ncidl"), &raw).is_err());
+    }
+    assert!(neocogi_com::is_reserved_com_method("r#query"));
+    for name in ["query_interface", "add_ref", "release", "into_unknown"] {
+        assert!(!neocogi_com::is_reserved_com_method(&format!("r#{name}")));
     }
     let source = "interface ICapability { fn downgrade(&self) -> ComWeak<ICapability>; }";
     let module = neocogi_idl::parse_module(Path::new("proof/exact_return.ncidl"), source).unwrap();

@@ -758,8 +758,11 @@ enum FontRole: u8 {
 `#[dense]` requires an unsigned representation and exact discriminants
 `0..COUNT`; it generates `COUNT` and `ALL`. `#[names(snake_case)]` additionally
 generates `NAMES` and `canonical_name()`, which returns `None` for an unknown
-ABI integer. The generator deliberately does not add an `index()` method:
-implementations that store a dense table can bounds-check `value.raw() as
+ABI integer. These are forward display labels. Distinct variants can share
+a label. For example, `UrlValue` and `URLValue` both produce `url_value`.
+Use the ordinal to distinguish values and reflection to recover the original
+variant spelling. The same rule applies to closed generic enums.
+The generator omits `index()`. Implementations with a dense table can bounds-check `value.raw() as
 usize`, while payload enums retain their semantic structure instead of being
 flattened into arithmetic offsets. These authored policies do not change native layout, but they do participate
 in the shared declaration fingerprint, equally for templates and concrete enums.
@@ -941,8 +944,10 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 - Owned object results require an explicit ownership wrapper such as
   `ComArc<Interface>` or `ComBox<Interface>`; a bare interface is not a value.
 - `&str` lowers to a readable byte view for text. Implementations validate UTF-8 when
-  acquiring text. Stored `String` is owned UTF-8 data; an owned COM string object
-  uses the explicit `ComArc<INcString>` capability.
+  acquiring text. Use `String` for an owned UTF-8 field and `ComArc<INcString>`
+  for an owned COM string result. The generated Rust wrapper supplies the
+  outer `Result<T, NcStatus>`. Bare `str`
+  is unsized and cannot occupy a stored field or copied slot.
 - `&[T]` is a read-only input slice. A matched native producer supplies valid
   elements of the declared ABI type. Equal layouts under the recursive proof
   permit direct borrowing. Length zero permits a null pointer.

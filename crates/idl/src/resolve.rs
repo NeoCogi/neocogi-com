@@ -381,7 +381,12 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
             }
             for field in stored_fields(declaration) {
                 if !field.interface_loan {
-                    collect_diagnostics(&mut diagnostics, validate_field_form(field.ty, &field.context, field.span));
+                    let leaf = field_leaf(field.ty);
+                    // Check unused templates here. Concrete named storage is
+                    // diagnosed together with methods after graph construction.
+                    if !declaration.parameters.is_empty() || !matches!(leaf, IdlType::Named(_)) {
+                        collect_diagnostics(&mut diagnostics, validate_field_form(leaf, ValueUse::Stored, &field.context, field.span));
+                    }
                 } else if !declaration.parameters.is_empty() {
                     let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else { unreachable!() };
                     let possible = matches!(&**target, IdlType::Named(name)
@@ -873,7 +878,12 @@ fn validate_module(
             } else if reaches_interface_loan(field.ty, entries, borrow_values) {
                 Err(source_error("EIDL060", span, format!("{} requires an owned field", field.context), "an interface loan can only be passed at a method root"))
             } else {
-                validate_field_type(field.ty, entries, &field.context, span)
+                let usage = if declaration.specialization.is_some() {
+                    ValueUse::Substituted
+                } else {
+                    ValueUse::Stored
+                };
+                validate_field_type(field.ty, usage, entries, &field.context, span)
             };
             collect_field_diagnostics(&mut diagnostics, validation, declaration, field.span);
         }
@@ -1445,7 +1455,7 @@ fn validate_methods(
     declaration: &Declaration,
 ) -> Result<(), ResolutionError> {
     let mut diagnostics = Vec::new();
-    let owner = &declaration.name;
+    let owner = authored_declaration_name(declaration);
     collect_diagnostics(&mut diagnostics, validate_method_names(interface));
     for method in &interface.methods {
         for parameter in &method.parameters {
@@ -1629,24 +1639,53 @@ fn reaches_interface_loan(ty: &IdlType, entries: &[ModuleEntry], borrowed_values
     false
 }
 
-/// Storage ownership form is independent of declaration lookup and specialization.
-fn validate_field_form(ty: &IdlType, context: &str, span: &SourceSpan) -> Result<(), ResolutionError> {
+/// Strip nested containers once. Ownership wrappers still need their own
+/// target checks, so the traversal stops at those wrappers.
+fn field_leaf(mut ty: &IdlType) -> &IdlType {
+    while let IdlType::Array { element, .. } | IdlType::Vector(element) = ty {
+        ty = element;
+    }
+    ty
+}
+
+/// Text requires different guidance in storage and in copied wires.
+enum ValueUse {
+    /// Owned record fields and enum payloads can store String.
+    Stored,
+    /// A substituted field points at the application, with a secondary
+    /// label at the template field added by collect_field_diagnostics.
+    Substituted,
+    /// A copied slot, array or buffer requires self-contained elements.
+    Copied,
+}
+
+/// Check the leaf before declaration lookup. Binding distinguishes
+/// the text intrinsic from a type parameter or declaration.
+fn validate_field_form(ty: &IdlType, usage: ValueUse, context: &str, span: &SourceSpan) -> Result<(), ResolutionError> {
     match ty {
+        IdlType::Named(name) if name.is_str() => {
+            let (origin, advice) = match usage {
+                ValueUse::Stored => (&name.span, "use String to store owned text"),
+                ValueUse::Substituted => (span, "use String to store owned text"),
+                ValueUse::Copied => (&name.span, "use a fixed-size copied element, such as u8 for UTF-8 bytes"),
+            };
+            Err(source_error("EIDL060", origin, format!("{context} cannot contain unsized str"), advice))
+        }
         IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::Slice(_) | IdlType::UnsizedSlice(_) | IdlType::OutputSlice(_) => Err(source_error(
             "EIDL060",
             span,
             format!("{context} requires an owned field"),
             "use Vec<T> for indirect ownership; borrowed fields cannot escape a call",
         )),
-        IdlType::Array { element, .. } | IdlType::Vector(element) => validate_field_form(element, context, span),
         _ => Ok(()),
     }
 }
 
-/// Validates recursive field syntax independently from method ownership positions.
-fn validate_field_type(ty: &IdlType, entries: &[ModuleEntry], context: &str, span: &SourceSpan) -> Result<(), ResolutionError> {
-    validate_field_form(ty, context, span)?;
-    match ty {
+/// Check the bound leaf after substitution, preserving the request's span.
+fn validate_field_type(ty: &IdlType, usage: ValueUse, entries: &[ModuleEntry], context: &str, span: &SourceSpan) -> Result<(), ResolutionError> {
+    let leaf = field_leaf(ty);
+    validate_field_form(leaf, usage, context, span)?;
+    match leaf {
         IdlType::Unit | IdlType::Scalar(_) | IdlType::String => Ok(()),
         IdlType::ComArc(value) | IdlType::ComWeak(value) | IdlType::ComBox(value) => validate_object_target(value, entries, context, span),
         IdlType::Named(name) => {
@@ -1669,7 +1708,7 @@ fn validate_field_type(ty: &IdlType, entries: &[ModuleEntry], context: &str, spa
                 )),
             }
         }
-        IdlType::Array { element, .. } | IdlType::Vector(element) => validate_field_type(element, entries, context, span),
+        IdlType::Array { .. } | IdlType::Vector(_) => unreachable!("containers already stripped"),
         IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::Slice(_) | IdlType::UnsizedSlice(_) | IdlType::OutputSlice(_) => {
             unreachable!("field form already rejected")
         }
@@ -1822,6 +1861,11 @@ fn resolve_value_graph(entries: &[ModuleEntry], admitted: &HashMap<String, Canon
             IdlType::Unit => V::Unit,
             IdlType::Scalar(scalar) => V::Scalar(*scalar),
             IdlType::String => V::Text,
+            // Substitution can introduce unsized text. Like invalid slices,
+            // keep a placeholder until storage validation reports every bad
+            // field. A missing nominal edge would imply a bogus boxed owner.
+            // A graph containing this placeholder cannot pass validation.
+            IdlType::Named(name) if name.is_str() => V::Unit,
             IdlType::Named(name) if builtin_object(name).is_some() => V::Object(name.segments.join(".")),
             IdlType::Named(name) => {
                 let Ok(symbol) = resolve_named(name, entries) else {
@@ -1895,7 +1939,7 @@ fn validate_value_type(
     context: &str,
     span: &SourceSpan,
 ) -> Result<(), ResolutionError> {
-    validate_field_type(ty, entries, context, span)?;
+    validate_field_type(ty, ValueUse::Copied, entries, context, span)?;
     if copied_type(ty, entries, values) {
         validate_live_array_lengths(ty, entries, values_with_empty_arrays, context, span)
     } else if contains_boxed_owner(ty, entries, values) {
@@ -2116,7 +2160,9 @@ fn callable_enum_cases(
         }
         if cases.borrow.is_some() || cases.shared_owner {
             for field in stored_fields(definition) {
-                if !field.interface_loan && !field.shared_owner {
+                // Storage validation already reports unsized text with the
+                // template and request spans. Avoid a second copied-slot error.
+                if !field.interface_loan && !field.shared_owner && !matches!(field_leaf(field.ty), IdlType::Named(name) if name.is_str()) {
                     let span = definition.specialization.as_ref().map_or(field.span, |_| &definition.span);
                     let validation = validate_value_type(field.ty, entries, values, values_with_empty_arrays, &field.context, span);
                     collect_field_diagnostics(diagnostics, validation, definition, field.span);
@@ -2151,6 +2197,12 @@ fn validate_result(
     }
     match passing {
         Some(ReturnPassing::Unit) => Ok(()),
+        Some(ReturnPassing::Copied) if matches!(ty, IdlType::Named(name) if name.is_str()) => Err(source_error(
+            "EIDL062",
+            span,
+            format!("{context}: return ComArc<INcString> for an owned COM string"),
+            "unsized str cannot be returned by value",
+        )),
         Some(ReturnPassing::Copied) => validate_value_type(ty, entries, values, values_with_empty_arrays, context, span),
         Some(ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. }) => Ok(()),
         Some(
