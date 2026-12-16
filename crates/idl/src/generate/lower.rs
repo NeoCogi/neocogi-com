@@ -8,7 +8,7 @@ use crate::{
 use crate::codegen::model::{AbiArg, AbiArgKind, AbiMethod, AbiReceiver, AbiReturn, AbiReturnKind, InterfaceBorrow, OwnerReturnKind};
 use syn::parse::Parser;
 
-/// Lowers source methods once; traits, wrappers, thunks and metadata share this plan.
+/// Lowers source methods once; traits, wrappers and thunks share this plan.
 pub(super) fn methods(graph: &mut Generation<'_>, module: &ResolvedModule, methods: &[Method]) -> Result<Vec<AbiMethod>, GenerateError> {
     methods
         .iter()
@@ -77,60 +77,12 @@ fn buffer(element_ty: syn::Type, output: bool, nc: &syn::Path) -> (syn::Type, sy
     }
 }
 
-/// Derives the native descriptor from the bound declaration. An alias may
-/// have multiple nominal declarations even when its Rust type is identical.
-fn value_abi(
-    graph: &Generation<'_>,
-    module: &ResolvedModule,
-    ty: &IdlType,
-    borrowed: bool,
-) -> Result<TokenStream, GenerateError> {
-    let nc = &graph.support;
-    Ok(match ty {
-        IdlType::Unit => quote! { #nc::__nc_abi_type::<()>() },
-        IdlType::Scalar(value) => {
-            let ty = scalar(nc, *value)?;
-            quote! { #nc::__nc_abi_type::<#ty>() }
-        }
-        IdlType::Named(name) => {
-            let value = resolve(graph, module, name)?;
-            let repr = match &value.declaration.kind {
-                DeclarationKind::Enum(enumeration) if !enumeration.has_payload() && !borrowed => Some(enumeration.repr),
-                DeclarationKind::BitEnum(flags) if !borrowed => Some(flags.repr),
-                _ => None,
-            };
-            if let Some(repr) = repr {
-                let ty = enum_repr(repr);
-                quote! { #nc::__nc_abi_type::<#ty>() }
-            } else {
-                let signature = signature_literal(value.identity.abi_signature);
-                quote! { #nc::NcAbiType::Aggregate(#nc::NcAbiDigest::from_static(#signature)) }
-            }
-        }
-        IdlType::Array { element, len } if !borrowed => {
-            let element = value_abi(graph, module, element, false)?;
-            let len = *len as usize;
-            quote! { #nc::NcAbiType::Aggregate(#nc::NcAbiDigest::from_static(&const {
-                #nc::__nc_abi_array_signature(#element, #len)
-            })) }
-        }
-        _ => return Err(GenerateError::new("resolved method type has no checked value descriptor")),
-    })
-}
-
 /// Ownership alternatives are exhaustive over the validated IDL input grammar.
 fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Parameter) -> Result<AbiArg, GenerateError> {
     let ty = parameter.payload();
     let passing = parameter
         .passing()
         .ok_or_else(|| GenerateError::new("input slot lacks its resolved passing rule"))?;
-    let nc = &graph.support;
-    let value_abi = match passing {
-        ParameterPassing::Copied | ParameterPassing::TaggedBorrow | ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer => Some(value_abi(graph, module, ty, false)?),
-        ParameterPassing::BorrowedText => Some(quote! { #nc::NcAbiType::U8 }),
-        ParameterPassing::BorrowedValue => Some(value_abi(graph, module, ty, true)?),
-        _ => None,
-    };
     let (rust_ty, abi_ty, kind) = match passing {
         ParameterPassing::Copied => {
             let ty = rust_type(value_type(graph, module, ty)?)?;
@@ -196,7 +148,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             (
                 rust_type(quote! { #nc::ComBox<#interface> })?,
                 syn::parse_quote!(#nc::ComBox<#interface>),
-                AbiArgKind::ComBox { interface_ty: Box::new(interface) },
+                AbiArgKind::ComBox,
             )
         }
     };
@@ -208,7 +160,6 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
         rust_ty,
         abi_ty,
         kind,
-        value_abi,
     })
 }
 
@@ -224,18 +175,15 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 rust_ty: syn::parse_quote!(()),
                 abi_ty: syn::parse_quote!(()),
                 kind: AbiReturnKind::Void,
-                value_abi: None,
             });
         }
         ReturnPassing::Copied => {
-            let value_abi = value_abi(graph, module, ty, false)?;
             let ty = rust_type(value_type(graph, module, ty)?)?;
             let nc = &graph.support;
             return Ok(AbiReturn {
                 rust_ty: ty.clone(),
                 abi_ty: syn::parse_quote!(<#ty as #nc::ComValue>::AbiRepr),
                 kind: AbiReturnKind::Plain,
-                value_abi: Some(value_abi),
             });
         }
         ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. } => {
@@ -245,8 +193,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 ReturnPassing::TaggedBorrow { mutable, scoped: false } => AbiReturnKind::TaggedBorrow { wire, mutable },
                 _ => AbiReturnKind::TaggedSharedOwner { wire },
             };
-            let value_abi = Some(value_abi(graph, module, ty, false)?);
-            return Ok(AbiReturn { rust_ty, abi_ty, kind, value_abi });
+            return Ok(AbiReturn { rust_ty, abi_ty, kind });
         }
         ReturnPassing::SharedOwner => OwnerReturnKind::Arc,
         ReturnPassing::BoxOwner => OwnerReturnKind::Box,
@@ -267,7 +214,6 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 rust_ty: rust_type(rust_ty)?,
                 abi_ty,
                 kind,
-                value_abi: None,
             });
         }
     };
@@ -283,11 +229,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     Ok(AbiReturn {
         rust_ty,
         abi_ty,
-        value_abi: None,
-        kind: AbiReturnKind::Owned {
-            owner,
-            interface_ty: Box::new(interface),
-        },
+        kind: AbiReturnKind::Owned(owner),
     })
 }
 

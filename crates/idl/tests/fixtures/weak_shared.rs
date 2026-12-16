@@ -109,7 +109,7 @@ mod tests {
 
     /// Verifies all admitted out-slot types and their signed passing modes.
     #[test]
-    fn owned_result_slots_match_their_signed_descriptors() {
+    fn owned_result_slots_match_local_metadata() {
         use std::ffi::c_void;
 
         fn check_slot_types(table: &OwnersVTable) {
@@ -119,22 +119,15 @@ mod tests {
             let _: unsafe extern "C" fn(*mut c_void, *mut ComWeak<SharedAbi>) -> NcStatus = table.weak;
         }
         let _ = check_slot_types as fn(&OwnersVTable);
-        let tags = [
-            NC_ABI_PASSING_COM_ARC_OUT,
-            NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
-            NC_ABI_PASSING_COM_BOX_OUT,
-            NC_ABI_PASSING_COM_WEAK_OUT,
-        ];
-        assert_eq!(OwnersAbi::METHOD_DESCRIPTORS.len(), tags.len());
-        for (method, tag) in OwnersAbi::METHOD_DESCRIPTORS.iter().zip(tags) {
-            assert_eq!(method.returns.passing.tag, tag);
-            if tag == NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT {
-                assert_eq!(method.returns.ty.tag, NC_ABI_TYPE_AGGREGATE);
-                assert!(!method.returns.ty.aggregate_signature.is_empty());
-            } else {
-                assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
-            }
-        }
+        use neocogi_com_sdk::idl_metadata::{MethodType, ValueType};
+        let [shared, optional, boxed, weak] = OwnersAbi::IDL_INTERFACE.methods else { panic!("four result slots") };
+        let target = SharedAbi::IDL_INTERFACE.identity;
+        assert_eq!(shared.returns, MethodType::Value(ValueType::Object(target)));
+        let MethodType::Value(ValueType::Named(option)) = optional.returns else { panic!("closed option expected") };
+        assert!(matches!(OwnersAbi::IDL_INTERFACE.value(option.id).unwrap().inline_schema,
+            Some(ValueType::Option(inner)) if *inner == ValueType::Object(target)));
+        assert_eq!(boxed.returns, MethodType::ExclusiveObject(target.iid));
+        assert_eq!(weak.returns, MethodType::Value(ValueType::WeakObject(target)));
     }
 
     /// Weak results and recursively borrowed fields work before and after final release.
@@ -174,9 +167,6 @@ mod tests {
         assert!(matches!(method("optional_shared").returns, MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Named(_))));
         assert_eq!(method("text_len").parameters[0].ty, MethodType::BorrowedText);
         assert_eq!(store.text_len(NcCopyFromBufferOffset::new(0, "café".as_bytes())), Ok(5));
-        // SAFETY: these are immutable generated descriptor graphs.
-        let signature = unsafe { format_method_signature(&StoreAbi::METHOD_DESCRIPTORS[0]) }.unwrap();
-        assert!(signature.contains("com_weak_out<"), "{signature}");
     }
 
     #[test]
@@ -213,10 +203,9 @@ mod tests {
         });
         let result = store.shared().unwrap();
         std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
-        // SAFETY: generated descriptors and their names are immutable.
-        let method = StoreAbi::METHOD_DESCRIPTORS.iter().find(|method| unsafe { method.name.as_str().unwrap() } == "shared").unwrap();
-        assert_eq!(method.returns.passing.tag, NC_ABI_PASSING_COM_WEAK_OUT);
-        assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
+        use neocogi_com_sdk::idl_metadata::{MethodType, ValueType};
+        let method = StoreAbi::IDL_INTERFACE.methods.iter().find(|method| method.name == "shared").unwrap();
+        assert_eq!(method.returns, MethodType::Value(ValueType::WeakObject(SharedAbi::IDL_INTERFACE.identity)));
         let projected = Option::<ComArc<SharedAbi>>::from(store.optional_shared().unwrap()).unwrap();
         assert!(projected.as_com_ref().same_object(shared.as_com_ref()));
         std::thread::spawn(move || assert_eq!(projected.value(), Ok(73))).join().unwrap();

@@ -408,16 +408,11 @@ mod metadata_calls {
         assert_eq!(IDL_NAMES.interface(neocogi_com_sdk::NcGuid::nil()), None);
         assert!(interface.rust_abi.ends_with("::PlainAbi"));
         assert_eq!(interface.qualified_name, "proof.maps.Plain");
-        assert_eq!(interface.identity.iid, PlainAbi::INTERFACE_DESCRIPTOR.interface_id);
-        // SAFETY: this fixture compares actual generated immutable descriptors.
-        assert_eq!(interface.identity.abi_signature, unsafe { PlainAbi::INTERFACE_DESCRIPTOR.abi_signature.as_digest().unwrap() });
-        assert_eq!(interface.chain.len(), 1); // No implicit IUnknown interface ancestor.
-        assert_eq!(interface.chain.len(), PlainAbi::INTERFACE_CHAIN.len());
-        for (local, physical) in interface.chain.iter().zip(PlainAbi::INTERFACE_CHAIN) {
-            assert_eq!(local.iid, physical.interface_id);
-            // SAFETY: generated physical signatures have immutable static backing.
-            assert_eq!(local.abi_signature, unsafe { physical.abi_signature.as_digest().unwrap() });
-        }
+        let identity = <PlainAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID;
+        assert_eq!(interface.identity.iid, identity.iid);
+        assert_eq!(neocogi_com_sdk::NcAbiDigest::from_static(interface.identity.abi_signature), identity.abi_signature);
+        assert_eq!(interface.chain, &[interface.identity]);
+        assert_eq!(PlainAbi::INTERFACE_CHAIN, [identity]); // No implicit IUnknown ancestor.
         let method: &neocogi_com_sdk::idl_metadata::MethodMetadata = interface.methods[0];
         assert_eq!(method.name, "read");
         assert!(method.parameters.is_empty());

@@ -15,7 +15,7 @@ use core::{
 
 use crate::lifetime::{try_box_cast, NcBoxedLifetimeState};
 use crate::arc::NonNullComRaw;
-use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NC_E_POINTER, NcInterfaceId, NcStatus, raw};
+use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NC_E_POINTER, NcStatus, raw};
 
 /// Selects a signed interface from an already admitted boxed view.
 ///
@@ -233,8 +233,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
                 // The first entry describes T itself. Only its bases are upcasts.
                 let mut index = 1;
                 while index < chain.len() {
-                    let base = chain[index];
-                    if NcInterfaceId::new(base.interface_id, base.abi_signature).const_eq(U::INTERFACE_ID) {
+                    if chain[index].const_eq(U::INTERFACE_ID) {
                         break;
                     }
                     index += 1;

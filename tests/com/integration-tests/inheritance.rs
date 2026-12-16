@@ -163,12 +163,11 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
     let persistence = owner.query::<IPersistableAbi>().unwrap();
     assert_eq!(persistence.as_raw().object, owner.as_raw().object);
     drop(persistence);
-    for (index, (&table, descriptor)) in tables.iter().zip(IToggleAbi::INTERFACE_CHAIN).enumerate() {
+    for (index, (&table, identity)) in tables.iter().zip(IToggleAbi::INTERFACE_CHAIN).enumerate() {
         let selected;
         // SAFETY: these permanent compiler-generated tables have readable exact identities.
         unsafe {
-            assert_eq!((*(*table).interface_id).iid, descriptor.interface_id);
-            assert_eq!((*(*table).interface_id).abi_signature, descriptor.abi_signature);
+            assert_eq!(*(*table).interface_id, identity);
             let borrow = owner.as_raw_shared_borrow();
             selected = testing::select_shared(borrow, &IButtonAbi::INTERFACE_ID).unwrap().vtable;
         }
@@ -187,8 +186,8 @@ fn inherited_vtable_is_a_physical_prefix_and_signs_the_base() {
     assert_eq!(std::mem::offset_of!(IButtonVTable, base), 0);
     assert_eq!(std::mem::offset_of!(IButtonVTable, set_value), std::mem::size_of::<contract::IWidgetVTable>());
     assert_eq!(std::mem::offset_of!(IToggleVTable, copy_value), std::mem::size_of::<IButtonVTable>());
-    assert_eq!(IButtonAbi::INTERFACE_DESCRIPTOR.base, contract::IWidgetAbi::INTERFACE_ID);
-    assert_eq!(IToggleAbi::INTERFACE_DESCRIPTOR.base, IButtonAbi::INTERFACE_ID);
+    assert_eq!(IButtonAbi::INTERFACE_CHAIN[1], contract::IWidgetAbi::INTERFACE_ID);
+    assert_eq!(IToggleAbi::INTERFACE_CHAIN[1], IButtonAbi::INTERFACE_ID);
     assert_eq!(IToggleAbi::INTERFACE_CHAIN.len(), 4);
 }
 

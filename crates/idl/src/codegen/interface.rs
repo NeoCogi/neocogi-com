@@ -1,8 +1,8 @@
-//! Generation of interface markers, vtables, thunks, wrappers, and ABI metadata.
+//! Generation of interface markers, vtables, thunks, wrappers and ancestry.
 //!
 //! A validated trait is lowered into an interface marker and `repr(C)` method table,
-//! per-implementor thunk table, one borrowed Rust method wrapper, and immutable
-//! method descriptors. The wrapper is the sole safe Rust-to-ABI lowering
+//! per-implementor thunk table, one borrowed Rust method wrapper and an exact
+//! identity chain. The wrapper is the sole safe Rust-to-ABI lowering
 //! surface, so pointer ownership, buffer bounds, and documentation stay aligned.
 
 use quote::{format_ident, quote};
@@ -14,7 +14,7 @@ use crate::Threading;
 use crate::codegen::threading_mode;
 mod scoped_result;
 
-use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan, OwnerReturnKind};
+use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan};
 use crate::codegen::util::{checked_u32_len, guid_tokens, private_ident, PrivateNames, interface_companion_ident};
 
 /// Physical public prefix selected by the interface's ordered base list.
@@ -48,7 +48,7 @@ impl InterfaceVTablePrefix {
 /// Core owns the ABI and safe wrappers. The facade owns generated object thunks,
 /// whose concrete storage and implementation-local borrows stay inside the allocator.
 pub struct InterfaceExpansion {
-    /// Traits, markers, wrappers and metadata, using only allocation-free core types.
+    /// Traits, markers, wrappers and identities, using only allocation-free core types.
     pub abi: proc_macro2::TokenStream,
     /// Concrete-implementation projections and thunks, using facade object support.
     pub implementation: proc_macro2::TokenStream,
@@ -102,7 +102,7 @@ enum ReceiverStorage {
     Scoped,
 }
 
-/// Uses one lowering path for wire checks, metadata and either storage lifetime.
+/// Uses one lowering path for wire checks and either storage lifetime.
 fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) -> Result<InterfaceExpansion> {
     let InterfacePlan {
         name,
@@ -110,7 +110,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         docs,
         id,
         signature,
-        qualified_name,
         threading: requirement,
         bases: interface_paths,
         inherited_projections,
@@ -172,7 +171,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     let vtable_for_ident = interface_companion_ident(trait_ident, Companion::VTableFor);
     let wrapper_ident = interface_companion_ident(trait_ident, Companion::Wrapper);
     let threading = threading_mode(requirement, nc);
-    let qualified_name = syn::LitStr::new(&qualified_name, trait_ident.span());
     let guid = guid_tokens(id, nc)?;
     let assigned_signature = syn::LitByteStr::new(&signature, trait_ident.span());
     // Bases already name bound supplying projections. Their first entry is the
@@ -188,7 +186,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     let required_abis = interface_paths.iter().map(|path| generated_path(path, Companion::Abi)).collect::<Vec<_>>();
     let projection_count = inherited_projections.len() + 1;
     checked_u32_len(projection_count, trait_ident.span(), "interface projection count")?;
-    let mut inherited_descriptors = Vec::new();
+    let mut inherited_identities = Vec::new();
     let mut inherited_entries = Vec::new();
     for projection in inherited_projections {
         let entry = projection.entry;
@@ -196,11 +194,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             .get(projection.direct)
             .ok_or_else(|| syn::Error::new_spanned(trait_ident, "projection has no supplying base"))?;
         let parent_implementation = &required_implementations[projection.direct];
-        let descriptor = quote! { #parent_abi::INTERFACE_CHAIN[#entry] };
-        inherited_entries.push(quote! { #parent_implementation::<#implementation>::INTERFACE_TABLE[#entry].checked_contract(#descriptor) });
-        inherited_descriptors.push(descriptor);
+        let identity = quote! { #parent_abi::INTERFACE_CHAIN[#entry] };
+        inherited_entries.push(quote! { #parent_implementation::<#implementation>::INTERFACE_TABLE[#entry].checked_contract(#identity) });
+        inherited_identities.push(identity);
     }
-    let mut base_identity = quote! { #nc::NcInterfaceId::NONE };
     let mut prefix_field = quote! {
         /// Common exact interface identity.
         pub #prefix: #nc::IUnknownVTable,
@@ -212,7 +209,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     if let Some(base) = base {
         let base_abi = generated_path(base, Companion::Abi);
         let base_vtable_for = generated_path(base, Companion::VTableFor);
-        base_identity = quote! { <#base_abi as #nc::ComInterface>::INTERFACE_ID };
         prefix_field = quote! {
             /// Complete inherited table selected by the checked base marker.
             /// The implementation constructor must produce this exact associated type.
@@ -244,38 +240,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         };
     }
 
-    let method_count = checked_u32_len(methods.len(), trait_ident.span(), "interface method count")?;
-    let method_param_counts = methods
-        .iter()
-        .map(|method| checked_u32_len(method.args.len(), method.ident.span(), "interface method parameter count"))
-        .collect::<Result<Vec<_>>>()?;
-    for method in &methods {
-        checked_u32_len(method.ident.to_string().len(), method.ident.span(), "interface method name length")?;
-        for argument in &method.args {
-            checked_u32_len(argument.ident.to_string().len(), argument.ident.span(), "interface parameter name length")?;
-        }
-    }
-
-    let method_descriptors = methods.iter().zip(&method_param_counts).map(|(method, param_count)| {
-        let method_name = method.ident.to_string();
-        let receiver = match method.receiver {
-            AbiReceiver::Shared => quote! { #nc::NC_ABI_RECEIVER_SHARED },
-            AbiReceiver::Mutable => quote! { #nc::NC_ABI_RECEIVER_MUTABLE },
-        };
-        let parameters = method.args.iter().map(|argument| method_param_descriptor(nc, argument));
-        let returns = method_return_descriptor(nc, method);
-        quote! {
-            #nc::NcMethodDescriptor {
-                name: #nc::NcStaticUtf8::from_static(#method_name),
-                receiver: #receiver,
-                param_count: #param_count,
-                params: (&[#(#parameters),*] as &'static [#nc::NcMethodParamDescriptor]).as_ptr(),
-                returns: #returns,
-            }
-        }
-    });
-    let method_count_usize = methods.len();
-
     // Each Rust method contributes one vtable slot. Non-void `Result<T,
     // NcStatus>` returns lower to `out: *mut T` plus a `NcStatus` function
     // return. `Result<(), NcStatus>` lowers to a status-only ABI function.
@@ -286,7 +250,11 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain
+            | AbiReturnKind::TaggedSharedOwner { .. }
+            | AbiReturnKind::TaggedBorrow { .. }
+            | AbiReturnKind::Owned(_)
+            | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -322,7 +290,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // Each by-value ComBox parameter already owns its input when the thunk
         // starts. Rust drops these locals on any subsequent conversion error.
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
-            AbiArgKind::ComBox { .. } => quote! {},
+            AbiArgKind::ComBox => quote! {},
             AbiArgKind::OwnerBorrow { source, interface_ty } => {
                 let ident = &arg.binding;
                 let wrapper = format_ident!("{}", source.wrapper());
@@ -425,7 +393,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let arg_names = method.args.iter().map(|arg| &arg.binding);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -477,7 +445,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     }
                 }
             }
-            AbiReturnKind::Owned { .. } => quote! {
+            AbiReturnKind::Owned(_) => quote! {
                 ::core::result::Result::Ok(#value_local) => {
                     #(#buffer_publication)*
                     unsafe { #output_local.write(#value_local); }
@@ -690,7 +658,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // The ancestry and the advertised implementation tables use the same chain.
         unsafe impl #nc::ComRustInterface for #abi_ident {
             type Wrapper = #wrapper_ident;
-            const __NC_INTERFACE_CHAIN: &'static [&'static #nc::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
+            const __NC_INTERFACE_CHAIN: &'static [#nc::NcInterfaceId] = &Self::INTERFACE_CHAIN;
 
             fn __nc_wrapper_ref(
                 pointer: &#nc::ComInterfacePointer<Self>,
@@ -713,25 +681,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         };
 
         impl #abi_ident {
-            #[doc = "Static descriptors for this interface's ABI methods."]
-            pub const METHOD_DESCRIPTORS: [#nc::NcMethodDescriptor; #method_count_usize] = [
-                #(#method_descriptors,)*
-            ];
-
-            #[doc = "Static ABI descriptor for this interface."]
-            pub const INTERFACE_DESCRIPTOR: #nc::NcInterfaceDescriptor = #nc::NcInterfaceDescriptor {
-                interface_id: <Self as #nc::ComInterface>::INTERFACE_ID.iid,
-                qualified_name: #nc::NcStaticUtf8::from_static(#qualified_name),
-                abi_signature: <Self as #nc::ComInterface>::INTERFACE_ID.abi_signature,
-                base: #base_identity,
-                method_count: #method_count,
-                methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-            };
-
             /// Distinct projections in derived-first, declared-parent order.
             /// Shared ancestors occur once; repeated identities must have the same ABI.
-            pub const INTERFACE_CHAIN: [&'static #nc::NcInterfaceDescriptor; #projection_count] =
-                [&Self::INTERFACE_DESCRIPTOR, #(#inherited_descriptors,)*];
+            pub const INTERFACE_CHAIN: [#nc::NcInterfaceId; #projection_count] =
+                [<Self as #nc::ComInterface>::INTERFACE_ID, #(#inherited_identities,)*];
         }
 
     };
@@ -742,7 +695,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     };
     let interface_table = match dispatch {
         ReceiverStorage::Owned => quote! {
-            /// Distinct interface entries in the canonical metadata order.
+            /// Distinct interface entries in the identity chain order.
             /// T fixes each vtable's implementation; entries own no object state.
             pub const INTERFACE_TABLE: [#nc::ComInterfaceTableEntry<#implementation>; #projection_count] = {
                 // Each supplying implementation must build the table type selected
@@ -842,7 +795,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         }
     });
     let arg_preparations = method.args.iter().filter_map(|arg| safe_arg_preparation(nc, arg));
-    let arg_names = method.args.iter().flat_map(|arg| safe_vtable_call_args(arg)).collect::<Vec<_>>();
+    let arg_names = method.args.iter().flat_map(safe_vtable_call_args).collect::<Vec<_>>();
     let buffer_acquisition = method
         .args
         .iter()
@@ -882,7 +835,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     // The decoder takes the selected owner before buffer validation.
                     (unsafe { #output_local.assume_init().__nc_decode() })?
                 },
-                AbiReturnKind::Owned { .. } => quote! {
+                AbiReturnKind::Owned(_) => quote! {
                     unsafe { #output_local.assume_init() }
                 },
                 AbiReturnKind::BorrowedResult { interface_ty, mutable } => {
@@ -945,149 +898,17 @@ fn safe_receiver(receiver: AbiReceiver) -> proc_macro2::TokenStream {
     }
 }
 
-/// Emits the physical descriptor for one lowered parameter.
-fn method_param_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
-    let name = arg.ident.to_string();
-    let passing = arg_passing_descriptor(nc, arg);
-    let ty = arg_type_descriptor(nc, arg);
-    quote! {
-        #nc::NcMethodParamDescriptor {
-            name: #nc::NcStaticUtf8::from_static(#name),
-            passing: #passing,
-            ty: #ty,
-        }
-    }
-}
-
-/// Emits the physical descriptor for one successful return contract.
-fn method_return_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::TokenStream {
-    let passing = return_passing_descriptor(nc, method);
-    let ty = return_type_descriptor(nc, method);
-    quote! {
-        #nc::NcMethodReturnDescriptor {
-            passing: #passing,
-            ty: #ty,
-        }
-    }
-}
-
-/// Maps an argument kind to its C-shaped passing descriptor.
-fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
-    match &arg.kind {
-        AbiArgKind::OwnerBorrow { source, .. } => {
-            let passing = format_ident!("{}", source.descriptor());
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing) }
-        }
-        AbiArgKind::ComBox { .. } => {
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ComBoxIn) }
-        }
-        AbiArgKind::BorrowedValue { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::BorrowedValue)
-        },
-        AbiArgKind::Plain => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Value)
-        },
-        AbiArgKind::TaggedBorrow { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedBorrowIn)
-        },
-        AbiArgKind::CopyFromBufferOffset { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::CopyFromBufferOffset)
-        },
-        AbiArgKind::OutputBuffer { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::OutputBuffer)
-        },
-        AbiArgKind::ComRef { access, .. } => {
-            let passing = match access {
-                InterfaceBorrow::Shared => quote! { ComRef },
-                InterfaceBorrow::Mutable => quote! { ComMut },
-            };
-            quote! {
-                #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing)
-            }
-        }
-    }
-}
-
-/// Maps an argument's source type to its canonical ABI type descriptor.
-fn arg_type_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
-    match &arg.kind {
-        AbiArgKind::BorrowedValue { .. } | AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } | AbiArgKind::CopyFromBufferOffset { .. } | AbiArgKind::OutputBuffer { .. } => {
-            let ty = arg.value_abi.as_ref().expect("value argument has a resolved ABI descriptor");
-            quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
-        }
-        AbiArgKind::ComRef { interface_ty, .. } | AbiArgKind::ComBox { interface_ty, .. } | AbiArgKind::OwnerBorrow { interface_ty, .. } => {
-            let interface_ty = interface_ty.as_ref();
-            quote! {
-                #nc::NcAbiTypeDescriptor::from_interface(
-                    <#interface_ty as #nc::ComInterface>::INTERFACE_ID,
-                )
-            }
-        }
-    }
-}
-
-/// Maps a return kind to its C-shaped output passing descriptor.
-fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::TokenStream {
-    match &method.ok.kind {
-        AbiReturnKind::ScopedBorrow { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ScopedTaggedBorrow)
-        },
-        AbiReturnKind::TaggedBorrow { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedBorrowOut)
-        },
-        AbiReturnKind::BorrowedResult { mutable, .. } => {
-            let passing = if *mutable { quote! { ComMutOut } } else { quote! { ComRefOut } };
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing) }
-        }
-        AbiReturnKind::Void => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Void)
-        },
-        AbiReturnKind::Plain => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Out)
-        },
-        AbiReturnKind::TaggedSharedOwner { .. } => quote! {
-            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedSharedOwnerOut)
-        },
-        AbiReturnKind::Owned { owner, .. } => {
-            let passing = match owner {
-                OwnerReturnKind::Arc => quote! { ComArcOut },
-                OwnerReturnKind::Box => quote! { ComBoxOut },
-                OwnerReturnKind::Weak => quote! { ComWeakOut },
-            };
-            quote! {
-                #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing)
-            }
-        }
-    }
-}
-
-/// Maps a successful return type to its canonical ABI type descriptor.
-fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::TokenStream {
-    match &method.ok.kind {
-        AbiReturnKind::Void => quote! {
-            #nc::NcAbiTypeDescriptor::from_abi_type(#nc::NcAbiType::Void)
-        },
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::ScopedBorrow { .. } => {
-            let ty = method.ok.value_abi.as_ref().expect("copied result has a resolved ABI descriptor");
-            quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
-        }
-        AbiReturnKind::Owned { interface_ty, .. } | AbiReturnKind::BorrowedResult { interface_ty, .. } => {
-            let interface_ty = interface_ty.as_ref();
-            quote! {
-                #nc::NcAbiTypeDescriptor::from_interface(
-                    <#interface_ty as #nc::ComInterface>::INTERFACE_ID,
-                )
-            }
-        }
-    }
-}
-
 /// Expands one logical argument into its raw vtable parameter list.
 /// Buffer counts always use core's u64, independent of application type aliases.
 fn raw_vtable_arg_params(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::ComBox { .. } | AbiArgKind::OwnerBorrow { .. } => {
+        AbiArgKind::Plain
+        | AbiArgKind::TaggedBorrow { .. }
+        | AbiArgKind::BorrowedValue { .. }
+        | AbiArgKind::ComRef { .. }
+        | AbiArgKind::ComBox
+        | AbiArgKind::OwnerBorrow { .. } => {
             let ty = &arg.abi_ty;
             vec![quote! { #ident: #ty }]
         }
@@ -1125,7 +946,7 @@ fn raw_vtable_arg_params(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2
 /// Emits pre-call pointer/bounds extraction required by a safe wrapper argument.
 fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> Option<proc_macro2::TokenStream> {
     match &arg.kind {
-        AbiArgKind::ComBox { .. } => None,
+        AbiArgKind::ComBox => None,
         AbiArgKind::Plain => {
             let ident = &arg.binding;
             Some(quote! { let #ident = #nc::encode_inline(&#ident)?; })
@@ -1151,7 +972,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::ComBox { .. } => vec![quote! { #ident }],
+        AbiArgKind::ComBox => vec![quote! { #ident }],
         AbiArgKind::BorrowedValue { .. } => vec![quote! { #ident.as_ptr() }],
         AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => vec![quote! { #ident }],
         AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => vec![quote! { #ident.as_raw() }],

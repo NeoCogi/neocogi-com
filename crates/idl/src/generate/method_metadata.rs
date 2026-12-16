@@ -98,7 +98,7 @@ fn parameter_type(graph: &Generation<'_>, module: &ResolvedModule, parameter: &c
         ParameterPassing::MutableBorrow => quote! { MutableBorrowedInterface },
         ParameterPassing::ConsumingBox => quote! { ExclusiveObject },
         ParameterPassing::OwnerBorrow(source) => {
-            let kind = format_ident!("{}", source.descriptor());
+            let kind = format_ident!("{}", source.metadata_variant());
             quote! { #kind }
         }
     };

@@ -957,7 +957,7 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   Other results initialize an output slot on success.
 - The bundled `neocogi.lang` `ComOption<T>` and `ComResult<T, E>` use the
   generic Rust types defined in Core. The bound declarations supply the closed
-  nominal metadata and native value descriptors. At method roots,
+  nominal identities and local value metadata. At method roots,
   `ComOption<T>` can also declare optional COM slots. See
   [interface borrows and method results](#interface-borrows-and-method-results).
 - `usize`, `isize`, arbitrary Rust references and layouts are not IDL wire types.
@@ -1052,7 +1052,7 @@ The checked marker therefore selects both representations, even if a facade
 also exposes an unrelated old `BaseVTable` or `BaseWrapper` convenience name.
 Each direct base implementation's `with_identity` constructor must produce the
 vtable type associated with the checked marker. The resolved ancestry supplies
-each inherited descriptor and implementation entry through the same direct parent
+each inherited identity and implementation entry through the same direct parent
 and index. Those entries must agree on the complete interface identity.
 Public trait/Abi/VTable/VtblFor/Wrapper names remain available. No extra query,
 reference-count operation, core/compiler dependency or runtime graph is added.
@@ -1112,7 +1112,7 @@ from every contract build.
 The build helper also resolves and hashes the complete typed module graph once.
 It derives a declaration-scoped signature from that fingerprint and each
 declaration ID, then embeds the final 32 bytes directly in generated Rust. This
-keeps distinct structs and enums distinguishable in typed descriptors while
+keeps distinct structs and enums distinguishable in local metadata while
 making the exact module revision the compatibility unit. rustc still compiles
 the generated layouts and typed metadata. Nominal declaration hashes are not
 recomputed. Intrinsic arrays derive a constant-size const digest from an existing
@@ -1400,8 +1400,8 @@ Exclusive objects use `ownership = exclusive`; shared services use the default
 shared policy. Keep event receivers in explicit private fields initialized by
 ordinary interface methods. Read the IID and ABI signature from
 `<Marker as ComInterface>::INTERFACE_ID.iid` and
-`<Marker as ComInterface>::INTERFACE_ID.abi_signature`. The native
-`INTERFACE_DESCRIPTOR` reads both fields from the same identity. Low-level
+`<Marker as ComInterface>::INTERFACE_ID.abi_signature`. The derived-first
+`INTERFACE_CHAIN` contains those exact identity pairs. Low-level
 handwritten `ComInterface` implementations must match the signed `THREADING`
 value with the marker's Rust auto traits and its supported source bounds.
 Remove contract registration and `MODULE` imports, and rebuild against runtime
@@ -1431,8 +1431,8 @@ interface signature in distinct variants. Enum metadata preserves storage
 width and signedness for fieldless enums and flags, and distinguishes unit,
 tuple and named payloads for tagged enums.
 The method types also distinguish borrowed values, borrowed text, borrowed
-interfaces and exclusive owners. Physical interface descriptors define native
-ABI compatibility.
+interfaces and exclusive owners. The native ABI version and the exact interface
+identities govern call compatibility.
 
 Local interface records hold `qualified_name: &'static str`, an
 `InterfaceIdentity` containing the IID and required `&'static [u8; 32]` signature,
@@ -1449,7 +1449,7 @@ itself; IUnknown is supplied separately by object construction. Methods remain
 base-first and retain their bound supplying scopes. Each row provides
 `declaring_iid` and the zero-based `declaration_ordinal` among methods written on
 that interface. Look up its full signed identity in `chain` by IID. The ordinal
-describes declaration order. Physical interface descriptors define native slots.
+describes declaration order. The generated C-compatible vtable defines native slots.
 Generation rejects repeated IIDs with different signatures before deduplicating
 them. Full generated-chain
 comparisons protect agreement with physical projection order.

@@ -98,6 +98,6 @@ be forwarded. The nested caller validates every reported element before its
 count reaches the outer thunk.
 
 The built-in `INcBytes` and `INcString` exact-range byte-copy methods retain
-their three-argument pointer protocol and descriptor category. They never read
+their three-argument pointer protocol. They never read
 old bytes, contain no restricted native elements, and are independent of the
 removed generic mutable buffer. See [development ABI](../abi.md).

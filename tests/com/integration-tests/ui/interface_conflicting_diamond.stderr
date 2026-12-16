@@ -12,8 +12,8 @@ note: inside `neocogi_com_sdk::__nc_count_object_interfaces`
 note: inside `neocogi_com::metadata::interface_table::seen_in_earlier_roots`
   --> $WORKSPACE/crates/core/src/metadata/interface_table.rs
    |
-   |             if same_identity(&current, &descriptor_identity(chains[earlier][index])) {
-   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |             if same_identity(&current, &chains[earlier][index]) {
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `neocogi_com::metadata::interface_table::same_identity`
   --> $RUST/core/src/panic.rs
    |

@@ -62,12 +62,12 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         quote! { #binding: #ty }
     });
     let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
-    let wire_arguments = method.args.iter().flat_map(|argument| safe_vtable_call_args(argument));
+    let wire_arguments = method.args.iter().flat_map(safe_vtable_call_args);
     let docs = &method.doc_attrs;
     let moves = method
         .args
         .iter()
-        .filter(|arg| matches!(arg.kind, super::AbiArgKind::ComBox { .. }))
+        .filter(|arg| matches!(arg.kind, super::AbiArgKind::ComBox))
         .flat_map(|arg| crate::codegen::method_docs::safe_arg_docs(arg, nc));
     let checked = quote! {
         #(#preparation)*

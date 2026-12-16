@@ -7,8 +7,8 @@
 //!
 //! Records and their references stay inside the binary that defines them. A
 //! domain may copy their contents into its own transport format; these Rust
-//! structs are not a cross-library ABI. Physical descriptors and signatures
-//! remain responsible for COM call compatibility. This module stores no global
+//! structs are not a cross-library ABI. Calls use typed vtables and exact
+//! interface identities. This module stores no global
 //! runtime registry. Each generated module supplies its own names and callable
 //! identities, and application policy belongs to the consumer.
 //!
@@ -17,7 +17,7 @@
 //! recursive declarations can refer to one another during constant evaluation.
 //! Only the logical schema of these values contributes to the saved class ID.
 
-use crate::{NcAbiReceiver, NcGuid};
+use crate::NcGuid;
 pub use neocogi_com::ScalarType;
 
 /// Declared field type. Named references may link to their static definition.
@@ -323,6 +323,15 @@ pub struct ParameterMetadata {
     pub name: &'static str,
     /// Semantic argument shape independent of its physical pointer/count slots.
     pub ty: MethodType,
+}
+
+/// Borrowing permission required by one generated COM method.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NcAbiReceiver {
+    /// The method receives `&self` and may overlap other shared calls.
+    Shared,
+    /// The method receives `&mut self` and requires exclusive object access.
+    Mutable,
 }
 
 /// Ordinary method introspection, including inherited methods once per interface identity.

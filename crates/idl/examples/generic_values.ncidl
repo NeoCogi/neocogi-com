@@ -42,7 +42,7 @@ interface IValues {
     fn flags(&self, values: &[ComOption<bool>]) -> u32;
     /// An application error is one possible successful output of this call.
     fn outcome(&self, reply: ComResult<ComOption<u32>, Status>) -> ComResult<ComOption<u32>, Status>;
-    /// Counted buffers retain the declaration descriptor through fixed arrays.
+    /// Counted buffers retain the declaration identity through fixed arrays.
     fn outcomes(&self, values: &[[ComResult<ComOption<u32>, Status>; 2]]) -> u32;
     fn select(&self, mode: u32) -> Selection<ComArc<IToken>>;
     fn select_again(&self, mode: u32) -> Selection<ComArc<IToken>>;

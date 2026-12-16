@@ -99,17 +99,14 @@ mod exclusive_tests {
         assert_eq!(other.value(), Ok(57));
         parent.remove().unwrap();
         assert!(matches!(parent.child(), Ok(ComOption::None)));
-        for (descriptor, expected) in [
-            (&FactoryAbi::METHOD_DESCRIPTORS[0], "com_box_out"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[0], "com_box_in"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[1], "tagged_borrow_out"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[2], "tagged_borrow_out"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[3], "tagged_borrow_in"),
-        ] {
-            // SAFETY: generated static descriptors have readable nested metadata.
-            let printed = unsafe { neocogi_com_sdk::format_method_signature(descriptor) }.unwrap();
-            assert!(printed.contains(expected), "{printed}");
-        }
+        use neocogi_com_sdk::idl_metadata::MethodType;
+        let owner = MethodType::ExclusiveObject(IValueAbi::IDL_INTERFACE.identity.iid);
+        assert_eq!(FactoryAbi::IDL_INTERFACE.methods[0].returns, owner);
+        let methods = IContainerAbi::IDL_INTERFACE.methods;
+        assert_eq!(methods[0].parameters[0].ty, owner);
+        assert!(matches!(methods[1].returns, MethodType::TaggedBorrowResult(_)));
+        assert!(matches!(methods[2].returns, MethodType::TaggedBorrowResult(_)));
+        assert!(matches!(methods[3].parameters[0].ty, MethodType::TaggedBorrow(_)));
     }
 
     /// The generated owned aggregate contains each box directly and keeps its

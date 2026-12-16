@@ -309,12 +309,15 @@ mod tests {
         );
         check(status[0]);
         check(result[0]);
-        // SAFETY: generated descriptors and names are immutable static storage.
-        let text = unsafe { format_method_signature(&IArgumentsAbi::METHOD_DESCRIPTORS[1]) }.unwrap();
-        assert_eq!(
-            text,
-            "scalars(this: value<u32>, object: value<u32>, result: value<u32>, status: value<u32>) -> out<u32> status"
-        );
+        use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType, ValueType};
+        let scalars = IArgumentsAbi::IDL_INTERFACE.methods[1];
+        assert_eq!(scalars.name, "scalars");
+        let word = MethodType::Value(ValueType::Scalar(ScalarType::U32));
+        assert_eq!(scalars.returns, word);
+        assert_eq!(scalars.parameters.len(), 4);
+        for (parameter, name) in scalars.parameters.iter().zip(["this", "object", "result", "status"]) {
+            assert_eq!((parameter.name, parameter.ty), (name, word));
+        }
     }
 }
 
@@ -421,10 +424,10 @@ mod semantic_primitive_shadow {
     /// Independent primitive expectations accompany an actual generated ABI call.
     #[test]
     fn idl_u32_keeps_identity_and_physical_abi() {
-        use neocogi_com_sdk::{ComInterface, NC_ABI_TYPE_U32};
+        use neocogi_com_sdk::{ComInterface, idl_metadata::{MethodType, ScalarType, ValueType}};
         assert_eq!(IShadowAbi::INTERFACE_ID, super::support_shadow::IShadowAbi::INTERFACE_ID);
         assert_eq!(ABI_FINGERPRINT, super::support_shadow::ABI_FINGERPRINT);
-        assert_eq!(IShadowAbi::METHOD_DESCRIPTORS[0].returns.ty.tag, NC_ABI_TYPE_U32);
+        assert_eq!(IShadowAbi::IDL_INTERFACE.methods[0].returns, MethodType::Value(ValueType::Scalar(ScalarType::U32)));
         let echo = ::neocogi_com_sdk::ComArc::<IShadowAbi>::new(Echo);
         let result: ::core::primitive::u32 = echo.echo(0xf000_0049, true).unwrap();
         assert_eq!(result, 0xf000_005a);
@@ -486,31 +489,19 @@ mod primitive_shadow {
                 let byte: p::u8 = empty.empty;
                 assert_eq!(byte, 0);
                 assert_eq!(::core::mem::size_of_val(&empty), 1);
-                assert_eq!(IPrimitivesAbi::METHOD_DESCRIPTORS.len(), 14);
-                let tags = [NC_ABI_TYPE_BOOL, NC_ABI_TYPE_I8, NC_ABI_TYPE_I16, NC_ABI_TYPE_I32,
-                    NC_ABI_TYPE_I64, NC_ABI_TYPE_U8, NC_ABI_TYPE_U16, NC_ABI_TYPE_U32,
-                    NC_ABI_TYPE_U64, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64];
-                for (method, expected) in IPrimitivesAbi::METHOD_DESCRIPTORS.iter().zip(tags) {
-                    assert_eq!(method.param_count, 1);
-                    // SAFETY: this generated static descriptor has one permanent parameter.
-                    let parameter = unsafe { &*method.params };
-                    assert_eq!(parameter.ty.tag, expected);
-                    assert_eq!(parameter.passing.tag, NC_ABI_PASSING_VALUE);
-                    assert_eq!(method.returns.ty.tag, expected);
-                    assert_eq!(method.returns.passing.tag, NC_ABI_PASSING_OUT);
+                use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType as S, ValueType};
+                let methods = IPrimitivesAbi::IDL_INTERFACE.methods;
+                assert_eq!(methods.len(), 14);
+                let scalars = [S::Bool, S::I8, S::I16, S::I32, S::I64, S::U8, S::U16, S::U32, S::U64, S::F32, S::F64];
+                for (method, scalar) in methods.iter().zip(scalars) {
+                    let [parameter] = method.parameters else { panic!("one scalar") };
+                    let expected = MethodType::Value(ValueType::Scalar(scalar));
+                    assert_eq!((parameter.ty, method.returns), (expected, expected));
                 }
-                let buffers = &IPrimitivesAbi::METHOD_DESCRIPTORS[11];
-                assert_eq!(buffers.param_count, 3);
-                // SAFETY: the generated static descriptor declares three permanent parameters.
-                let parameters = unsafe { ::core::slice::from_raw_parts(buffers.params, 3) };
-                for (parameter, kind, passing) in [
-                    (&parameters[0], NC_ABI_TYPE_U8, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET),
-                    (&parameters[1], NC_ABI_TYPE_BOOL, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET),
-                    (&parameters[2], NC_ABI_TYPE_BOOL, NC_ABI_PASSING_OUTPUT_BUFFER),
-                ] {
-                    assert_eq!(parameter.ty.tag, kind);
-                    assert_eq!(parameter.passing.tag, passing);
-                }
+                let [text, input, output] = methods[11].parameters else { panic!("expected three buffers") };
+                assert_eq!(text.ty, MethodType::BorrowedText);
+                assert_eq!(input.ty, MethodType::InputBuffer(ValueType::Scalar(S::Bool)));
+                assert_eq!(output.ty, MethodType::OutputBuffer(ValueType::Scalar(S::Bool)));
                 let echo = ::neocogi_com_sdk::ComArc::<IPrimitivesAbi>::new(Echo);
                 assert!(echo.boolean(true).unwrap());
                 assert_eq!(echo.signed_byte(-101).unwrap(), -101);

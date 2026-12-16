@@ -40,6 +40,15 @@ fn persistable_exposes_only_the_declared_writer() {
     let peer = crate::generate_rust(&graph, module).unwrap();
     for (kind, source) in [("bootstrap", bootstrap), ("peer", peer)] {
         let file = syn::parse_file(&source).unwrap();
+        // Neither generator should publish a second, native description of the methods.
+        for item in &file.items {
+            let syn::Item::Impl(block) = item else { continue };
+            for member in &block.items {
+                let syn::ImplItem::Const(constant) = member else { continue };
+                let name = &constant.ident;
+                assert!(name != "METHOD_DESCRIPTORS" && name != "INTERFACE_DESCRIPTOR", "{kind} emitted {name}");
+            }
+        }
         let mut traits = file.items.iter().filter_map(|item| match item {
             syn::Item::Trait(item) if item.ident == "IPersistable" => Some(item),
             _ => None,

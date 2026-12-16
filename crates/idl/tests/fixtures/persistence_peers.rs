@@ -148,10 +148,11 @@ fn persistable_has_one_native_write_slot() {
     let _: unsafe extern "C" fn(*mut c_void, ComRaw<builtin::IObjectWriterAbi>) -> NcStatus = builtin::IPersistableVtblFor::<Builtin>::VTABLE.write;
     let _: unsafe extern "C" fn(*mut c_void, ComRaw<peer::IObjectWriterAbi>) -> NcStatus = peer::IPersistableVtblFor::<Fresh>::VTABLE.write;
     assert_eq!(builtin::IPersistableAbi::INTERFACE_ID, peer::IPersistableAbi::INTERFACE_ID);
-    for [method] in [builtin::IPersistableAbi::METHOD_DESCRIPTORS, peer::IPersistableAbi::METHOD_DESCRIPTORS] {
-        // SAFETY: Both generated descriptors refer to immutable static strings in this executable.
-        assert_eq!(unsafe { method.name.as_str() }.unwrap(), "write");
-    }
+    let chain: [neocogi_com_sdk::NcInterfaceId; 1] = [builtin::IPersistableAbi::INTERFACE_ID];
+    assert_eq!(builtin::IPersistableAbi::INTERFACE_CHAIN, chain);
+    assert_eq!(peer::IPersistableAbi::INTERFACE_CHAIN, chain);
+    let [method] = peer::IPersistableAbi::IDL_INTERFACE.methods else { panic!("one writer slot") };
+    assert_eq!(method.name, "write");
 }
 
 #[test]

@@ -32,7 +32,7 @@ pub struct DeclarationIdentity {
     ///
     /// The module fingerprint makes every transitive contract change visible,
     /// while the declaration ID keeps distinct value types distinguishable in
-    /// generated method and field descriptors.
+    /// local method and field metadata.
     pub abi_signature: [u8; 32],
     /// Build-only proof of the generated Rust binding.
     pub(crate) rust_binding: [u8; 32],
@@ -2797,7 +2797,7 @@ pub(crate) fn derive_declaration_id(qualified_name: &str) -> NcGuid {
 /// exact at module granularity, so every declaration signature must reject a
 /// peer compiled against any other transitive revision. The declaration ID
 /// prevents two aggregates in that same revision from collapsing to one type
-/// identity in runtime descriptors.
+/// identity in generated bindings.
 fn derive_declaration_signature(module_fingerprint: [u8; 32], declaration_id: NcGuid) -> [u8; 32] {
     let mut preimage = Vec::with_capacity(80);
     preimage.extend_from_slice(b"neocogi-idl:declaration-abi\0");

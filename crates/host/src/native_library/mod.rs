@@ -3,7 +3,7 @@
 //! Conditional modules wrap Unix `dlopen`, Windows `LoadLibraryExW`, or a clear
 //! unsupported-platform error behind one `DynamicLibrary` API. Loaded plugin
 //! handles are pinned for the process lifetime because native COM vtables
-//! and type descriptors remain embedded in their code and data segments.
+//! and plugin descriptors remain embedded in their code and data segments.
 //!
 //! Each target implementation owns opening and symbol lookup.
 

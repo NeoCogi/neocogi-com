@@ -89,7 +89,7 @@ acquisition; exact interface signatures additionally select the callable contrac
 ## Compilation, queries, and borrowed inherited methods
 
 The bound IDL graph determines derived-first projection order. For each
-distinct IID, the first authored parent supplies the descriptor and the
+distinct IID, the first authored parent supplies the identity and the
 corresponding typed vtable entry by index. Conflicting ABI signatures are
 rejected before an IID is reused. Direct parent indices let a downstream
 module use inherited entries without naming transitive Rust dependencies.
@@ -107,8 +107,8 @@ Only the compact static vtable-pointer array reaches ordinary runtime
 dispatch. General discovery scans the exact identities already in those tables.
 The implementation places `IUnknown` at index zero. Generated interface tables
 take that entry from their implementation module during construction.
-Inspection retains the descriptor ancestry and associated descriptions when
-explicitly requested.
+Each generated `INTERFACE_CHAIN` stores exact `NcInterfaceId` values for
+compile-time ancestry checks, independently of local inspection data.
 
 Shared selection returns only a method table and leaves ownership unchanged.
 An absent IID returns `NC_E_NOINTERFACE`. A matching IID with a different
@@ -153,10 +153,9 @@ owned rejection cleanup, borrowed acquisition and the two raw identity authoriti
 Local shared promotion returns one Rust result, acquiring a strong owner before
 lookup and releasing it on failure; no foreign callback result is being rechecked.
 
-Explicit interface metadata exposes physical method descriptors and exact
-signatures. Ordinary construction and dispatch need not retain their descriptive
-names. The [release-link regression](../../tests/com/integration-tests/projection_metadata.rs)
-checks ordinary dispatch and explicit descriptor inspection separately. The
+The Rust `IDL_INTERFACE` constant describes methods and their declaring
+interfaces locally. Ordinary construction and dispatch need no schema strings. The [release-link regression](../../tests/com/integration-tests/projection_metadata.rs)
+checks ordinary dispatch and explicit Rust inspection separately. The
 [source metadata contract](RECURSIVE_VALUE_CONTRACT.md#com-inspection-graph)
 describes the local Rust value graph and its consumers.
 

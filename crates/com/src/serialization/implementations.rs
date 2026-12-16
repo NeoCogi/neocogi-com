@@ -119,7 +119,7 @@ const _: () = {
     where
         __NcImplementation: IDeserializer + crate::ComExclusiveObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -1412,7 +1412,7 @@ const _: () = {
     where
         __NcImplementation: ISerializationDiagnostics + crate::ComObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -1660,7 +1660,7 @@ const _: () = {
     where
         __NcImplementation: ISerializationFormat + crate::ComObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -1891,7 +1891,7 @@ const _: () = {
     where
         __NcImplementation: ISerializationOutput + crate::ComObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -2062,7 +2062,7 @@ const _: () = {
     where
         __NcImplementation: ISerializationPlugin + crate::ComObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -2216,7 +2216,7 @@ const _: () = {
     where
         __NcImplementation: ISerializationSequenceAssembly + crate::ComExclusiveObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -2474,7 +2474,7 @@ const _: () = {
     where
         __NcImplementation: ISerializer + crate::ComExclusiveObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,

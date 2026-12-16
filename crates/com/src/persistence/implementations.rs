@@ -19,7 +19,7 @@ const _: () = {
     where
         __NcImplementation: IObjectReader + crate::ComExclusiveObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -263,7 +263,7 @@ const _: () = {
     where
         __NcImplementation: IObjectWriter + crate::ComExclusiveObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -463,7 +463,7 @@ const _: () = {
     where
         __NcImplementation: IPersistable + crate::ComObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,
@@ -551,7 +551,7 @@ const _: () = {
     where
         __NcImplementation: IWeakAssignment + crate::ComObject,
     {
-        /// Distinct interface entries in the canonical metadata order.
+        /// Distinct interface entries in the identity chain order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
             __NcImplementation,

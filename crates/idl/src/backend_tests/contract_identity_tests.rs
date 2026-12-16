@@ -90,8 +90,7 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
 
             let identity = legacy::clock::ClockAbi::INTERFACE_ID;
             assert_eq!(identity, plain::clock::ClockAbi::INTERFACE_ID);
-            let descriptor = legacy::clock::ClockAbi::INTERFACE_DESCRIPTOR;
-            assert_eq!(identity, NcInterfaceId::new(descriptor.interface_id, descriptor.abi_signature));
+            assert_eq!(legacy::clock::ClockAbi::INTERFACE_CHAIN, [identity]);
             let reflected = legacy::clock::ClockAbi::IDL_INTERFACE.identity;
             assert_eq!(identity, NcInterfaceId::new(reflected.iid, NcAbiDigest::from_static(reflected.abi_signature)));
             // SAFETY: the queried owner keeps its exact vtable and identity live.

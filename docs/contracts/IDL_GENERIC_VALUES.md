@@ -62,7 +62,7 @@ recognize bundled source dependencies; no `neocogi-lang-contracts` package or
 
 Each closed instance has a declaration GUID, an ABI signature, and the
 reflected enum variants. Any generated alias designates the actual Core type
-with the resolved payload types. Method descriptors use the resolved declaration
+with the resolved payload types. Local method metadata uses the resolved declaration
 even when multiple IDL names share a Rust type. The Rust binding proof records
 the selected constructor and its payload bindings.
 
@@ -299,7 +299,7 @@ bytes, not the argument list. Generated documentation therefore names the full
 closed IDL type beside the Rust declaration. Use that comment or the generated
 typed IDL metadata to interpret the name. This differs from Cargo `links` names,
 whose hex suffix directly encodes the exact dotted module name and is reversible.
-Neither presentation rule changes runtime/descriptor ABI v4.
+Both presentation rules preserve the native ABI v4 contract.
 
 A canonical name denotes one semantic contract in a resolved graph. Authored
 declarations cannot impersonate a closed specialization's canonical name, even

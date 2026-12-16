@@ -303,7 +303,7 @@ pub struct IObjectReaderWrapper {
 }
 unsafe impl crate::ComRustInterface for IObjectReaderAbi {
     type Wrapper = IObjectReaderWrapper;
-    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
+    const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe { &*(::core::ptr::from_ref(pointer) as *const IObjectReaderWrapper) }
     }
@@ -448,93 +448,10 @@ const _: () = {
     }
 };
 impl IObjectReaderAbi {
-    ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("read_arc"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::ComArcOut,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_interface(
-                    <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("read_box"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::ComBoxOut,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_interface(
-                    <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("read_weak_into"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("assignment"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::SharedOwnerBorrow,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_interface(
-                        <self::IWeakAssignmentAbi as crate::ComInterface>::INTERFACE_ID,
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("construction_context"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::TaggedSharedOwnerOut,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::NcAbiType::Aggregate(
-                        crate::NcAbiDigest::from_static(
-                            b"\x93\x1F\xDE:$+otU\x0EGB\xF9(\xF7\xAF\xB3\xC9\xF6\xAE\xEAR\xDA\x1D\xE4\x92\xE3D\xAE\xF6{g",
-                        ),
-                    ),
-                ),
-            },
-        },
-    ];
-    ///Static ABI descriptor for this interface.
-    pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
-        qualified_name: crate::NcStaticUtf8::from_static(
-            "neocogi.com.persistence.IObjectReader",
-        ),
-        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
-        base: <crate::serialization::IDeserializerAbi as crate::ComInterface>::INTERFACE_ID,
-        method_count: 4u32,
-        methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-    };
     /// Distinct projections in derived-first, declared-parent order.
     /// Shared ancestors occur once; repeated identities must have the same ABI.
-    pub const INTERFACE_CHAIN: [&'static crate::NcInterfaceDescriptor; 2usize] = [
-        &Self::INTERFACE_DESCRIPTOR,
+    pub const INTERFACE_CHAIN: [crate::NcInterfaceId; 2usize] = [
+        <Self as crate::ComInterface>::INTERFACE_ID,
         crate::serialization::IDeserializerAbi::INTERFACE_CHAIN[0usize],
     ];
 }
@@ -670,7 +587,7 @@ pub struct IObjectWriterWrapper {
 }
 unsafe impl crate::ComRustInterface for IObjectWriterAbi {
     type Wrapper = IObjectWriterWrapper;
-    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
+    const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe { &*(::core::ptr::from_ref(pointer) as *const IObjectWriterWrapper) }
     }
@@ -782,93 +699,10 @@ const _: () = {
     }
 };
 impl IObjectWriterAbi {
-    ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("write_arc"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("source"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::SharedOwnerBorrow,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_interface(
-                        <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("write_weak"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("source"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::WeakOwnerBorrow,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_interface(
-                        <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("write_box"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("source"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::BoxedOwnerBorrow,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_interface(
-                        <self::IPersistableAbi as crate::ComInterface>::INTERFACE_ID,
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-    ];
-    ///Static ABI descriptor for this interface.
-    pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
-        qualified_name: crate::NcStaticUtf8::from_static(
-            "neocogi.com.persistence.IObjectWriter",
-        ),
-        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
-        base: <crate::serialization::ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
-        method_count: 3u32,
-        methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-    };
     /// Distinct projections in derived-first, declared-parent order.
     /// Shared ancestors occur once; repeated identities must have the same ABI.
-    pub const INTERFACE_CHAIN: [&'static crate::NcInterfaceDescriptor; 2usize] = [
-        &Self::INTERFACE_DESCRIPTOR,
+    pub const INTERFACE_CHAIN: [crate::NcInterfaceId; 2usize] = [
+        <Self as crate::ComInterface>::INTERFACE_ID,
         crate::serialization::ISerializerAbi::INTERFACE_CHAIN[0usize],
     ];
 }
@@ -948,7 +782,7 @@ pub struct IPersistableWrapper {
 }
 unsafe impl crate::ComRustInterface for IPersistableAbi {
     type Wrapper = IPersistableWrapper;
-    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
+    const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe { &*(::core::ptr::from_ref(pointer) as *const IPersistableWrapper) }
     }
@@ -992,47 +826,10 @@ const _: () = {
     }
 };
 impl IPersistableAbi {
-    ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("write"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("writer"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::ComMut,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_interface(
-                        <self::IObjectWriterAbi as crate::ComInterface>::INTERFACE_ID,
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-    ];
-    ///Static ABI descriptor for this interface.
-    pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
-        qualified_name: crate::NcStaticUtf8::from_static(
-            "neocogi.com.persistence.IPersistable",
-        ),
-        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
-        base: crate::NcInterfaceId::NONE,
-        method_count: 1u32,
-        methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-    };
     /// Distinct projections in derived-first, declared-parent order.
     /// Shared ancestors occur once; repeated identities must have the same ABI.
-    pub const INTERFACE_CHAIN: [&'static crate::NcInterfaceDescriptor; 1usize] = [
-        &Self::INTERFACE_DESCRIPTOR,
+    pub const INTERFACE_CHAIN: [crate::NcInterfaceId; 1usize] = [
+        <Self as crate::ComInterface>::INTERFACE_ID,
     ];
 }
 impl IPersistableAbi {
@@ -1111,7 +908,7 @@ pub struct IWeakAssignmentWrapper {
 }
 unsafe impl crate::ComRustInterface for IWeakAssignmentAbi {
     type Wrapper = IWeakAssignmentWrapper;
-    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
+    const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe { &*(::core::ptr::from_ref(pointer) as *const IWeakAssignmentWrapper) }
     }
@@ -1155,47 +952,10 @@ const _: () = {
     }
 };
 impl IWeakAssignmentAbi {
-    ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("assign"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("target"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::SharedOwnerBorrow,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_interface(
-                        <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-    ];
-    ///Static ABI descriptor for this interface.
-    pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
-        interface_id: <Self as crate::ComInterface>::INTERFACE_ID.iid,
-        qualified_name: crate::NcStaticUtf8::from_static(
-            "neocogi.com.persistence.IWeakAssignment",
-        ),
-        abi_signature: <Self as crate::ComInterface>::INTERFACE_ID.abi_signature,
-        base: crate::NcInterfaceId::NONE,
-        method_count: 1u32,
-        methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-    };
     /// Distinct projections in derived-first, declared-parent order.
     /// Shared ancestors occur once; repeated identities must have the same ABI.
-    pub const INTERFACE_CHAIN: [&'static crate::NcInterfaceDescriptor; 1usize] = [
-        &Self::INTERFACE_DESCRIPTOR,
+    pub const INTERFACE_CHAIN: [crate::NcInterfaceId; 1usize] = [
+        <Self as crate::ComInterface>::INTERFACE_ID,
     ];
 }
 impl IWeakAssignmentAbi {

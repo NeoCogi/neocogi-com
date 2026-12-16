@@ -10,6 +10,24 @@ uses ABI v3. SDK `0.3.0` uses ABI v2.
 | Plugin discovery | `nc_get_plugin_descriptor_v3` | `nc_get_plugin_descriptor` |
 | Service and metadata records | `NcHostApiV3`, `NcPluginApiV3`, other `V3` records | `NcHostApi`, `NcPluginApi`, and other unsuffixed records |
 
+### Migrating earlier v4 WIP bindings
+
+Regenerate every consumer that uses `INTERFACE_DESCRIPTOR` or
+`METHOD_DESCRIPTORS`. Native method, parameter, return, type and passing
+descriptions and their public tags have been removed. Native clients must
+know their own method declarations. The plugin getter and host inspection
+API still expose the root factory's exact identity.
+
+In Rust, read `ComInterface::INTERFACE_ID` for one interface and
+`INTERFACE_CHAIN` for its ordered `NcInterfaceId` values. Use `IDL_INTERFACE`
+and `IDL_TYPE` for local inspection where generated. Read method names and
+types directly instead of calling `format_method_signature`. The SDK still
+exports `NcAbiReceiver` for local inspection. Its Core export and integer
+conversions are gone. `NcAbiType` describes copied values only. Unit retains
+its aggregate identity. Use `AbiType::ABI_TYPE` for fixed array identities.
+
+### Rebuild and load
+
 Rebuild the host, plugins, compiler and generated bindings from the same SDK
 revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and

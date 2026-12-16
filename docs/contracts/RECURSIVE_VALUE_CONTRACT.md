@@ -520,8 +520,11 @@ Intrinsic array ABI identity is SHA-256 of the 16 ASCII bytes `neocogi.array:v1`
 u32 element ABI tag, a little-endian u64 length, and a 32-byte element aggregate
 digest (all zero for a scalar). Nested arrays contribute their existing digest.
 This small const calculation shares SHA-256 with the IDL compiler; it does not
-walk or retain declaration schemas. Existing method descriptors keep their
-layout and store the resulting aggregate identity. IDL inspection retains the
+walk or retain declaration schemas. The fixed array element codes are
+`0x01` for Boolean, `0x02` through `0x06` for u8, u16, u32, u64 and usize,
+`0x07` through `0x0b` for i8, i16, i32, i64 and isize, `0x0c` and `0x0d` for
+f32 and f64, `0x0e` for GUID, `0x0f` for status and `0x11` for aggregates.
+Unit and nested arrays use the aggregate code. IDL inspection retains the
 actual array element shape and count separately.
 
 The [generic value guide](IDL_GENERIC_VALUES.md) specifies bundled library lookup,

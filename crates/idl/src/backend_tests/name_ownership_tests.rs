@@ -838,9 +838,9 @@ fn core_support_cannot_be_replaced_by_application_traits_or_macros() {
                 ::core::assert_eq!(neocogi_com_sdk::encode_inline(&Flags::from_raw(4)).unwrap_err(), neocogi_com_sdk::NC_E_INVALID_TAG);
                 let decoded = unsafe {{ <Flags as neocogi_com_sdk::ComValue>::decode_value(&3, &mut neocogi_com_sdk::ValueBudget::default()) }}.unwrap();
                 ::core::assert_eq!(decoded.raw(), 3);
-                let method = IValueAbi::METHOD_DESCRIPTORS[0];
-                ::core::assert_eq!(unsafe {{ method.name.as_str() }}.unwrap(), "echo");
-                ::core::assert_eq!(unsafe {{ (*method.params).name.as_str() }}.unwrap(), "value");
+                let method = IValueAbi::IDL_INTERFACE.methods[0];
+                ::core::assert_eq!(method.name, "echo");
+                ::core::assert_eq!(method.parameters[0].name, "value");
                 let owner = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Object);
                 ::core::assert_eq!(owner.echo(73).unwrap(), 73);
             }}

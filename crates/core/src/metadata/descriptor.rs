@@ -1,45 +1,7 @@
-//! Physical C-compatible interface metadata records.
-//!
-//! The structures in this module form the immutable pointer graph returned by
-//! generated interface descriptions: methods, parameters, return contracts,
-//! and static text. Accessor methods
-//! validate null/count shapes before turning raw arrays into borrowed Rust views.
-//!
-//! Descriptor graphs are immutable, library-owned metadata. Relationships use
-//! pointer/count pairs so hosts can inspect them without sharing Rust
-//! allocation ownership. Accessors validate local shape such as null/count
-//! consistency, but callers remain responsible for keeping the exporting
-//! module loaded for every returned borrow.
+//! Native plugin records for static text and hard dependency identities.
 
-use super::contract::{NcAbiPassingDescriptor, NcAbiTypeDescriptor, NcInterfaceId};
 use crate::guid::NcGuid;
-use crate::abi_digest::NcAbiDigest;
 use crate::status::{NC_E_INVALID_ARG, NC_E_POINTER, NcStatus};
-
-/// C-stable typed ABI descriptor for one method parameter.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct NcMethodParamDescriptor {
-    /// Static parameter name metadata for diagnostics.
-    pub name: NcStaticUtf8,
-    /// ABI passing mode for this parameter.
-    pub passing: NcAbiPassingDescriptor,
-    /// ABI type for this parameter.
-    pub ty: NcAbiTypeDescriptor,
-}
-
-// SAFETY: Parameter descriptors are immutable static metadata.
-unsafe impl Sync for NcMethodParamDescriptor {}
-
-/// C-stable typed ABI descriptor for one method success return value.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct NcMethodReturnDescriptor {
-    /// ABI passing mode for this return.
-    pub passing: NcAbiPassingDescriptor,
-    /// ABI type for this return.
-    pub ty: NcAbiTypeDescriptor,
-}
 
 /// Static UTF-8 metadata stored in descriptor tables.
 ///
@@ -141,110 +103,6 @@ impl NcStaticUtf8 {
     }
 }
 
-/// Static descriptor for one ABI method.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct NcMethodDescriptor {
-    /// Static method name metadata.
-    pub name: NcStaticUtf8,
-    /// One of the `NC_ABI_RECEIVER_*` values describing Rust dispatch access.
-    pub receiver: u32,
-    /// Number of logical method parameters.
-    pub param_count: u32,
-    /// Pointer to `param_count` typed parameter descriptors.
-    pub params: *const NcMethodParamDescriptor,
-    /// Typed success-return descriptor.
-    pub returns: NcMethodReturnDescriptor,
-}
-
-// SAFETY: Method descriptors are immutable static metadata; pointer fields
-// reference other immutable metadata owned by the exporting component.
-unsafe impl Sync for NcMethodDescriptor {}
-
-/// Static descriptor for one ABI interface.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct NcInterfaceDescriptor {
-    /// Stable interface ID derived from `qualified_name`, except for `IUnknown`.
-    pub interface_id: NcGuid,
-    /// Normative qualified name from which `interface_id` is derived; the
-    /// built-in root interface uses the reserved name `IUnknown`.
-    pub qualified_name: NcStaticUtf8,
-    /// Precomputed validation signature for this interface declaration.
-    ///
-    /// The typed `methods` remain available for checking and diagnostics, while
-    /// compatibility compares this generator-owned identity byte-for-byte. The
-    /// signature incorporates the exact transitive IDL module revision.
-    pub abi_signature: NcAbiDigest,
-    /// Explicit generated base contract, or `NONE` for the implicit IUnknown root.
-    /// Methods below describe only the slots introduced by this interface.
-    pub base: NcInterfaceId,
-    /// Number of locally introduced method descriptors.
-    pub method_count: u32,
-    /// Pointer to `method_count` descriptors.
-    pub methods: *const NcMethodDescriptor,
-}
-
-// SAFETY: Interface descriptors are immutable static metadata; `methods` is a
-// read-only table that must remain live while the descriptor is exported.
-unsafe impl Sync for NcInterfaceDescriptor {}
-
-impl NcInterfaceDescriptor {
-    /// Borrows the normative qualified interface name.
-    ///
-    /// # Safety
-    ///
-    /// `self.qualified_name` must reference metadata that remains valid for the
-    /// returned lifetime.
-    pub unsafe fn qualified_name_str<'a>(&self) -> Result<&'a str, NcStatus> {
-        // SAFETY: The caller guarantees the interface descriptor and its
-        // static string metadata remain valid for the returned lifetime.
-        unsafe { self.qualified_name.as_str() }
-    }
-}
-
-impl NcInterfaceDescriptor {
-    /// Borrows the method descriptor slice.
-    ///
-    /// # Safety
-    ///
-    /// If `self.method_count != 0`, `self.methods` must point to
-    /// `self.method_count` descriptors that remain valid for the returned
-    /// lifetime.
-    pub unsafe fn methods<'a>(&self) -> Result<&'a [NcMethodDescriptor], NcStatus> {
-        if self.method_count == 0 {
-            return Ok(&[]);
-        }
-        if self.methods.is_null() {
-            return Err(NC_E_POINTER);
-        }
-        // SAFETY: The caller guarantees `methods` points to `method_count`
-        // descriptors valid for the returned lifetime; null/count was checked.
-        Ok(unsafe { core::slice::from_raw_parts(self.methods, self.method_count as usize) })
-    }
-}
-
-impl NcMethodDescriptor {
-    /// Borrows the parameter descriptor slice.
-    ///
-    /// # Safety
-    ///
-    /// If `self.param_count != 0`, `self.params` must point to
-    /// `self.param_count` descriptors that remain valid for the returned
-    /// lifetime.
-    pub unsafe fn params<'a>(&self) -> Result<&'a [NcMethodParamDescriptor], NcStatus> {
-        if self.param_count == 0 {
-            return Ok(&[]);
-        }
-        if self.params.is_null() {
-            return Err(NC_E_POINTER);
-        }
-        // SAFETY: The caller guarantees `params` points to `param_count`
-        // descriptors valid for the returned lifetime; null/count was checked.
-        Ok(unsafe { core::slice::from_raw_parts(self.params, self.param_count as usize) })
-    }
-}
-
 /// One hard neocogi-com-sdk plugin dependency.
 ///
 /// Dependency metadata is declarative. It names a plugin that must already be
@@ -259,11 +117,7 @@ pub struct NcPluginDependencyDescriptor {
 
 #[cfg(test)]
 mod tests {
-    use crate::{NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED, NcAbiReceiver, NcGuid};
-    use crate::{
-        NC_COM_ABI_VERSION, NcAbiDigest, NcAbiThreadingMode, NcInterfaceDescriptor, NcInterfaceId,
-        NcPluginDependencyDescriptor,
-    };
+    use crate::{NC_COM_ABI_VERSION, NcAbiDigest, NcAbiThreadingMode, NcGuid, NcInterfaceId, NcPluginDependencyDescriptor};
 
     #[test]
     fn native_abi_version_is_v4() {
@@ -334,38 +188,6 @@ mod tests {
             (SyncOnly, [true, false, false, true]),
         ] {
             assert_eq!([LocalOnly, Shared, SendOnly, SyncOnly].map(|required| mode.supports(required)), supported);
-        }
-    }
-
-    #[test]
-    fn receiver_modes_are_stable_and_checked() {
-        assert_eq!(NcAbiReceiver::Shared.as_raw(), NC_ABI_RECEIVER_SHARED);
-        assert_eq!(NcAbiReceiver::Mutable.as_raw(), NC_ABI_RECEIVER_MUTABLE);
-        assert_eq!(NcAbiReceiver::from_raw(2), None);
-    }
-
-    #[test]
-    fn interface_descriptor_c_layout_includes_qualified_name() {
-        #[cfg(target_pointer_width = "64")]
-        {
-            assert_eq!(core::mem::size_of::<NcInterfaceDescriptor>(), 80);
-            assert_eq!(core::mem::align_of::<NcInterfaceDescriptor>(), 8);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, interface_id), 0);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, qualified_name), 16);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, abi_signature), 32);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, method_count), 64);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, methods), 72);
-        }
-
-        #[cfg(target_pointer_width = "32")]
-        {
-            assert_eq!(core::mem::size_of::<NcInterfaceDescriptor>(), 56);
-            assert_eq!(core::mem::align_of::<NcInterfaceDescriptor>(), 4);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, interface_id), 0);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, qualified_name), 16);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, abi_signature), 24);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, method_count), 48);
-            assert_eq!(core::mem::offset_of!(NcInterfaceDescriptor, methods), 52);
         }
     }
 

@@ -32,7 +32,7 @@ pub unsafe trait ComRustInterface: ComInterface + Sized {
 
     /// This interface and its deduplicated, exact declared ancestry.
     #[doc(hidden)]
-    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor];
+    const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId];
 
     /// Reconstructs the concrete shared method facade from core-owned opaque storage.
     #[doc(hidden)]

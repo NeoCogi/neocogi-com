@@ -1,4 +1,4 @@
-//! Release-link regression for the descriptor graph previously retained by all objects.
+//! Release-link regression for explicit, binary-local IDL inspection.
 use std::{path::Path, process::Command};
 
 /// Builds and runs one inspection mode, returning its actual stripped executable.

@@ -305,7 +305,7 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
                 r#"
 {entry}
 use bridge::{{Branch, BranchAbi, Common, CommonAbi, Fixed, Service, ServiceAbi, ServiceVtblFor, Tail, TailAbi}};
-use neocogi_com_sdk::{{com_object, ComOption, ComRef, NcStatus}};
+use neocogi_com_sdk::{{com_object, ComInterface, ComOption, ComRef, NcStatus}};
 #[com_object(Service)] struct Source;
 impl Service for Source {{ fn read(&self) -> Result<Fixed, NcStatus> {{ Ok(Fixed {{ count: 40 }}) }} }}
 #[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComArc<ServiceAbi> }}
@@ -336,9 +336,7 @@ impl Client for Controller {{
     assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| Option::<ComRef<'_, ServiceAbi>>::from(source).unwrap().read().unwrap().count), Ok(40));
     assert_eq!(controller.query::<TailAbi>().unwrap().tail(), Ok(29));
     assert_eq!(controller.query::<BranchAbi>().unwrap().common(), Ok(11));
-    assert_eq!(ClientAbi::INTERFACE_CHAIN[3..].iter().map(|row| row.interface_id).collect::<Vec<_>>(), [
-        CommonAbi::INTERFACE_DESCRIPTOR.interface_id, BranchAbi::INTERFACE_DESCRIPTOR.interface_id, TailAbi::INTERFACE_DESCRIPTOR.interface_id
-    ]);
+    assert_eq!(ClientAbi::INTERFACE_CHAIN[3..], [CommonAbi::INTERFACE_ID, BranchAbi::INTERFACE_ID, TailAbi::INTERFACE_ID]);
     assert_eq!(controller.sum(Input {{ value: {combined} {{
         left: {wrapper} {{ fixed: Fixed {{ count: 10 }}, value: 3 }},
         right: {other} {{ fixed: Fixed {{ count: 20 }}, value: 9 }},

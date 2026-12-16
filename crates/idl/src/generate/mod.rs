@@ -214,7 +214,7 @@ impl<'a> Generation<'a> {
 /// Generated allocation-free interface contracts and their facade-owned implementations.
 /// This explicit bootstrap keeps core independent of its own compiler/backend.
 pub struct BootstrapBindings {
-    /// Module constants, implementation traits, raw ABI, wrappers and physical metadata.
+    /// Module constants, implementation traits, raw ABI, wrappers and interface identities.
     /// Support paths resolve to the crate that includes this half.
     pub abi: String,
     /// Concrete-object thunks and implementation projections with SDK-local support paths.
@@ -885,7 +885,6 @@ fn interface_plan(
         docs,
         id: identity.id,
         signature: identity.abi_signature,
-        qualified_name: identity.qualified_name.clone(),
         threading: interface.threading,
         requires_exclusive: ancestry.iter().any(|projection| projection.requires_exclusive),
         bases,

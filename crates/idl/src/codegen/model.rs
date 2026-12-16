@@ -1,7 +1,7 @@
 //! Normalized method model shared by parsing and code generation.
 //!
 //! `syn` syntax is lowered once into this representation so vtable generation,
-//! safe wrappers, descriptor metadata, and generated documentation all agree on
+//! safe wrappers and generated documentation all agree on
 //! ownership and pointer shape. Keeping the original Rust type beside its ABI
 //! type allows diagnostics and wrappers to use the source-level spelling.
 
@@ -44,8 +44,6 @@ pub struct AbiArg {
     pub abi_ty: Type,
     /// Ownership and pointer transformation applied during lowering.
     pub kind: AbiArgKind,
-    /// Exact resolved descriptor of a value or buffer element.
-    pub value_abi: Option<proc_macro2::TokenStream>,
 }
 
 /// Ownership/passing rule selected for a method parameter.
@@ -58,10 +56,7 @@ pub enum AbiArgKind {
         interface_ty: Box<Type>,
     },
     /// Exclusive owner moved by value as an object/table pair on every status.
-    ComBox {
-        /// Exact generated interface transferred into the receiving object.
-        interface_ty: Box<Type>,
-    },
+    ComBox,
     /// Concrete generated message borrowed through its own C record.
     BorrowedValue {
         /// Concrete application value whose checked wire is borrowed.
@@ -110,8 +105,6 @@ pub struct AbiReturn {
     pub abi_ty: Type,
     /// Ownership and output-slot transformation applied during lowering.
     pub kind: AbiReturnKind,
-    /// Exact resolved descriptor for a copied result.
-    pub value_abi: Option<proc_macro2::TokenStream>,
 }
 
 /// Ownership/passing rule selected for a successful return.
@@ -145,12 +138,7 @@ pub enum AbiReturnKind {
         mutable: bool,
     },
     /// Owned interface reference transferred through an output pointer.
-    Owned {
-        /// Selects the output representation and the transferred credit.
-        owner: OwnerReturnKind,
-        /// Generated ABI interface type transferred to the caller.
-        interface_ty: Box<Type>,
-    },
+    Owned(OwnerReturnKind),
 }
 
 /// Admitted native output slots for object-valued method results.
@@ -169,7 +157,7 @@ pub enum OwnerReturnKind {
 pub struct ParentProjection {
     /// Position in the authored direct-base list.
     pub direct: usize,
-    /// Position in that parent's descriptor and typed implementation arrays.
+    /// Position in that parent's identity and typed implementation arrays.
     pub entry: usize,
 }
 
@@ -188,8 +176,6 @@ pub struct InterfacePlan {
     pub id: neocogi_com::NcGuid,
     /// Computed declaration signature in the current canonical grammar.
     pub signature: [u8; 32],
-    /// Canonical logical declaration name for explicit inspection.
-    pub qualified_name: String,
     /// Minimum threading capability promised by this interface.
     pub threading: crate::Threading,
     /// Ordered bound implementation paths; first entry supplies the physical prefix.

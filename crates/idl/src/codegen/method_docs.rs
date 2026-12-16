@@ -22,7 +22,11 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain
+        | AbiReturnKind::TaggedSharedOwner { .. }
+        | AbiReturnKind::TaggedBorrow { .. }
+        | AbiReturnKind::Owned(_)
+        | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
     };
@@ -35,7 +39,11 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
             #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the borrowed interface before returning and must never unwind."]
         },
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain
+        | AbiReturnKind::TaggedSharedOwner { .. }
+        | AbiReturnKind::TaggedBorrow { .. }
+        | AbiReturnKind::Owned(_)
+        | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
@@ -75,7 +83,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             }
             crate::OwnerBorrowKind::Boxed => "Supply a complete exact read-only pair backed by a live boxed owner retained for the call.",
         },
-        AbiArgKind::ComBox { .. } => {
+        AbiArgKind::ComBox => {
             "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent borrows before dispatch. Its exact method table and code must remain live while the recipient can use the box."
         }
         AbiArgKind::BorrowedValue { .. } => {
@@ -154,7 +162,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             ),
             ok.rust_ty.span(),
         )],
-        AbiReturnKind::Owned { owner, .. } => {
+        AbiReturnKind::Owned(owner) => {
             let physical = ok.abi_ty.to_token_stream();
             let native = ok.rust_ty.to_token_stream();
             let contract = returned_ownership(*owner);
@@ -180,7 +188,11 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain
+        | AbiReturnKind::TaggedSharedOwner { .. }
+        | AbiReturnKind::TaggedBorrow { .. }
+        | AbiReturnKind::Owned(_)
+        | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
         },
     };
@@ -217,7 +229,7 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
             ),
             ident.span(),
         )],
-        AbiArgKind::ComBox { .. } => vec![literal_doc(
+        AbiArgKind::ComBox => vec![literal_doc(
             format!("- `{ident}` moves one exclusive owner. It is consumed even if preparation or dispatch fails."),
             ident.span(),
         )],
@@ -301,7 +313,7 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             "Returns the active enum variant and takes ownership of its shared credit when present.".to_owned(),
             ok.rust_ty.span(),
         )],
-        AbiReturnKind::Owned { owner, .. } => {
+        AbiReturnKind::Owned(owner) => {
             let rust_ty = &ok.rust_ty;
             let contract = returned_ownership(*owner);
             vec![literal_doc(

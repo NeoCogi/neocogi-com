@@ -1,9 +1,5 @@
-//! Stable logical contracts and C-shaped plugin descriptor metadata.
-//!
-//! Logical contract types define what contributes to an interface ABI signature;
-//! physical descriptors encode those contracts in immutable `repr(C)` records.
-//! This module also centralizes text policy, human-readable signature rendering,
-//! and canonical text validation.
+//! Interface identities, plugin metadata and validation of names and paths.
+//! Generated bindings supply complete interface signatures for comparison.
 
 mod contract;
 mod descriptor;
@@ -18,5 +14,5 @@ pub use descriptor::*;
 pub use interface_table::*;
 pub use rust_path::*;
 #[cfg(feature = "alloc")]
-pub use signature::{format_abi_signature, format_method_signature};
+pub use signature::format_abi_signature;
 pub use text::*;

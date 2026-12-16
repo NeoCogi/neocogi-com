@@ -1,13 +1,12 @@
 //! The root `IUnknown` contract and the marker for C-shaped COM interfaces.
 //!
-//! This module fixes the `IUnknown` identity, raw handle pair, vtable prefix,
-//! and empty method descriptor. Generated and built-in interfaces implement
+//! This module fixes the `IUnknown` identity, raw handle pair and vtable prefix. Generated and built-in interfaces implement
 //! [`ComInterface`] to describe their identity, vtable type, and common identity prefix, independent of object layout.
 
 use core::{ffi::c_void, ptr::NonNull};
 
 use crate::guid::{NcGuid, NC_COM_GUID_NAMESPACE, guid_from_name};
-use crate::metadata::{NcInterfaceDescriptor, NcInterfaceId, NcStaticUtf8};
+use crate::metadata::NcInterfaceId;
 use crate::abi_digest::NcAbiDigest;
 use crate::{NcAbiThreadingMode, NcStatus};
 
@@ -229,22 +228,6 @@ unsafe impl ComInterface for IUnknown {
     type VTable = IUnknownVTable;
 }
 
-impl IUnknown {
-    /// Descriptor for the root COM interface, which has no methods.
-    ///
-    /// Every generated object contains exactly one mapping to this interface
-    /// contract. `#[com_object]` inserts that mapping automatically; users list
-    /// only the additional interfaces their object implements.
-    pub const INTERFACE_DESCRIPTOR: NcInterfaceDescriptor = NcInterfaceDescriptor {
-        interface_id: Self::INTERFACE_ID.iid,
-        qualified_name: NcStaticUtf8::from_static(IUNKNOWN_QUALIFIED_NAME),
-        abi_signature: Self::INTERFACE_ID.abi_signature,
-        base: crate::NcInterfaceId::NONE,
-        method_count: 0,
-        methods: core::ptr::null(),
-    };
-}
-
 /// Finds the implementation's vtable whose prefix contains the requested interface identity.
 ///
 /// This shared lookup has no implementation-type parameter and reads no inspection
@@ -304,11 +287,7 @@ mod tests {
         );
         assert!(!IUnknown::INTERFACE_ID.abi_signature.is_empty());
         assert_eq!(IUNKNOWN_INTERFACE_ID, IUnknown::INTERFACE_ID);
-        assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.interface_id, IID_IUNKNOWN);
-        assert_eq!(unsafe { IUnknown::INTERFACE_DESCRIPTOR.qualified_name.as_str() }, Ok(IUNKNOWN_QUALIFIED_NAME));
-        assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.abi_signature, IUnknown::INTERFACE_ID.abi_signature);
-        assert_eq!(IUnknown::INTERFACE_DESCRIPTOR.method_count, 0);
-        assert!(IUnknown::INTERFACE_DESCRIPTOR.methods.is_null());
+        assert_eq!(IUNKNOWN_QUALIFIED_NAME, "IUnknown");
     }
 
     /// Casting preserves both words without dereferencing a foreign allocation.

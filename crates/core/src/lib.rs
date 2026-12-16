@@ -6,12 +6,9 @@
 //! Allocation-backed objects live in `neocogi-com-sdk`. Process-global loading
 //! and registry state live in `neocogi-com-host`.
 //!
-//! Descriptor metadata supports runtime validation and inspection. It exposes
-//! explicit diagnostic method records and nominal aggregate identities, but not
-//! application-memory layout tables or a reflection graph for
-//! reconstructing Rust source declarations or generating complete source-level
-//! headers from a plugin binary. ABI signatures are fixed views over hashes
-//! already computed by the IDL build tool; this crate does not hash contracts.
+//! Plugin inspection exposes identity and dependency information. Interface discovery
+//! compares the IID and precomputed digest. Method declarations stay in the local
+//! bindings of the host and each implementation.
 //!
 //! [`ComDeserialize`] constructs local typed values through COM format objects.
 //! [`serialization`] owns their checked interfaces and traversal facades;
@@ -94,7 +91,7 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
-pub use abi::{__nc_abi_array_signature, __nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType};
+pub use abi::{AbiPlainValue, AbiType};
 pub use value::{
     encode_inline, decode_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption, ValueOptionPayload, ValueResult,
     ValueResultPayload, ValueSlice, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
@@ -110,21 +107,11 @@ pub use guid::{NC_COM_GUID_NAMESPACE, NC_GUID_NIL, NcGuid, ParseGuidError, guid_
 pub use abi_digest::NcAbiDigest;
 pub use scalar_type::ScalarType;
 #[cfg(feature = "alloc")]
-pub use metadata::{format_abi_signature, format_method_signature};
+pub use metadata::format_abi_signature;
 pub use metadata::{
-    NC_ABI_PASSING_TAGGED_BORROW_IN, NC_ABI_PASSING_TAGGED_BORROW_OUT, NC_ABI_PASSING_SCOPED_TAGGED_BORROW, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_COM_MUT_OUT,
-    NC_ABI_PASSING_COM_ARC_OUT, NC_ABI_PASSING_COM_BOX_IN,
-    NC_ABI_PASSING_SHARED_OWNER_BORROW, NC_ABI_PASSING_WEAK_OWNER_BORROW, NC_ABI_PASSING_BOXED_OWNER_BORROW, NC_ABI_PASSING_COM_BOX_OUT,
-    NC_ABI_PASSING_COM_WEAK_OUT, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT, NC_ABI_PASSING_COM_REF,
-    NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET, NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET, NC_ABI_PASSING_OUTPUT_BUFFER, NC_ABI_PASSING_OUT,
-    NC_ABI_PASSING_BORROWED_VALUE, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_VOID, NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED,
-    NC_ABI_TYPE_AGGREGATE,
-    NC_ABI_TYPE_BOOL, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64, NC_ABI_TYPE_I8, NC_ABI_TYPE_I16, NC_ABI_TYPE_I32, NC_ABI_TYPE_I64, NC_ABI_TYPE_INTERFACE,
-    NC_ABI_TYPE_ISIZE, NC_ABI_TYPE_NC_GUID, NC_ABI_TYPE_NC_STATUS, NC_ABI_TYPE_U8, NC_ABI_TYPE_U16, NC_ABI_TYPE_U32, NC_ABI_TYPE_U64, NC_ABI_TYPE_USIZE,
-    NC_ABI_TYPE_VOID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN, NC_DESCRIPTOR_VERSION_MAX_LEN,
-    NC_DESCRIPTOR_RUST_PATH_MAX_LEN, NcRustPathError, validate_rust_path, NcAbiPassing, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiThreadingMode, NcAbiType,
-    NcAbiTypeDescriptor, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor,
-    NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8, NcVersionTextError, validate_qualified_name, validate_version_text,
+    NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN, NC_DESCRIPTOR_VERSION_MAX_LEN, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
+    NcRustPathError, validate_rust_path, NcAbiThreadingMode, NcAbiType, NcInterfaceId, NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8,
+    NcVersionTextError, validate_qualified_name, validate_version_text,
 };
 pub use object::{
     __nc_find_interface, __NcSupportedBy, ComInterface, ComObject, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable,

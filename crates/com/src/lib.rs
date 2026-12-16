@@ -117,6 +117,7 @@ macro_rules! __nc_with_alloc {
 mod data;
 /// Static descriptions of generated IDL interfaces, methods and value types.
 pub mod idl_metadata;
+pub use idl_metadata::NcAbiReceiver;
 mod object;
 mod runtime_handle;
 pub use runtime_handle::RuntimeHandle;
@@ -144,32 +145,21 @@ pub use data::{ComBytesExt, ComStringExt, NC_COM_DEFAULT_OWNED_COPY_MAX_BYTES, N
 #[cfg(feature = "macros")]
 pub use neocogi_com_macros::{ComDeserialize, ComSerialize, com_object, com_main, plugin};
 #[cfg(feature = "alloc")]
-pub use neocogi_com::{format_abi_signature, format_method_signature};
+pub use neocogi_com::format_abi_signature;
 pub use neocogi_com::{
-    __nc_abi_array_signature, __nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComArc, ComRaw, ComRef,
-    ComInterfacePointer, IID_INC_BYTES, IID_INC_STRING, IID_IUNKNOWN, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUNKNOWN_INTERFACE_ID,
-    IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_COM_MUT_OUT,
-    NC_ABI_PASSING_TAGGED_BORROW_IN, NC_ABI_PASSING_TAGGED_BORROW_OUT, NC_ABI_PASSING_SCOPED_TAGGED_BORROW, NC_ABI_PASSING_COM_ARC_OUT,
-    NC_ABI_PASSING_SHARED_OWNER_BORROW, NC_ABI_PASSING_WEAK_OWNER_BORROW, NC_ABI_PASSING_BOXED_OWNER_BORROW, NC_ABI_PASSING_COM_BOX_IN,
-    NC_ABI_PASSING_COM_BOX_OUT, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
-    NC_ABI_PASSING_COM_WEAK_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET,
-    NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET, NC_ABI_PASSING_OUTPUT_BUFFER, NC_ABI_PASSING_OUT, NC_ABI_PASSING_BORROWED_VALUE, NC_ABI_PASSING_VALUE,
-    NC_ABI_PASSING_VOID, NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED,
-    NC_ABI_TYPE_AGGREGATE, NC_ABI_TYPE_BOOL, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64, NC_ABI_TYPE_I8,
-    NC_ABI_TYPE_I16, NC_ABI_TYPE_I32, NC_ABI_TYPE_I64, NC_ABI_TYPE_INTERFACE, NC_ABI_TYPE_ISIZE, NC_ABI_TYPE_NC_GUID, NC_ABI_TYPE_NC_STATUS, NC_ABI_TYPE_U8,
-    NC_ABI_TYPE_U16, NC_ABI_TYPE_U32, NC_ABI_TYPE_U64, NC_ABI_TYPE_USIZE, NC_ABI_TYPE_VOID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_COM_GUID_NAMESPACE,
-    NC_COM_MAX_PLUGIN_DEPENDENCIES, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS, NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_DEBUG_SEVERITY_ALL,
-    NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO,
-    NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL, NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN,
+    AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComArc, ComRaw, ComRef, ComInterfacePointer, IID_INC_BYTES,
+    IID_INC_STRING, IID_IUNKNOWN, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown,
+    IUnknownVTable, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_COM_GUID_NAMESPACE, NC_COM_MAX_PLUGIN_DEPENDENCIES, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,
+    NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING,
+    NC_DEBUG_TYPE_ALL, NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN,
     NC_DESCRIPTOR_VERSION_MAX_LEN, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_CLOSED, NC_E_DROPPED, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_INVALID_TAG,
     NC_E_LOAD_FAILED, NC_E_NOINTERFACE, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NC_GUID_NIL,
-    NC_OK, NcAbiDigest, NcAbiPassing, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiThreadingMode, NcAbiType, NcAbiTypeDescriptor, NcAcquirePluginFactory,
-    NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo, NcPluginDescriptor, NcGetPluginDescriptor, NcGuid,
-    NcInspectPluginDescriptorCallback, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcPersistenceApi,
-    NcPersistenceContext, NcPersistenceLimits, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult, NcBoundFactory,
-    NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError,
-    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, __nc_check_plugin_contract, return_plugin_descriptor,
-    validate_plugin_descriptor, validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
+    NC_OK, NcAbiDigest, NcAbiThreadingMode, NcAbiType, NcAcquirePluginFactory, NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo,
+    NcPluginDescriptor, NcGetPluginDescriptor, NcGuid, NcInspectPluginDescriptorCallback, NcInterfaceId, NcPersistenceApi, NcPersistenceContext,
+    NcPersistenceLimits, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult, NcBoundFactory, NcPluginInfo, NcPluginRegistration,
+    NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError, QUALIFIED_NAME_INC_BYTES,
+    QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, __nc_check_plugin_contract, return_plugin_descriptor, validate_plugin_descriptor,
+    validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };
 pub use object::ComExclusiveObject;
 pub use neocogi_com::{BoxBorrow, ComObject, NcObjectUnknownVTable, NcRawBoxedBorrow, SharedBorrow, TypeId, WeakBorrow};

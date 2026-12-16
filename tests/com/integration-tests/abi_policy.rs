@@ -3,8 +3,8 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{
-    ComInterface, ComArc, NC_OK, NcAbiDigest, NcPluginDescriptor, NcStatus, com_object, format_abi_signature, format_method_signature,
-    guid_from_qualified_name, validate_plugin_descriptor,
+    ComInterface, ComArc, NC_OK, NcAbiDigest, NcPluginDescriptor, NcStatus, com_object, format_abi_signature, guid_from_qualified_name,
+    validate_plugin_descriptor,
 };
 
 mod external_fields {
@@ -140,11 +140,7 @@ fn idl_descriptions_separate_shape_from_construction() {
     assert_eq!(value.value().unwrap(), 11);
     value.replace(29).unwrap();
     assert_eq!(value.value().unwrap(), 29);
-    // Identity has one authoritative interface descriptor, without object aliases.
-    assert_eq!(
-        unsafe { DescribedValueAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() }.unwrap(),
-        "nc.tests.abi_policy.DescribedValue"
-    );
+    assert_eq!(DescribedValueAbi::IDL_INTERFACE.qualified_name, "nc.tests.abi_policy.DescribedValue");
 }
 
 /// Confirms factory implementation metadata and typed bootstrap agree.
@@ -191,10 +187,7 @@ fn signature_text(signature: NcAbiDigest) -> String {
 #[test]
 fn generated_interface_iids_and_signatures_are_stable() {
     assert_eq!(IPolicyValueAbi::INTERFACE_ID.iid, guid_from_qualified_name("nc.tests.abi_policy.Value:v1"));
-    assert_eq!(
-        unsafe { IPolicyValueAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() }.unwrap(),
-        "nc.tests.abi_policy.IPolicyValue"
-    );
+    assert_eq!(IPolicyValueAbi::IDL_INTERFACE.qualified_name, "nc.tests.abi_policy.IPolicyValue");
     assert_eq!(IPolicyValueAbi::INTERFACE_ID.iid.to_string(), "be3b63c2-5ea1-5ddd-aa6e-803343b38af3");
     assert_eq!(IPolicyServiceAbi::INTERFACE_ID.iid.to_string(), "e68a0ddb-0d68-5e76-9d03-4186119e1c45");
     assert_eq!(IPolicyServiceAbi::INTERFACE_ID.iid, guid_from_qualified_name("nc.tests.abi_policy.Service:v1"));
@@ -203,65 +196,37 @@ fn generated_interface_iids_and_signatures_are_stable() {
 
 #[test]
 fn generated_method_order_and_signatures_are_stable() {
-    let value_methods = IPolicyValueAbi::METHOD_DESCRIPTORS;
-    assert_eq!(value_methods.len(), 1);
-    assert_eq!(unsafe { value_methods[0].name.as_str() }.unwrap(), "value");
-
-    let service_methods = IPolicyServiceAbi::METHOD_DESCRIPTORS;
-    assert_eq!(service_methods.len(), 3);
-
-    assert_eq!(unsafe { service_methods[0].name.as_str() }.unwrap(), "add");
-    assert_eq!(
-        // SAFETY: Macro-generated method descriptors and their transitive
-        // metadata are immutable static values.
-        unsafe { format_method_signature(&service_methods[0]) }.unwrap(),
-        "add(a: value<i32>, b: value<i32>) -> out<i32> status"
-    );
-
-    assert_eq!(unsafe { service_methods[1].name.as_str() }.unwrap(), "flush");
-    assert_eq!(
-        // SAFETY: Macro-generated method descriptors and their transitive
-        // metadata are immutable static values.
-        unsafe { format_method_signature(&service_methods[1]) }.unwrap(),
-        "flush() -> void status"
-    );
-
-    assert_eq!(unsafe { service_methods[2].name.as_str() }.unwrap(), "retain");
-    assert_eq!(
-        // SAFETY: Macro-generated method descriptors and their transitive
-        // metadata are immutable static values.
-        unsafe { format_method_signature(&service_methods[2]) }.unwrap(),
-        format!(
-            "retain(value: com_ref<interface<{}, {}>>) -> com_arc_out<interface<{}, {}>> status",
-            IPolicyValueAbi::INTERFACE_ID.iid,
-            signature_text(IPolicyValueAbi::INTERFACE_ID.abi_signature),
-            IPolicyValueAbi::INTERFACE_ID.iid,
-            signature_text(IPolicyValueAbi::INTERFACE_ID.abi_signature)
-        )
-    );
+    use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType, ValueType};
+    let [value] = IPolicyValueAbi::IDL_INTERFACE.methods else {
+        panic!("expected value")
+    };
+    assert_eq!(value.name, "value");
+    let service = IPolicyServiceAbi::IDL_INTERFACE;
+    let [add, flush, retain] = service.methods else {
+        panic!("expected three service methods")
+    };
+    assert_eq!([add.name, flush.name, retain.name], ["add", "flush", "retain"]);
+    for (index, method) in service.methods.iter().enumerate() {
+        assert_eq!(method.declaring_iid, IPolicyServiceAbi::INTERFACE_ID.iid);
+        assert_eq!(method.declaration_ordinal as usize, index);
+    }
+    let int = MethodType::Value(ValueType::Scalar(ScalarType::I32));
+    let [a, b] = add.parameters else { panic!("expected two operands") };
+    assert_eq!((a.name, a.ty, b.name, b.ty, add.returns), ("a", int, "b", int, int));
+    assert!(flush.parameters.is_empty());
+    assert_eq!(flush.returns, MethodType::Value(ValueType::Unit));
+    let [input] = retain.parameters else { panic!("expected a borrowed argument") };
+    let target = IPolicyValueAbi::IDL_INTERFACE.identity;
+    assert_eq!((input.name, input.ty), ("value", MethodType::BorrowedInterface(target.iid)));
+    assert_eq!(retain.returns, MethodType::Value(ValueType::Object(target)));
+    assert_eq!(service.names.interface(target.iid).unwrap().0, target);
 }
 
-/// A malformed tag or missing signature stays a checked descriptor error.
-#[test]
-fn method_format_rejects_invalid_passing_and_interface_descriptors() {
-    use neocogi_com_sdk::{NC_ABI_PASSING_VALUE, NC_E_INVALID_ARG, NcAbiPassingDescriptor, NcAbiTypeDescriptor};
-
-    let retain = IPolicyServiceAbi::METHOD_DESCRIPTORS[2];
-    // SAFETY: The generator provides the complete immutable descriptor graph.
-    let [value] = (unsafe { retain.params().unwrap() }) else {
-        panic!("expected the retain parameter");
-    };
-    let mut invalid = *value;
-    let check = |param| {
-        let method = neocogi_com_sdk::NcMethodDescriptor { params: &param, ..retain };
-        // SAFETY: The local parameter and its names and digests remain live.
-        assert_eq!(unsafe { format_method_signature(&method) }, Err(NC_E_INVALID_ARG));
-    };
-    invalid.passing = NcAbiPassingDescriptor { tag: u32::MAX };
-    check(invalid);
-    invalid.passing = NcAbiPassingDescriptor { tag: NC_ABI_PASSING_VALUE };
-    check(invalid);
-    invalid.passing = value.passing;
-    invalid.ty = NcAbiTypeDescriptor::from_interface(neocogi_com_sdk::NcInterfaceId::new(value.ty.interface.iid, NcAbiDigest::EMPTY));
-    check(invalid);
-}
+/// Pin native slots independently of the local descriptions and their ordering.
+const _: fn(&IPolicyServiceVTable) = |table| {
+    use core::ffi::c_void;
+    use neocogi_com_sdk::ComRaw;
+    let _: unsafe extern "C" fn(*mut c_void, i32, i32, *mut i32) -> NcStatus = table.add;
+    let _: unsafe extern "C" fn(*mut c_void) -> NcStatus = table.flush;
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<IPolicyValueAbi>, *mut ComArc<IPolicyValueAbi>) -> NcStatus = table.retain;
+};

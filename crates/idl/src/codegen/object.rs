@@ -201,7 +201,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
             /// The vtables for this object's interfaces, with `IUnknown` at index zero.
             const VTABLES: &'static [*const #nc::IUnknownVTable] = &{
                 // Explicit Rust roots may use aliases. Each implementation's nominal
-                // vtable must agree with the marker supplying its descriptors.
+                // vtable must agree with the marker supplying its identity chain.
                 #(
                     let _: fn(&'static #nc::NcInterfaceId) -> <#abis as #nc::ComInterface>::VTable =
                         #implementations::<Self>::with_identity;

@@ -125,13 +125,7 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
         value: Rc::new(RefCell::new(5)),
         _lifetime: Lifetime { drops: drops.clone() },
     });
-    let identities = core::iter::once(IUnknown::INTERFACE_ID)
-        .chain(
-            ITopAbi::INTERFACE_CHAIN
-                .iter()
-                .map(|descriptor| NcInterfaceId::new(descriptor.interface_id, descriptor.abi_signature)),
-        )
-        .collect::<Vec<_>>();
+    let identities = core::iter::once(IUnknown::INTERFACE_ID).chain(ITopAbi::INTERFACE_CHAIN).collect::<Vec<_>>();
     let mut canonical = Vec::new();
     // SAFETY: object owns the allocation throughout all native selections.
     unsafe {

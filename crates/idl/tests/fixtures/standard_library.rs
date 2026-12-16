@@ -113,22 +113,16 @@ mod tests {
         let neocogi_com_sdk::idl_metadata::TypeShape::Enum(variants) = result.shape else { panic!("enum declaration expected") };
         assert_eq!((variants[0].name, variants[0].tag), ("Ok", 0));
         assert_eq!((variants[1].name, variants[1].tag), ("Err", 1));
-        use neocogi_com_sdk::{NcAbiDigest, NcAbiType, NcAbiTypeDescriptor};
-        let expected = NcAbiType::Aggregate(NcAbiDigest::from_static(result.abi_signature));
-        let native = IValuesAbi::METHOD_DESCRIPTORS;
-        let by_name = |name| native.iter().find(|method| {
-            // SAFETY: generated descriptor names have static backing.
-            (unsafe { method.name.as_str().unwrap() }) == name
-        }).unwrap();
+        use neocogi_com_sdk::idl_metadata::{MethodType, NamedValue, ValueType};
+        let expected = ValueType::Named(NamedValue::for_inspection(result.id, result.abi_signature));
+        let by_name = |name: &str| idl.methods.iter().find(|method| method.name == name).unwrap();
         let outcome = by_name("outcome");
-        assert_eq!(outcome.returns.ty, NcAbiTypeDescriptor::from_abi_type(expected));
-        // SAFETY: each generated method below has exactly one static parameter.
-        assert_eq!(unsafe { &*outcome.params }.ty, NcAbiTypeDescriptor::from_abi_type(expected));
-        let digest = neocogi_com_sdk::__nc_abi_array_signature(expected, 2);
-        // SAFETY: The generated parameter and its ABI signature have static backing.
-        let array = unsafe { &*by_name("outcomes").params }.ty;
-        assert_eq!(array.tag, neocogi_com_sdk::NC_ABI_TYPE_AGGREGATE);
-        assert_eq!(unsafe { array.aggregate_signature.as_digest().unwrap() }, &digest);
+        assert_eq!(outcome.returns, MethodType::Value(expected));
+        assert_eq!(outcome.parameters[0].ty, MethodType::Value(expected));
+        let MethodType::InputBuffer(ValueType::Array(element, 2)) = by_name("outcomes").parameters[0].ty else {
+            panic!("expected a buffer of fixed-size result arrays");
+        };
+        assert_eq!(*element, expected);
     }
 
     /// Authored and standard enums share case-driven ownership transfer.

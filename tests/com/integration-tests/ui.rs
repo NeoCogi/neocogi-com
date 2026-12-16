@@ -15,7 +15,6 @@ fn ui_errors_are_stable() {
     t.compile_fail("integration-tests/ui/box_query_ref_escape.rs");
     t.pass("integration-tests/ui/enum_case_folded_variant.rs");
     t.pass("integration-tests/ui/enum_public_documentation.rs");
-    t.compile_fail("integration-tests/ui/format_method_signature_requires_unsafe.rs");
     t.compile_fail("integration-tests/ui/value_vec_source_escape.rs");
     t.pass("integration-tests/ui/interface_generated_name_collision.rs");
     t.pass("integration-tests/ui/interface_noncolliding_generated_names.rs");

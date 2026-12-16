@@ -303,7 +303,7 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
         extern crate self as binding_admission_host;
         pub mod value; pub mod service;
         #[test] fn real_call() {{
-            use neocogi_com_sdk::{{ComInterface, ComArc, ComOption, NcStatus, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_TAGGED_BORROW_IN}};
+            use neocogi_com_sdk::{{ComInterface, ComArc, ComOption, NcStatus}};
             #[neocogi_com_sdk::com_object(value::Item)] struct Item;
             impl value::Item for Item {{
                 fn value(&self) -> Result<u32, NcStatus> {{ Ok(37) }}
@@ -312,18 +312,14 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
             let item = ComArc::<value::ItemAbi>::new(Item);
             assert_eq!(service.inspect(ComOption::Some(5), ComOption::Some(item.as_com_ref())), Ok(42));
             assert_eq!(service.inspect(ComOption::None, ComOption::None), Ok(0));
-            let descriptor = service::{probe}Abi::METHOD_DESCRIPTORS[0];
-            assert_eq!(descriptor.param_count, 2);
-            // SAFETY: the two parameters are in the generated static table.
-            let parameters = unsafe {{ std::slice::from_raw_parts(descriptor.params, 2) }};
-            assert_eq!(parameters[0].passing.tag, NC_ABI_PASSING_VALUE);
-            assert_eq!(parameters[1].passing.tag, NC_ABI_PASSING_TAGGED_BORROW_IN);
             let service_type = service::{probe}Abi::IDL_INTERFACE;
+            let parameters = service_type.methods[0].parameters;
+            assert_eq!(parameters.len(), 2);
+            assert!(matches!(parameters[0].ty, neocogi_com_sdk::idl_metadata::MethodType::Value(_)));
             let neocogi_com_sdk::idl_metadata::MethodType::TaggedBorrow(neocogi_com_sdk::idl_metadata::ValueType::Named(reference)) =
-                service_type.methods[0].parameters[1].ty else {{ panic!("tagged borrow enum metadata") }};
+                parameters[1].ty else {{ panic!("tagged borrow enum metadata") }};
             let ty = service_type.value(reference.id).unwrap();
-            assert_eq!(parameters[1].ty, neocogi_com_sdk::NcAbiTypeDescriptor::from_abi_type(
-                neocogi_com_sdk::NcAbiType::Aggregate(neocogi_com_sdk::NcAbiDigest::from_static(reference.abi_signature))));
+            assert_eq!(ty.abi_signature, reference.abi_signature);
             let neocogi_com_sdk::idl_metadata::TypeShape::Enum(variants) = ty.shape else {{ panic!("enum") }};
             let [field] = variants[1].fields else {{ panic!("borrow case") }};
             let neocogi_com_sdk::idl_metadata::ValueType::BorrowedObject {{ interface, mutable: false }} = field.ty else {{ panic!("shared borrow") }};
@@ -365,7 +361,7 @@ fn imported_declaration_requires_the_signed_threading_mode() {
     let service = "extern proof.value; use proof.value::Base; interface Service: Base + builtins::Send + builtins::Sync {}";
     let fixture = Fixture::new("binding-threading-proof", base, base);
     let old = fs::read_to_string(fixture.consumer.directory.path().join("helper/src/old.rs")).unwrap();
-    // Change only the native descriptor capability. The marker keeps the generated IID,
+    // Change only the marker's threading mode. It keeps the generated IID,
     // signature and Rust binding witness for the Shared declaration.
     let shared_mode = "const THREADING: ::neocogi_com_sdk::NcAbiThreadingMode = ::neocogi_com_sdk::NcAbiThreadingMode::Shared;";
     assert_eq!(old.matches(shared_mode).count(), 1);
@@ -439,7 +435,7 @@ fn imported_declaration_requires_exact_rust_auto_traits() {
         assert_eq!(after_phantom.matches(&old_support).count(), 1, "{definition}");
         fixture.select(&format!("pub use super::old::{interface}Abi;"));
         for (trait_name, required, actual_send, actual_sync) in [("Send", send, !send, sync), ("Sync", sync, send, !sync)] {
-            // Keep the ABI descriptor and both digests intact. The source
+            // Keep the signed threading mode and both digests intact. The source
             // bound must still admit the substituted marker reflexively.
             let changed_traits = phantom(actual_send, actual_sync);
             let rest = after_phantom.replace(&old_support, &bounds(actual_send, actual_sync));

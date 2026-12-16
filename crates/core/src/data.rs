@@ -1,16 +1,11 @@
 //! Built-in COM interfaces for immutable byte sequences and UTF-8 strings.
 //!
-//! The module defines their stable identities, C-shaped handle contracts and
-//! vtables, and the complete typed method metadata used to calculate and
-//! validate ABI signatures. Concrete allocation-backed Rust implementations live in
-//! the higher-level `neocogi-com-sdk` crate; this core module contains only ABI contracts.
+//! The fixed intrinsic identities and C vtables are shared by all consumers.
+//! The SDK supplies the allocation-backed Rust implementations.
 
 use crate::guid::{NcGuid, guid_from_qualified_name};
 use crate::abi_digest::NcAbiDigest;
-use crate::metadata::{
-    NcAbiPassing, NcAbiPassingDescriptor, NcAbiType, NcAbiTypeDescriptor, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor,
-    NcMethodReturnDescriptor, NcStaticUtf8,
-};
+use crate::metadata::NcInterfaceId;
 use crate::object::{ComInterface, IUnknownVTable};
 use crate::status::NcStatus;
 
@@ -86,78 +81,6 @@ static INC_BYTES_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
     35, 214, 207, 146, 96, 98, 121, 75, 122, 72, 86, 169, 1, 124, 202, 155, 207, 64, 125, 37, 213, 180, 60, 207, 237, 120, 3, 29, 7, 27, 156, 82,
 ];
 
-impl INcBytesAbi {
-    #[doc(hidden)]
-    pub const LEN_PARAMS: [NcMethodParamDescriptor; 0] = [];
-
-    #[doc(hidden)]
-    pub const LEN_RETURN: NcMethodReturnDescriptor = NcMethodReturnDescriptor {
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Out),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U64),
-    };
-
-    #[doc(hidden)]
-    pub const BYTE_AT_PARAMS: [NcMethodParamDescriptor; 1] = [NcMethodParamDescriptor {
-        name: NcStaticUtf8::from_static("index"),
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Value),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U64),
-    }];
-
-    #[doc(hidden)]
-    pub const BYTE_AT_RETURN: NcMethodReturnDescriptor = NcMethodReturnDescriptor {
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Out),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U8),
-    };
-
-    #[doc(hidden)]
-    pub const COPY_TO_PARAMS: [NcMethodParamDescriptor; 1] = [NcMethodParamDescriptor {
-        name: NcStaticUtf8::from_static("out"),
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::CopyToBufferOffset),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U8),
-    }];
-
-    #[doc(hidden)]
-    pub const COPY_TO_RETURN: NcMethodReturnDescriptor = NcMethodReturnDescriptor {
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Void),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::Void),
-    };
-
-    /// Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [NcMethodDescriptor; 3] = [
-        NcMethodDescriptor {
-            name: NcStaticUtf8::from_static("len"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: Self::LEN_PARAMS.len() as u32,
-            params: Self::LEN_PARAMS.as_ptr(),
-            returns: Self::LEN_RETURN,
-        },
-        NcMethodDescriptor {
-            name: NcStaticUtf8::from_static("byte_at"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: Self::BYTE_AT_PARAMS.len() as u32,
-            params: Self::BYTE_AT_PARAMS.as_ptr(),
-            returns: Self::BYTE_AT_RETURN,
-        },
-        NcMethodDescriptor {
-            name: NcStaticUtf8::from_static("copy_to"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: Self::COPY_TO_PARAMS.len() as u32,
-            params: Self::COPY_TO_PARAMS.as_ptr(),
-            returns: Self::COPY_TO_RETURN,
-        },
-    ];
-
-    /// Static ABI descriptor for this interface.
-    pub const INTERFACE_DESCRIPTOR: NcInterfaceDescriptor = NcInterfaceDescriptor {
-        interface_id: Self::INTERFACE_ID.iid,
-        qualified_name: NcStaticUtf8::from_static(QUALIFIED_NAME_INC_BYTES),
-        abi_signature: Self::INTERFACE_ID.abi_signature,
-        base: crate::NcInterfaceId::NONE,
-        method_count: Self::METHOD_DESCRIPTORS.len() as u32,
-        methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-    };
-}
-
 /// Read-only UTF-8 string ABI interface.
 ///
 /// This is the C-shaped ABI representation for Rust-owned `String` data crossing
@@ -218,78 +141,6 @@ static INC_STRING_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
     116, 233, 12, 97, 247, 94, 70, 90, 58, 189, 210, 146, 163, 152, 96, 196, 91, 236, 94, 24, 50, 218, 188, 92, 159, 208, 240, 243, 199, 30, 201, 15,
 ];
 
-impl INcStringAbi {
-    #[doc(hidden)]
-    pub const BYTE_LEN_PARAMS: [NcMethodParamDescriptor; 0] = [];
-
-    #[doc(hidden)]
-    pub const BYTE_LEN_RETURN: NcMethodReturnDescriptor = NcMethodReturnDescriptor {
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Out),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U64),
-    };
-
-    #[doc(hidden)]
-    pub const BYTE_AT_PARAMS: [NcMethodParamDescriptor; 1] = [NcMethodParamDescriptor {
-        name: NcStaticUtf8::from_static("index"),
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Value),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U64),
-    }];
-
-    #[doc(hidden)]
-    pub const BYTE_AT_RETURN: NcMethodReturnDescriptor = NcMethodReturnDescriptor {
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Out),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U8),
-    };
-
-    #[doc(hidden)]
-    pub const COPY_TO_PARAMS: [NcMethodParamDescriptor; 1] = [NcMethodParamDescriptor {
-        name: NcStaticUtf8::from_static("out"),
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::CopyToBufferOffset),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::U8),
-    }];
-
-    #[doc(hidden)]
-    pub const COPY_TO_RETURN: NcMethodReturnDescriptor = NcMethodReturnDescriptor {
-        passing: NcAbiPassingDescriptor::from_abi_passing(NcAbiPassing::Void),
-        ty: NcAbiTypeDescriptor::from_abi_type(NcAbiType::Void),
-    };
-
-    /// Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [NcMethodDescriptor; 3] = [
-        NcMethodDescriptor {
-            name: NcStaticUtf8::from_static("byte_len"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: Self::BYTE_LEN_PARAMS.len() as u32,
-            params: Self::BYTE_LEN_PARAMS.as_ptr(),
-            returns: Self::BYTE_LEN_RETURN,
-        },
-        NcMethodDescriptor {
-            name: NcStaticUtf8::from_static("byte_at"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: Self::BYTE_AT_PARAMS.len() as u32,
-            params: Self::BYTE_AT_PARAMS.as_ptr(),
-            returns: Self::BYTE_AT_RETURN,
-        },
-        NcMethodDescriptor {
-            name: NcStaticUtf8::from_static("copy_to"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: Self::COPY_TO_PARAMS.len() as u32,
-            params: Self::COPY_TO_PARAMS.as_ptr(),
-            returns: Self::COPY_TO_RETURN,
-        },
-    ];
-
-    /// Static ABI descriptor for this interface.
-    pub const INTERFACE_DESCRIPTOR: NcInterfaceDescriptor = NcInterfaceDescriptor {
-        interface_id: Self::INTERFACE_ID.iid,
-        qualified_name: NcStaticUtf8::from_static(QUALIFIED_NAME_INC_STRING),
-        abi_signature: Self::INTERFACE_ID.abi_signature,
-        base: crate::NcInterfaceId::NONE,
-        method_count: Self::METHOD_DESCRIPTORS.len() as u32,
-        methods: Self::METHOD_DESCRIPTORS.as_ptr(),
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::{ComInterface, IID_INC_BYTES, IID_INC_STRING, INcBytesAbi, INcStringAbi, QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING};
@@ -301,45 +152,17 @@ mod tests {
             [0xb0, 0xb0, 0xd6, 0xd2, 0xf1, 0x70, 0x54, 0xe9, 0xb6, 0xd5, 0x14, 0x3f, 0x94, 0x52, 0xb9, 0x51,]
         );
         assert_eq!(IID_INC_BYTES, <INcBytesAbi as ComInterface>::INTERFACE_ID.iid);
-        assert_eq!(
-            unsafe { INcBytesAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() },
-            Ok(QUALIFIED_NAME_INC_BYTES)
-        );
+        assert_eq!(IID_INC_BYTES, crate::guid_from_qualified_name(QUALIFIED_NAME_INC_BYTES));
         assert!(!INcBytesAbi::INTERFACE_ID.abi_signature.is_empty());
-        assert_eq!(INcBytesAbi::INTERFACE_DESCRIPTOR.interface_id, <INcBytesAbi as ComInterface>::INTERFACE_ID.iid);
-        assert_eq!(INcBytesAbi::INTERFACE_DESCRIPTOR.abi_signature, INcBytesAbi::INTERFACE_ID.abi_signature);
 
         assert_eq!(
             IID_INC_STRING.to_uuid_bytes(),
             [0x01, 0xa5, 0xb1, 0x8c, 0xbe, 0x18, 0x5d, 0x39, 0xb7, 0x1f, 0x20, 0x2d, 0xf7, 0xc8, 0x46, 0x64,]
         );
         assert_eq!(IID_INC_STRING, <INcStringAbi as ComInterface>::INTERFACE_ID.iid);
-        assert_eq!(
-            unsafe { INcStringAbi::INTERFACE_DESCRIPTOR.qualified_name.as_str() },
-            Ok(QUALIFIED_NAME_INC_STRING)
-        );
+        assert_eq!(IID_INC_STRING, crate::guid_from_qualified_name(QUALIFIED_NAME_INC_STRING));
         assert!(!INcStringAbi::INTERFACE_ID.abi_signature.is_empty());
         assert_ne!(INcBytesAbi::INTERFACE_ID.abi_signature, INcStringAbi::INTERFACE_ID.abi_signature);
-        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.interface_id, <INcStringAbi as ComInterface>::INTERFACE_ID.iid);
-        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.abi_signature, INcStringAbi::INTERFACE_ID.abi_signature);
-        assert_eq!(INcStringAbi::INTERFACE_DESCRIPTOR.method_count, 3);
-        // SAFETY: The built-in interface descriptor references its static
-        // three-element method table.
-        let methods = unsafe {
-            core::slice::from_raw_parts(
-                INcStringAbi::INTERFACE_DESCRIPTOR.methods,
-                INcStringAbi::INTERFACE_DESCRIPTOR.method_count as usize,
-            )
-        };
-        assert_eq!(unsafe { methods[2].name.as_str() }, Ok("copy_to"));
-        assert_eq!(methods[2].param_count, 1);
-        // SAFETY: The built-in copy method descriptor references its static
-        // one-element parameter table.
-        let copy_params = unsafe { core::slice::from_raw_parts(methods[2].params, 1) };
-        assert_eq!(
-            copy_params[0].passing,
-            crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::CopyToBufferOffset)
-        );
     }
 
     /// Raw casting preserves the allocation and table address without reading them.

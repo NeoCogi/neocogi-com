@@ -699,16 +699,6 @@ impl ISharedParent for SharedParent {
 #[test]
 fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
     use neocogi_com_sdk::idl_metadata::MethodType;
-    use neocogi_com_sdk::{NC_ABI_PASSING_COM_BOX_IN, NC_ABI_PASSING_COM_BOX_OUT};
-
-    let method = ISharedParentAbi::METHOD_DESCRIPTORS[0];
-    assert_eq!(method.param_count, 1);
-    // SAFETY: this generated descriptor supplies its exact static parameter.
-    let input = unsafe { &*method.params };
-    assert_eq!(input.passing.tag, NC_ABI_PASSING_COM_BOX_IN);
-    assert_eq!(method.returns.passing.tag, NC_ABI_PASSING_COM_BOX_OUT);
-    assert_eq!(input.ty.interface, IValueAbi::INTERFACE_ID);
-    assert_eq!(method.returns.ty.interface, IValueAbi::INTERFACE_ID);
     let metadata = ISharedParentAbi::IDL_INTERFACE;
     assert_eq!(metadata.methods[0].parameters[0].ty, MethodType::ExclusiveObject(IValueAbi::INTERFACE_ID.iid));
     assert_eq!(metadata.methods[0].returns, MethodType::ExclusiveObject(IValueAbi::INTERFACE_ID.iid));

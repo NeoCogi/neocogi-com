@@ -72,7 +72,7 @@ The bundled `ComOption<T>` and `ComResult<T, E>` use the handwritten generic
 Rust types supplied by Core and re-exported by the SDK. Their C records use an
 `i64` tag and a union with the active payload. Each closed declaration has
 its own IDL GUID and signature. Copied values, borrowed values, and buffer
-elements take their descriptors from that declaration. Conversions to and from
+elements use the identity of that declaration. Conversions to and from
 the corresponding standard Rust enums move only the active payload. A generated
 method's outer Rust `Result<T, NcStatus>` still represents call status.
 
@@ -95,11 +95,11 @@ ABI digest. An exact lookup returns the implementation's table, `NC_E_ABI_VERSIO
 a known IID with a different digest, or `NC_E_NOINTERFACE` for a missing IID.
 
 In Rust, `ComInterface::INTERFACE_ID` supplies both fields. The native vtable
-and inspection descriptor use that pair. Read `.iid` or `.abi_signature` on
+prefix points to that pair. Read `.iid` or `.abi_signature` on
 the pair when a caller needs one field.
 
-Every generated interface has a Rust marker, a `#[repr(C)]` method table,
-an exact GUID/signature identity, and separate inspection descriptions. The
+Every generated interface has a Rust marker, a `#[repr(C)]` method table
+and an exact GUID/signature identity. The
 marker has no instances in object storage. Method views, shared owner transfers,
 and retainable shared borrows use separately declared records with the same two-word layout.
 
@@ -188,11 +188,11 @@ complete exact pair before the call.
 
 These required owner borrows enter the generated receiver through checked imports.
 
-| Declaration and tag | Native slot | Receiving check |
+| Declaration | Native slot | Receiving check |
 | --- | --- | --- |
-| `&ComArc<I>`, `0x18` | `NcRawSharedBorrow<I>` | Both words are present. The supplied callable table has the exact signed identity and remains the selected view. |
-| `&ComWeak<I>`, `0x19` | `NcSharedWeakRaw` | The control pointer is present. Its immutable catalog contains the declared signed identity, with the universal `IUnknown` marker admitted directly. Expired credits are valid. |
-| `&ComBox<I>`, `0x1a` | `NcRawBoxedBorrow<I>` | Both words are present. The supplied callable table has the exact signed identity and remains the selected view. |
+| `&ComArc<I>` | `NcRawSharedBorrow<I>` | Both words are present. The supplied callable table has the exact signed identity and remains the selected view. |
+| `&ComWeak<I>` | `NcSharedWeakRaw` | The control pointer is present. Its immutable catalog contains the declared signed identity, with the universal `IUnknown` marker admitted directly. Expired credits are valid. |
+| `&ComBox<I>` | `NcRawBoxedBorrow<I>` | Both words are present. The supplied callable table has the exact signed identity and remains the selected view. |
 
 The producer supplies genuine backing of the declared ownership kind and
 keeps its owner or weak credit live through the call. The supplied Arc dispatch
@@ -212,10 +212,8 @@ For boxes, this includes an exact alternate table supplied by the implementation
 The checked raw boxed adapter looks up the implementation's vtable for the requested interface.
 
 An enum result with an owning case writes an `i64` tag and the active
-C payload. An enum with only owning, unit, and copied cases uses
-`NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT` with the exact aggregate signature.
-A result enum containing a borrowed case uses `NC_ABI_PASSING_TAGGED_BORROW_OUT`
-for every case, including its owning cases. A single `ComArc<I>` tuple field in that
+C payload. If any case borrows from the receiver, the result lifetime is
+bound to the receiver across all cases. A single `ComArc<I>` tuple field in an owning
 case transfers a strong credit. Unit and copied cases transfer no credit.
 Validate the tag before reading the union and take custody of a valid owner
 before checking companion output buffers. On a negative call status, the caller
@@ -253,13 +251,13 @@ pointer words and the exact interface in a borrowed case. Borrowed cases
 transfer no ownership. An ordinary result can also transfer one strong
 `ComArc<I>` in a separate case.
 
-| Passing tag | Native slot | Lifetime |
+| Direction | Native slot | Lifetime |
 | --- | --- | --- |
-| `NC_ABI_PASSING_TAGGED_BORROW_IN` (`0x1b`) | Enum passed by value | For the call |
-| `NC_ABI_PASSING_TAGGED_BORROW_OUT` (`0x1c`) | Pointer to enum written on success | Tied to the receiver |
-| `NC_ABI_PASSING_SCOPED_TAGGED_BORROW` (`0x1d`) | Opaque context and `void (*callback)(void *context, EnumWire value)` | For the callback |
+| Input | Enum passed by value | For the call |
+| Ordinary result | Pointer to enum written on success | Tied to the receiver |
+| Scoped result | Opaque context and `void (*callback)(void *context, EnumWire value)` | For the callback |
 
-Each tagged slot's type descriptor carries the exact aggregate signature.
+The interface signature covers the selected enum declaration and direction.
 Each selected borrowed interface has its own signed threading permission. In `ComOption<&I>`, ordinal zero selects
 `None` and ordinal one selects the borrowed pair in `Some`. In
 `ComResult<&I, Status>`, either variant is a successful delivery. The native
@@ -333,11 +331,10 @@ covers declaration names and identities, record fields, enum representations and
 variants, method order/names/receivers/parameters/returns, inheritance,
 threading, referenced declaration identities, and exact dependency revisions.
 It then derives each declaration signature from that fingerprint and the
-declaration ID. Distinct aggregates therefore remain distinct in typed
-descriptors, while any module revision change still changes every declaration
-signature. Generated target bindings contain the typed layouts, vtables,
-descriptors, and completed 32 bytes; they do not reconstruct or hash the IDL
-graph at runtime. The IDL compiler computes those hashes during the Cargo build.
+declaration ID. Distinct aggregates keep distinct identities even when they
+share a Rust representation. The generated bindings contain the typed layouts,
+vtables and completed 32-byte digests. The IDL compiler computes these hashes
+during the Cargo build.
 
 When generation selects an external Rust definition, it emits a compile-time
 check of that actual type's identity against the resolved declaration. Module
@@ -613,9 +610,7 @@ fields can release safely. Final weak release frees storage exactly once.
 A required `ComBox<I>` input moves one exclusive owner. The native argument is
 the two-word `NcRawInterface` in C. The Rust vtable declares the layout-compatible
 owning `ComBox<I>` parameter by value. A declared
-owned result still uses a separate output pair. The inspection tag
-`NC_ABI_PASSING_COM_BOX_IN` is `0x17`. Tag `0x09` is reserved for the retired
-writable-slot layout.
+owned result still uses a separate output pair.
 
 NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32)`.
 The generated caller and Rust implementation both take those arguments in declaration
@@ -710,7 +705,7 @@ grants, including release of the last weak reference.
 
 ## Contract declarations and checked values
 
-Unit data has the existing Aggregate descriptor tag and the SHA-256 digest of
+Unit data has an intrinsic aggregate identity with the SHA-256 digest of
 the exact sixteen bytes `neocogi.unit:v1\0` (hex
 `6e656f636f67692e756e69743a763100`):
 `88895ec8e34f7f3c989d6c940d69ec3951658e689401ce5dfa796cd06ffe0891`.
@@ -733,12 +728,9 @@ Checked conversion admits Boolean bytes 0 and 1. Payload enums decode an integer
 tag before reading only its selected lowered payload. Records, options, arrays
 and sequences use the same recursive conversion. `ComInlineValue` additionally
 proves self-contained copied wire storage; native `repr(C)` alone is insufficient.
-No application-memory layout table or full source reflection graph is published
-by physical metadata. Binary-local `idl_metadata` records instead carry static
-Rust names/digests and bound method/value facts; a domain owns any transported catalog.
 
-Named borrowed inputs use `NcValueRef<'_, T>`; passing tag
-`NC_ABI_PASSING_BORROWED_VALUE` (`0x07`) means a pointer to the exact wire aggregate.
+Named borrowed inputs use `NcValueRef<'_, T>`. Their native slot is a pointer to
+the exact wire aggregate.
 `NcValueRef::new(&value)?` retains producer storage for the call, and `to_owned()`
 validates/acquires retained contents. The receiver's Rust declaration uses the
 anonymous call lifetime for borrowed COM/value/buffer wrappers. Static application
@@ -779,49 +771,26 @@ assert_eq!(another.to_string().unwrap(), "ABI v4");
 ```
 
 
-## Integer metadata tags and Rust enums
+## Interface identity and local inspection
 
-Physical metadata uses fixed-width integer fields. `NcAbiTypeDescriptor.tag`
-and `NcAbiPassingDescriptor.tag` are both `u32`. The `NC_ABI_TYPE_*`,
-`NC_ABI_PASSING_*`, and `NC_ABI_RECEIVER_*` constants name their accepted
-encodings. `NcAbiType`, `NcAbiPassing`, and `NcAbiReceiver` are local Rust
-descriptions used to construct these records.
+The native interface contract consists of an exact `NcInterfaceId` and a
+typed vtable. A consumer knows the slot types from its own bindings. At
+factory binding and checked discovery, compare the IID and all 32 digest
+bytes. Ordinary method calls use the selected table directly. A matching
+digest establishes agreement on the declared contract. The producer must
+still supply valid storage, values and access for every call.
 
-```c
-typedef struct NcAbiPassingDescriptor {
-    uint32_t tag;
-} NcAbiPassingDescriptor;
-```
+Generated `INTERFACE_CHAIN` arrays contain `NcInterfaceId` values in derived-first
+order. The compiler checks their correspondence to the implementation tables.
+The implicit `IUnknown` entry belongs to object table slot zero. No Rust slice
+or reflection graph crosses the native boundary.
 
-The passing record is four bytes with four-byte alignment. The type descriptor
-for a direct interface slot carries its IID and exact ABI signature, which
-covers its threading permissions. Rust code can read the mode through
-`ComInterface::THREADING`. The method formatter prints the passing mode and
-type information. It has no separate permission text for the slot.
-
-On 32-bit targets, method parameter records are 40 bytes with the type at byte
-12, result records are 32 bytes with the type at byte 4, and method records
-are 52 bytes. On 64-bit targets, those record sizes are 64, 48, and 80 bytes.
-The parameter and result type offsets are 24 and 8. The interface descriptor's
-method pointer refers to the method records of this revision.
-
-Integer storage allows a reader to inspect and reject an unsupported code.
-For example, type tag `0x01` denotes `bool`, while reserved tag `0x10` must be
-rejected by a reader interpreting the type. Both are representable as initialized
-`u32` values. The signature formatter matches the raw codes and returns
-`NC_E_INVALID_ARG` for an unsupported tag.
-
-A Rust enum may contain only a declared discriminant. `#[repr(u32)]` fixes its
-representation but does not make other integers valid enum values. Receiving
-an invalid enum and then trying to reject it in an ordinary match is already
-undefined behavior; see the [Rust validity rules](https://doc.rust-lang.org/reference/behavior-considered-undefined.html).
-Read the raw integer first and use checked interpretation or conversion, never
-transmutation of an unchecked tag.
-
-Flat constants are an API organization choice. Known encodings could instead
-have namespaced enum variants with checked integer conversion; the physical
-record would still need storage that permits raw-value validation. This rationale
-does not require backward compatibility or acceptance of unfamiliar tags.
+For source-level inspection, use [local Rust metadata](contracts/RECURSIVE_VALUE_CONTRACT.md#com-inspection-graph)
+where generated. `IDL_INTERFACE.methods` includes inherited methods in
+base-first order. Each method records its declaring IID and ordinal within
+that declaration. Native clients with an interface identity alone cannot
+enumerate its methods. Plugin inspection still supplies the plugin identity,
+dependencies and root factory contract.
 
 ## Raw output parameter
 
@@ -836,8 +805,7 @@ uint64_t *written
 
 `TWire` is the existing generated C-layout copied wire record, not necessarily
 native `T`. Boolean fields are `uint8_t`; payload enums have an explicit tag and
-selected wire payload. The logical descriptor passing tag is
-`NC_ABI_PASSING_OUTPUT_BUFFER` (`0x0c`). A method's ordinary result slot, if any,
+selected wire payload. A method's ordinary result slot, if any,
 is separate. For example, a snapshot getter can return its *required total size*
 while `written` is zero because supplied capacity was insufficient.
 
@@ -895,9 +863,7 @@ its encoded/decoded output guards have been removed.
 
 Generated `ComWeak<I>` results move one typed weak owner through the
 writable output. Its ABI shape is one non-null common-header pointer.
-`NC_ABI_PASSING_COM_WEAK_OUT` (`0x0d`) identifies this passing mode.
-The return descriptor carries the exact interface identity, whose signature covers threading permissions.
-ABI v4 reserves the retired boxed observer code `0x0b`.
+The method's signed contract identifies the weak target and its threading permissions.
 
 `NcSharedWeakRaw` also represents a borrowed header. `ComWeak::as_raw` borrows
 the pointer while the weak owner keeps its reference. `ComWeak::into_raw`
@@ -918,13 +884,12 @@ borrowed strong or weak owner keeps the backing live through acquisition. Decodi
 retains one independent credit per field. A partial aggregate failure
 drops every acquired field. Weak fields acquire only weak bookkeeping.
 
-IDL assigns shared weak ownership its own fingerprint tag. Metadata readers
-reject unsupported passing categories.
+IDL assigns shared weak ownership its own fingerprint tag.
 
 ## Fixed byte-copy primitives
 
 `INcBytes::copy_to` and `INcString::copy_to` retain their exact-range
-`offset, length, pointer` slots and `NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET` (`0x04`).
+`offset, length, pointer` slots.
 These built-in contracts copy a prescribed number of unrestricted bytes or fail.
 They have never interpreted old bytes as input, need no enum conversion, and do
 not represent the removed generic mutable-value path. IDL and its typed backend
@@ -951,8 +916,9 @@ Ordinary generated Rust bindings also expose local `IDL_TYPE`,
 `IDL_INTERFACE` and `IDL_NAMES` records. A type reference in these records
 carries its resolved value GUID or interface IID. The module's name table
 provides canonical names and exact callable identities. The records use
-Rust static references within the defining binary. The C-shaped descriptors
-define the native inspection and validation contracts.
+Rust static references within the defining binary. Native plugin discovery reads
+the plugin descriptor. Binding and interface queries compare the IID and complete
+signature, and callers use the corresponding typed vtable.
 [Generated IDL metadata](contracts/IDL_MODULES.md#generated-idl-metadata)
 
 ## Runtime and global registry

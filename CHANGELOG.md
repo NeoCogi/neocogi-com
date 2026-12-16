@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- **ABI v4 WIP** removes native method reflection and changes Rust
+  `INTERFACE_CHAIN` entries to `NcInterfaceId`. Use local IDL metadata for
+  Rust inspection. Vtable slots, digest bytes and plugin discovery are
+  unchanged. [Regenerate all bindings](docs/guides/ABI_MIGRATION.md)
+  and rebuild hosts, plugins, implementations and consumers together.
+
 - Rust class identity moved from `IPersistable` to `ComObject`. Import
   `ComObject` for `Class::com_typeid()` or use `<T as ComObject>::com_typeid()`.
   Remove any `com_typeid` override from `impl IPersistable`. Regenerate Rust

@@ -62,8 +62,8 @@ Tools can read generated contracts through `neocogi_com_sdk::idl_metadata` witho
 depending on the compiler. `InterfaceAbi::IDL_INTERFACE` contains an
 `InterfaceMetadata` with methods, argument/result ownership and reachable value
 definitions. Its name, complete signature and ancestry use lifetime-bearing static
-Rust references; safe readers need no raw descriptor borrowing. Physical ABI
-descriptors remain separate and use the same resolved identities.
+Rust references. Native callers use the same resolved interface IDs and
+signatures to select typed vtables.
 `Value::IDL_TYPE` contains a `TypeMetadata` with the value GUID, exact signature,
 and record fields, enum cases or bit flags. Scalar leaves use `ScalarType`.
 Named values and interface references carry a GUID or IID. Use the generated

@@ -1,7 +1,7 @@
 /// Generator support never resolves through ambient Rust type aliases.
 interface IShadow { fn echo(&self, value: u32, other: bool) -> u32; }
 
-/// Every built-in has a distinct descriptor, even for same-width wrong-kind aliases.
+/// Each built-in retains its IDL type even when a different alias has the same width.
 interface IPrimitives {
     fn boolean(&self, value: bool) -> bool;
     fn signed_byte(&self, value: i8) -> i8;

@@ -369,8 +369,8 @@ impl OwnerBorrowKind {
         }
     }
 
-    /// Names the corresponding type and signed native passing contract.
-    pub(crate) fn descriptor(self) -> &'static str {
+    /// Names the corresponding Rust method metadata variant.
+    pub(crate) fn metadata_variant(self) -> &'static str {
         match self {
             Self::Shared => "SharedOwnerBorrow",
             Self::Weak => "WeakOwnerBorrow",

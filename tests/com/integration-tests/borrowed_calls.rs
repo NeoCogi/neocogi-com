@@ -305,9 +305,7 @@ impl IOwnerBorrowProbe for OwnerBorrowProbe {
 
 #[test]
 fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
-    use neocogi_com_sdk::{
-        BoxBorrow, ComBox, SharedBorrow, WeakBorrow, NC_ABI_PASSING_BOXED_OWNER_BORROW, NC_ABI_PASSING_SHARED_OWNER_BORROW, NC_ABI_PASSING_WEAK_OWNER_BORROW,
-    };
+    use neocogi_com_sdk::{BoxBorrow, ComBox, SharedBorrow, WeakBorrow, idl_metadata::MethodType};
 
     let probe = ComArc::<IOwnerBorrowProbeAbi>::new(OwnerBorrowProbe);
     let shared = ComArc::<IOwnerValueAbi>::new(SharedValue(7));
@@ -320,17 +318,14 @@ fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
     drop(shared);
     assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), Ok(true));
 
-    // SAFETY: generated descriptors and their parameter arrays are static.
-    let methods = unsafe { std::slice::from_raw_parts(IOwnerBorrowProbeAbi::INTERFACE_DESCRIPTOR.methods, 3) };
-    let tags = methods.iter().map(|method| unsafe { (*method.params).passing.tag }).collect::<Vec<_>>();
-    assert_eq!(
-        tags,
-        [
-            NC_ABI_PASSING_SHARED_OWNER_BORROW,
-            NC_ABI_PASSING_WEAK_OWNER_BORROW,
-            NC_ABI_PASSING_BOXED_OWNER_BORROW
-        ]
-    );
+    let iid = IOwnerValueAbi::INTERFACE_ID.iid;
+    let methods = IOwnerBorrowProbeAbi::IDL_INTERFACE.methods;
+    let [share, expired, exclusive] = methods else {
+        panic!("three owner borrows")
+    };
+    assert_eq!(share.parameters[0].ty, MethodType::SharedOwnerBorrow(iid));
+    assert_eq!(expired.parameters[0].ty, MethodType::WeakOwnerBorrow(iid));
+    assert_eq!(exclusive.parameters[0].ty, MethodType::BoxedOwnerBorrow(iid));
 
     let raw = probe.as_raw();
     let mut out = 0;

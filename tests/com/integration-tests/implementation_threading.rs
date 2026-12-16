@@ -288,22 +288,21 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let local: ComArc<LocalAbi> = ComArc::new(LocalImplementation);
             let shared: ComArc<SharedAbi> = ComArc::new(SharedImplementation);
             let transfer: ComArc<TransferAbi> = ComArc::new(TransferImplementation);
-            use neocogi_com_sdk::{NcAbiPassingDescriptor, NcAbiTypeDescriptor, NC_ABI_PASSING_COM_REF};
-            let [descriptor] = std::hint::black_box(&LoanSlotsAbi::METHOD_DESCRIPTORS);
+            use neocogi_com_sdk::idl_metadata::MethodType;
+            let metadata = std::hint::black_box(LoanSlotsAbi::IDL_INTERFACE);
+            let [method] = metadata.methods else { panic!("one loan method") };
             let expected = [
                 ("local", LocalAbi::INTERFACE_ID),
                 ("shared", SharedAbi::INTERFACE_ID),
                 ("transfer", TransferAbi::INTERFACE_ID),
                 ("share", ShareAbi::INTERFACE_ID),
             ];
-            assert_eq!(descriptor.param_count as usize, expected.len());
-            // SAFETY: the generated descriptor owns this permanent parameter array.
-            let parameters = unsafe { std::slice::from_raw_parts(descriptor.params, expected.len()) };
-            for (actual, (name, identity)) in parameters.iter().zip(expected) {
-                // SAFETY: each name comes from the same static descriptor.
-                assert_eq!(unsafe { actual.name.as_str() }.unwrap(), name);
-                assert_eq!(actual.passing, NcAbiPassingDescriptor { tag: NC_ABI_PASSING_COM_REF });
-                assert_eq!(actual.ty, NcAbiTypeDescriptor::from_interface(identity));
+            assert_eq!(method.parameters.len(), expected.len());
+            for (actual, (name, identity)) in method.parameters.iter().zip(expected) {
+                assert_eq!(actual.name, name);
+                assert_eq!(actual.ty, MethodType::BorrowedInterface(identity.iid));
+                let (local, _) = metadata.names.interface(identity.iid).unwrap();
+                assert_eq!(identity.abi_signature, neocogi_com_sdk::NcAbiDigest::from_static(local.abi_signature));
             }
 
             static VALUE: std::sync::Mutex<u32> = std::sync::Mutex::new(67);

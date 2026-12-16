@@ -140,7 +140,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     );
     let execution = String::from_utf8(result.stdout).unwrap();
     for test in [
-        "owned_result_slots_match_their_signed_descriptors",
+        "owned_result_slots_match_local_metadata",
         "live_and_expired_tokens_round_trip_without_retaining_the_producer",
         "saved_weak_fields_preserve_the_bound_idl_value",
         "shared_threading_survives_idl_lowering",

@@ -103,7 +103,6 @@ mod unit_tests {
         assert!(matches!([();2].encode_value(&mut ValueBudget::new(0,2,2)),Err(NC_E_OUT_OF_RANGE)));
         assert_eq!(core::mem::size_of::<<() as ComValue>::AbiRepr>(),1);
         assert_eq!(core::mem::size_of::<()>(),0);
-        assert_ne!(<()>::ABI_TYPE,NcAbiType::Void);
         let table=&IUnitsVtblFor::<Units>::VTABLE;
         let _:unsafe extern "C" fn(*mut core::ffi::c_void)->NcStatus=table.status;
         let _:unsafe extern "C" fn(*mut core::ffi::c_void,<Completion as ComValue>::AbiRepr,*mut <Completion as ComValue>::AbiRepr)->NcStatus=table.completion;

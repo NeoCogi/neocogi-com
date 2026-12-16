@@ -8,7 +8,7 @@ facade. The [current object ABI](../../docs/abi.md) remains experimental.
 The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
 Published 0.3.0 uses ABI v2.
 
-Core defines statuses, GUIDs, exact signatures, typed metadata, raw object/table pairs
+Core defines statuses, GUIDs, exact signatures, plugin metadata, raw object/table pairs
 and vtables, `IUnknown`, `ComArc`, `ComRef` and `ComMut`. `ComInterface` owns identity and
 the minimum threading promise. Any closed interface can be a plugin root. The
 implementation's typed Rust acquisition function supplies its exact contract and
@@ -30,6 +30,10 @@ contract package, native module-description library or contract registration is
 required. The IDL build helper hashes the complete transitive graph and derives
 each declaration's final 32 bytes. Core compares those bytes at factory/interface
 boundaries and does not hash or reconstruct an IDL graph.
+
+Generated interface chains hold exact identities. Use the SDK's local
+`IDL_INTERFACE` for method descriptions. Native callers supply their own
+typed declarations and select the corresponding signed vtable.
 
 Plugin descriptor ABI v4 publishes plugin identity/version, hard dependencies,
 the signed root factory IID and signature, and one acquisition bootstrap.

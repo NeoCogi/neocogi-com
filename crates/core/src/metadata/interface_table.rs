@@ -5,7 +5,7 @@
 //! allocation its thunks understand. Only the ABI's common vtable pointer is
 //! erased; application values and implementation types remain statically typed.
 use core::marker::PhantomData;
-use crate::{ComInterface, IUnknown, IUnknownVTable, NcInterfaceDescriptor, NcInterfaceId};
+use crate::{ComInterface, IUnknown, IUnknownVTable, NcInterfaceId};
 
 /// One interface identity and its vtable for the concrete implementation `T`.
 ///
@@ -16,7 +16,6 @@ use crate::{ComInterface, IUnknown, IUnknownVTable, NcInterfaceDescriptor, NcInt
 #[doc(hidden)]
 pub struct ComInterfaceTableEntry<T> {
     /// Exact identity used only while the compiler selects unique vtables.
-    /// Deliberately excludes pointers to method, parameter, or type descriptions.
     identity: NcInterfaceId,
     /// Common prefix of the complete, permanently live interface vtable.
     vtable: *const IUnknownVTable,
@@ -48,26 +47,18 @@ impl<T> ComInterfaceTableEntry<T> {
             implementor: PhantomData,
         }
     }
-    /// Verifies an indexed entry against the descriptor from the same projection.
+    /// Verifies an indexed entry against the signed identity from the same projection.
     #[doc(hidden)]
-    pub const fn checked_contract(self, descriptor: &NcInterfaceDescriptor) -> Self {
-        assert!(
-            same_identity(&self.identity, &descriptor_identity(descriptor)),
-            "interface projection table entry mismatch"
-        );
+    pub const fn checked_contract(self, expected: NcInterfaceId) -> Self {
+        assert!(same_identity(&self.identity, &expected), "interface projection table entry mismatch");
         self
     }
 }
 
-/// Reads only the identity part of a physical projection descriptor in const code.
-const fn descriptor_identity(descriptor: &NcInterfaceDescriptor) -> NcInterfaceId {
-    NcInterfaceId::new(descriptor.interface_id, descriptor.abi_signature)
-}
-
 /// Checks the root's unique entry against the implicit IUnknown and earlier
 /// independent roots. The first authored supplier keeps its index on duplicates.
-const fn seen_in_earlier_roots(chains: &[&[&NcInterfaceDescriptor]], root: usize, entry: usize) -> bool {
-    let current = descriptor_identity(chains[root][entry]);
+const fn seen_in_earlier_roots(chains: &[&[NcInterfaceId]], root: usize, entry: usize) -> bool {
+    let current = chains[root][entry];
     if same_identity(&current, &IUnknown::INTERFACE_ID) {
         return true;
     }
@@ -75,7 +66,7 @@ const fn seen_in_earlier_roots(chains: &[&[&NcInterfaceDescriptor]], root: usize
     while earlier < root {
         let mut index = 0;
         while index < chains[earlier].len() {
-            if same_identity(&current, &descriptor_identity(chains[earlier][index])) {
+            if same_identity(&current, &chains[earlier][index]) {
                 return true;
             }
             index += 1;
@@ -90,7 +81,7 @@ const fn seen_in_earlier_roots(chains: &[&[&NcInterfaceDescriptor]], root: usize
 /// Rust attribute macros can compose roots that were resolved independently.
 /// Only cross-root duplicates need comparison, so one wide root is linear.
 #[doc(hidden)]
-pub const fn __nc_count_object_interfaces(chains: &[&[&NcInterfaceDescriptor]]) -> usize {
+pub const fn __nc_count_object_interfaces(chains: &[&[NcInterfaceId]]) -> usize {
     let mut count = 1;
     let mut root = 0;
     while root < chains.len() {
@@ -110,21 +101,21 @@ pub const fn __nc_count_object_interfaces(chains: &[&[&NcInterfaceDescriptor]]) 
 /// Assembles compact runtime pointers in canonical query order at compile time.
 ///
 /// Slot zero always points to this implementation module's exact IUnknown table.
-/// Descriptors and typed entries share their selected root's ordered positions.
-/// Even a discarded duplicate must have the exact descriptor and vtable pair.
+/// Identities and typed entries share their selected root's ordered positions.
+/// Even a discarded duplicate must have the exact identity and vtable pair.
 #[doc(hidden)]
 pub const fn __nc_object_interface_vtables<T: crate::ComObject, const N: usize>(
-    chains: &[&[&NcInterfaceDescriptor]],
+    chains: &[&[NcInterfaceId]],
     table_chains: &[&[ComInterfaceTableEntry<T>]],
 ) -> [*const IUnknownVTable; N] {
-    assert!(chains.len() == table_chains.len(), "object has differing descriptor and vtable root counts");
+    assert!(chains.len() == table_chains.len(), "object has differing identity and vtable root counts");
     let mut result = [T::UNKNOWN_VTABLE.as_unknown_ptr(); N];
     let mut output = 1;
     let mut root = 0;
     while root < chains.len() {
         assert!(
             chains[root].len() == table_chains[root].len(),
-            "descriptor and vtable chains have differing lengths"
+            "identity and vtable chains have differing lengths"
         );
         let mut entry = 0;
         while entry < chains[root].len() {

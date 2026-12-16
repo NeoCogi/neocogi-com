@@ -1,6 +1,6 @@
 # Generated COM identifiers
 
-Legal authored names identify public fields, methods, types and descriptor
+Legal authored names identify public fields, methods, types and metadata
 entries. They must not become implementation-local variables in generated
 conversions. A growing blacklist of names such as `budget` or `raw_0` cannot
 establish this contract.
@@ -104,8 +104,9 @@ Application-authored Rust types retain their original resolution. For example,
 under `type u32 = ::core::primitive::u64`, a native persistence field declared as
 `u32` remains a 64-bit field. The compiler qualifies types it selects itself;
 it does not rewrite supplied field syntax, `Self`, generics or opaque type macros.
-The shared identifier fixture checks every IDL scalar's exact descriptors and
-real calls under hostile aliases, plus representation/buffer/dense helpers.
+The shared identifier fixture checks every scalar's local IDL metadata and
+executes calls under hostile aliases. It also exercises representation, buffer
+and dense metadata helpers.
 The existing object/native-field consumers check primitive-named generics and
 native alias preservation in ordinary and printed/reparsed expansions. Their
 parents require the actual child cases to execute, including shipped archives.

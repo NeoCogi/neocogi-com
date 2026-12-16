@@ -4,8 +4,6 @@
 
 typedef NcRawInterface IUnknown;
 typedef struct NcStaticUtf8 NcStaticUtf8;
-typedef struct NcMethodDescriptor NcMethodDescriptor;
-typedef struct NcInterfaceDescriptor NcInterfaceDescriptor;
 typedef struct NcPluginDescriptor NcPluginDescriptor;
 typedef struct INativeValueAbi INativeValueAbi;
 typedef struct INativeValueVTable INativeValueVTable;
@@ -19,45 +17,6 @@ _Static_assert(sizeof(NcAbiDigest) == sizeof(void *), "signature view must be on
 struct NcStaticUtf8 {
     const uint8_t *data;
     uint32_t len;
-};
-
-/* Method metadata uses raw integer tags so unknown values stay representable. */
-typedef struct NcAbiPassingDescriptor {
-    uint32_t tag;
-} NcAbiPassingDescriptor;
-
-typedef struct NcAbiTypeDescriptor {
-    uint32_t tag;
-    NcAbiDigest aggregate_signature;
-    NcInterfaceId interface;
-} NcAbiTypeDescriptor;
-
-typedef struct NcMethodParamDescriptor {
-    NcStaticUtf8 name;
-    NcAbiPassingDescriptor passing;
-    NcAbiTypeDescriptor ty;
-} NcMethodParamDescriptor;
-
-typedef struct NcMethodReturnDescriptor {
-    NcAbiPassingDescriptor passing;
-    NcAbiTypeDescriptor ty;
-} NcMethodReturnDescriptor;
-
-struct NcMethodDescriptor {
-    NcStaticUtf8 name;
-    uint32_t receiver;
-    uint32_t param_count;
-    const NcMethodParamDescriptor *params;
-    NcMethodReturnDescriptor returns;
-};
-
-struct NcInterfaceDescriptor {
-    NcGuid interface_id;
-    NcStaticUtf8 qualified_name;
-    NcAbiDigest abi_signature;
-    NcInterfaceId base;
-    uint32_t method_count;
-    const NcMethodDescriptor *methods;
 };
 
 typedef struct NcUtf8View { const uint8_t *data; size_t len; } NcUtf8View;
@@ -306,18 +265,7 @@ typedef struct NativeCResults {
 } NativeCResults;
 
 typedef struct NativeAbiLayouts {
-    size_t interface_descriptor_size;
-    size_t interface_qualified_name_offset;
-    size_t interface_method_count_offset;
-    size_t interface_methods_offset;
-    size_t passing_size;
-    size_t passing_align;
-    size_t parameter_size;
-    size_t parameter_type_offset;
-    size_t return_size;
-    size_t return_type_offset;
-    size_t method_size;
-    size_t method_return_offset;
+    size_t identity_size, identity_align, identity_digest_offset;
     size_t runtime_plugin_register_offset;
     size_t runtime_plugin_count_offset;
     size_t runtime_plugin_info_offset;
@@ -344,12 +292,10 @@ _Static_assert(sizeof(IUnknown) == 2 * sizeof(void *), "raw capability must cont
 _Static_assert(offsetof(IUnknown, object) == 0, "object is the first raw capability word");
 _Static_assert(offsetof(IUnknown, vtable) == sizeof(void *), "vtable is the second raw capability word");
 
-_Static_assert(sizeof(NcAbiPassingDescriptor) == 4, "passing descriptor size");
-_Static_assert(_Alignof(NcAbiPassingDescriptor) == 4, "passing descriptor alignment");
-_Static_assert(offsetof(NcAbiPassingDescriptor, tag) == 0, "passing tag offset");
+_Static_assert(offsetof(NcInterfaceId, iid) == 0, "identity begins with the IID");
+_Static_assert(offsetof(NcInterfaceId, abi_signature) == 16, "digest follows the IID");
+_Static_assert(sizeof(NcInterfaceId) == 16 + sizeof(void *), "one digest pointer follows the IID");
 
-_Static_assert(offsetof(NcInterfaceDescriptor, qualified_name) == 16,
-    "NcInterfaceDescriptor.qualified_name ABI offset changed");
 _Static_assert(offsetof(NativeAggregate, count) == 4,
     "NativeAggregate.count ABI offset changed");
 _Static_assert(offsetof(NativeAggregate, value) == 8,
@@ -365,83 +311,14 @@ _Static_assert(offsetof(NcDebugApiPrefix, create_messenger) == sizeof(size_t),
     "NcDebugApi prefix changed");
 
 #if UINTPTR_MAX == UINT64_MAX
-_Static_assert(sizeof(NcMethodParamDescriptor) == 64, "64-bit parameter descriptor size");
-_Static_assert(sizeof(NcMethodReturnDescriptor) == 48, "64-bit return descriptor size");
-_Static_assert(sizeof(NcMethodDescriptor) == 80, "64-bit method descriptor size");
-_Static_assert(offsetof(NcMethodParamDescriptor, ty) == 24, "64-bit parameter type offset");
-_Static_assert(offsetof(NcMethodReturnDescriptor, ty) == 8, "64-bit return type offset");
-_Static_assert(offsetof(NcMethodDescriptor, returns) == 32, "64-bit return offset");
 _Static_assert(sizeof(NcPluginApi) == 64,
     "64-bit NcPluginApi must contain eight words");
-_Static_assert(sizeof(NcInterfaceDescriptor) == 80,
-    "64-bit NcInterfaceDescriptor ABI size changed");
-_Static_assert(offsetof(NcInterfaceDescriptor, method_count) == 64,
-    "64-bit NcInterfaceDescriptor.method_count ABI offset changed");
-_Static_assert(offsetof(NcInterfaceDescriptor, methods) == 72,
-    "64-bit NcInterfaceDescriptor.methods ABI offset changed");
 #elif UINTPTR_MAX == UINT32_MAX
-_Static_assert(sizeof(NcMethodParamDescriptor) == 40, "32-bit parameter descriptor size");
-_Static_assert(sizeof(NcMethodReturnDescriptor) == 32, "32-bit return descriptor size");
-_Static_assert(sizeof(NcMethodDescriptor) == 52, "32-bit method descriptor size");
-_Static_assert(offsetof(NcMethodParamDescriptor, ty) == 12, "32-bit parameter type offset");
-_Static_assert(offsetof(NcMethodReturnDescriptor, ty) == 4, "32-bit return type offset");
-_Static_assert(offsetof(NcMethodDescriptor, returns) == 20, "32-bit return offset");
-_Static_assert(sizeof(NcInterfaceDescriptor) == 56,
-    "32-bit NcInterfaceDescriptor ABI size changed");
-_Static_assert(offsetof(NcInterfaceDescriptor, method_count) == 48,
-    "32-bit NcInterfaceDescriptor.method_count ABI offset changed");
-_Static_assert(offsetof(NcInterfaceDescriptor, methods) == 52,
-    "32-bit NcInterfaceDescriptor.methods ABI offset changed");
+_Static_assert(sizeof(NcPluginApi) == 32,
+    "32-bit NcPluginApi must contain eight words");
 #else
 #error "native C ABI fixture supports only 32-bit and 64-bit targets"
 #endif
-
-/* Compare the target's complete identity as described in generated method metadata. */
-static int metadata_matches_interface(const NcAbiTypeDescriptor *ty, const NcInterfaceId *expected) {
-    const uint32_t interface_tag = 0x12;
-    return ty->tag == interface_tag && ty->interface.abi_signature.digest &&
-        expected->abi_signature.digest &&
-        memcmp(&ty->interface.iid, &expected->iid, sizeof(NcGuid)) == 0 &&
-        memcmp(*ty->interface.abi_signature.digest, *expected->abi_signature.digest, 32) == 0;
-}
-
-static int metadata_name_equals(NcStaticUtf8 name, const char *expected) {
-    return name.data && name.len == strlen(expected) && memcmp(name.data, expected, name.len) == 0;
-}
-
-/* Walk consecutive methods and parameters through the actual Rust descriptor. */
-int32_t nc_c_validate_calculator_metadata(const NcInterfaceDescriptor *descriptor, const NcInterfaceId *value) {
-    const uint32_t void_tag = 0;
-    const uint32_t value_tag = 0x01;
-    const uint32_t out_tag = 0x02;
-    const uint32_t com_ref_tag = 0x05;
-    const uint32_t com_arc_out_tag = 0x06;
-    const uint32_t i32_type = 0x09;
-    if (!descriptor || descriptor->method_count != 7 || !descriptor->methods || !value) return 0;
-
-    const NcMethodDescriptor *methods = descriptor->methods;
-    const NcMethodDescriptor *add = &methods[0];
-    const NcMethodDescriptor *reset = &methods[1];
-    const NcMethodDescriptor *make_value = &methods[2];
-    const NcMethodDescriptor *read_value = &methods[3];
-
-    return metadata_name_equals(add->name, "add") &&
-        add->param_count == 2 && add->params &&
-        metadata_name_equals(add->params[0].name, "a") &&
-        add->params[0].passing.tag == value_tag && add->params[0].ty.tag == i32_type &&
-        metadata_name_equals(add->params[1].name, "b") &&
-        add->params[1].passing.tag == value_tag && add->params[1].ty.tag == i32_type &&
-        add->returns.passing.tag == out_tag && add->returns.ty.tag == i32_type &&
-        metadata_name_equals(reset->name, "reset") &&
-        reset->param_count == 0 && reset->returns.passing.tag == void_tag &&
-        metadata_name_equals(make_value->name, "make_value") &&
-        make_value->returns.passing.tag == com_arc_out_tag &&
-        metadata_matches_interface(&make_value->returns.ty, value) &&
-        metadata_name_equals(read_value->name, "read_value") &&
-        read_value->param_count == 1 && read_value->params &&
-        read_value->params[0].passing.tag == com_ref_tag &&
-        metadata_matches_interface(&read_value->params[0].ty, value);
-}
 
 int32_t nc_c_validate_abi_layouts(const NativeAbiLayouts *layouts) {
     if (layouts == 0) {
@@ -449,18 +326,9 @@ int32_t nc_c_validate_abi_layouts(const NativeAbiLayouts *layouts) {
     }
 
     return
-        layouts->interface_descriptor_size == sizeof(NcInterfaceDescriptor) &&
-        layouts->interface_qualified_name_offset == offsetof(NcInterfaceDescriptor, qualified_name) &&
-        layouts->interface_method_count_offset == offsetof(NcInterfaceDescriptor, method_count) &&
-        layouts->interface_methods_offset == offsetof(NcInterfaceDescriptor, methods) &&
-        layouts->passing_size == sizeof(NcAbiPassingDescriptor) &&
-        layouts->passing_align == _Alignof(NcAbiPassingDescriptor) &&
-        layouts->parameter_size == sizeof(NcMethodParamDescriptor) &&
-        layouts->parameter_type_offset == offsetof(NcMethodParamDescriptor, ty) &&
-        layouts->return_size == sizeof(NcMethodReturnDescriptor) &&
-        layouts->return_type_offset == offsetof(NcMethodReturnDescriptor, ty) &&
-        layouts->method_size == sizeof(NcMethodDescriptor) &&
-        layouts->method_return_offset == offsetof(NcMethodDescriptor, returns) &&
+        layouts->identity_size == sizeof(NcInterfaceId) &&
+        layouts->identity_align == _Alignof(NcInterfaceId) &&
+        layouts->identity_digest_offset == offsetof(NcInterfaceId, abi_signature) &&
         layouts->runtime_plugin_register_offset == offsetof(NcPluginApi, register_plugin_descriptor) &&
         layouts->runtime_plugin_count_offset == offsetof(NcPluginApi, plugin_count) &&
         layouts->runtime_plugin_info_offset == offsetof(NcPluginApi, plugin_info) &&
