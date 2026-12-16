@@ -9,7 +9,7 @@ use core::{mem, slice, str};
 use std::path::Path;
 
 use crate::debug;
-use crate::loader::checked_plugin_path;
+use crate::loader::plugin_path_without_nul;
 use neocogi_com::{
     NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_DEBUG_SEVERITY_ERROR, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
     NcDebugApi, NcDebugMessage, NcPluginApi, NcStatus, NcUtf8View,
@@ -58,6 +58,10 @@ pub(crate) static HOST_API: neocogi_com::NcHostApi = neocogi_com::NcHostApi {
 };
 
 /// Validates a borrowed ABI UTF-8 path and returns a call-scoped `Path` view.
+///
+/// # Safety
+/// A non-null region with a nonzero, representable byte extent must remain
+/// readable and immutable for `'a`. The returned path borrows those bytes.
 unsafe fn path_from_utf8<'a>(path: *const u8, path_len: usize) -> Result<&'a Path, NcStatus> {
     // This creates a call-scoped borrowed path view; dynamic loading consumes it
     // synchronously and copies the path into the registered plugin origin.
@@ -73,7 +77,7 @@ unsafe fn path_from_utf8<'a>(path: *const u8, path_len: usize) -> Result<&'a Pat
     // SAFETY: The caller guarantees `path` is readable for `path_len` bytes.
     let bytes = unsafe { slice::from_raw_parts(path, path_len) };
     let path = str::from_utf8(bytes).map_err(|_| NC_E_INVALID_ARG)?;
-    checked_plugin_path(path)
+    plugin_path_without_nul(path)
 }
 
 /// Fills from an exact-size record projection without a parallel ID collection.
@@ -232,6 +236,12 @@ mod tests {
     fn load_path_validation_is_platform_independent() {
         assert_eq!(unsafe { path_from_utf8(ptr::null(), 0) }, Err(NC_E_INVALID_ARG));
         assert_eq!(unsafe { path_from_utf8(ptr::null(), 1) }, Err(NC_E_POINTER));
+
+        // SAFETY: An unrepresentable extent is rejected before slice construction.
+        let bytes = b"plugin";
+        assert_eq!(unsafe { path_from_utf8(bytes.as_ptr(), isize::MAX as usize + 1) }, Err(NC_E_OUT_OF_RANGE));
+        // SAFETY: These bytes are live, nonempty UTF-8.
+        assert_eq!(unsafe { path_from_utf8(bytes.as_ptr(), bytes.len()) }, Ok(Path::new("plugin")));
 
         let interior_nul = b"plugin\0suffix";
         assert_eq!(unsafe { path_from_utf8(interior_nul.as_ptr(), interior_nul.len()) }, Err(NC_E_INVALID_ARG));

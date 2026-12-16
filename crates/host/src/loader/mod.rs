@@ -14,7 +14,7 @@
 use core::ffi::c_void;
 use std::path::Path;
 
-use neocogi_com::{NC_E_INVALID_ARG, NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcGetPluginDescriptor, NcPluginDescriptor, NcStatus};
+use neocogi_com::{NC_E_INVALID_ARG, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcGetPluginDescriptor, NcStatus};
 use neocogi_com::persistence::{NC_GET_PERSISTENCE_CONSTRUCTORS_SYMBOL, NcGetPersistenceConstructors};
 
 use crate::plugin_registry::{PluginOrigin, RegisteredPlugin};
@@ -23,7 +23,7 @@ use crate::native_library as library;
 
 mod batch;
 pub use batch::load_plugin_libraries;
-pub(crate) use batch::{checked_plugin_path, load_required_plugin_libraries};
+pub(crate) use batch::{load_required_plugin_libraries, plugin_path_without_nul};
 mod error;
 mod inspection;
 mod plan;
@@ -86,10 +86,7 @@ impl PinnedLibrary {
         // SAFETY: the selected pinned module supplies its fixed descriptor entrypoint.
         let get = unsafe { self.get_plugin_descriptor(path)? };
         // SAFETY: the mapping keeps the descriptor and all referenced storage alive.
-        let raw = unsafe { plugin_descriptor_from_entrypoint(get, path)? };
-        // SAFETY: the getter supplies a readable header, then process-lived metadata on ABI match.
-        unsafe { ValidatedPluginDescriptor::new(raw) }
-            .map_err(|status| PluginLoadError::new(PluginLoadErrorKind::Metadata, path, Some(status), "invalid plugin descriptor"))
+        unsafe { plugin_descriptor_from_entrypoint(get, path) }
     }
 
     /// Resolves the optional export now, deferring its first call to explicit import.
@@ -122,8 +119,12 @@ unsafe fn prepare_plugin_library(path: &Path) -> Result<RegisteredPlugin, Plugin
     Ok(RegisteredPlugin { descriptor, origin: PluginOrigin::Dynamic { path: path.to_path_buf(), constructors } })
 }
 
-/// Invokes one resolved plugin descriptor entrypoint.
-unsafe fn plugin_descriptor_from_entrypoint(get_descriptor: NcGetPluginDescriptor, path: &Path) -> Result<*const NcPluginDescriptor, PluginLoadError> {
+/// Invokes the getter and admits its result before exposing any metadata.
+///
+/// # Safety
+/// The getter comes from the selected pinned image. A non-null success
+/// supplies a readable header and, on ABI match, process-lived backing.
+unsafe fn plugin_descriptor_from_entrypoint(get_descriptor: NcGetPluginDescriptor, path: &Path) -> Result<ValidatedPluginDescriptor, PluginLoadError> {
     let mut plugin = core::ptr::null();
     // SAFETY: The resolved ABI receives one valid output pointer slot.
     let status = unsafe { get_descriptor(&mut plugin) };
@@ -135,15 +136,22 @@ unsafe fn plugin_descriptor_from_entrypoint(get_descriptor: NcGetPluginDescripto
             "plugin descriptor entrypoint returned an error",
         ));
     }
-    if plugin.is_null() {
-        return Err(PluginLoadError::new(
-            PluginLoadErrorKind::Entrypoint,
-            path,
-            Some(NC_E_POINTER),
-            "plugin descriptor entrypoint returned null",
-        ));
-    }
-    Ok(plugin)
+    // SAFETY: The validator accepts null and checks the fixed header before
+    // using the process-lived metadata supplied by a successful getter.
+    unsafe { ValidatedPluginDescriptor::new(plugin) }.map_err(|status| {
+        // A missing dependency table can also produce NC_E_POINTER. Only a
+        // missing top-level descriptor is an entrypoint failure.
+        if plugin.is_null() {
+            PluginLoadError::new(
+                PluginLoadErrorKind::Entrypoint,
+                path,
+                Some(status),
+                "plugin descriptor entrypoint returned null",
+            )
+        } else {
+            PluginLoadError::new(PluginLoadErrorKind::Metadata, path, Some(status), "invalid plugin descriptor")
+        }
+    })
 }
 
 /// Opens and admits immutable metadata once, without publication or factory acquisition.
@@ -160,12 +168,76 @@ pub(crate) unsafe fn open_plugin_descriptor(path: &Path) -> Result<ValidatedPlug
     unsafe { module.descriptor(path) }
 }
 
-#[cfg(all(test, any(unix, windows)))]
-mod path_tests {
-    use super::{PluginLoadErrorKind, inspect_plugin_library};
-    use std::path::Path;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neocogi_com::{NC_E_POINTER, NC_OK};
+    use neocogi_com::{
+        IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NcFactoryResult, NcHostApi, NcPluginDependencyDescriptor, NcPluginDescriptor,
+        NcStaticUtf8, guid_from_qualified_name,
+    };
+
+    /// Creates ordinary process-lived metadata without invoking construction.
+    pub(super) const fn plugin(name: &'static str, dependencies: &'static [NcPluginDependencyDescriptor]) -> NcPluginDescriptor {
+        /// Metadata tests must never enter a factory.
+        unsafe extern "C" fn unused(_host: *const NcHostApi) -> NcFactoryResult {
+            panic!("registration must not acquire the plugin root")
+        }
+        NcPluginDescriptor {
+            abi_magic: NC_COM_ABI_MAGIC,
+            abi_version: NC_COM_ABI_VERSION,
+            plugin_id: guid_from_qualified_name(name),
+            qualified_name: NcStaticUtf8::from_static(name),
+            plugin_version: NcStaticUtf8::from_static("1.0.0"),
+            dependencies: if dependencies.is_empty() { core::ptr::null() } else { dependencies.as_ptr() },
+            dependency_count: dependencies.len() as u32,
+            root_factory: IUNKNOWN_INTERFACE_ID,
+            acquire: Some(unused),
+        }
+    }
+
+    /// A null descriptor and a missing dependency table have the same status
+    /// but belong to different phases of loading.
+    #[test]
+    fn getter_errors_distinguish_missing_descriptors_from_malformed_metadata() {
+        /// Simulates a successful getter that failed to publish its descriptor.
+        unsafe extern "C" fn missing(out: *mut *const NcPluginDescriptor) -> NcStatus {
+            // SAFETY: The loader provides a writable descriptor slot.
+            unsafe { out.write(core::ptr::null()) };
+            NC_OK
+        }
+
+        /// Publishes readable metadata with one dependency and no backing array.
+        unsafe extern "C" fn malformed(out: *mut *const NcPluginDescriptor) -> NcStatus {
+            static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
+                dependency_count: 1,
+                ..plugin("nc.tests.loader.malformed", &[])
+            };
+            // SAFETY: The loader provides a writable slot and the descriptor is static.
+            unsafe { out.write(&DESCRIPTION) };
+            NC_OK
+        }
+
+        let path = Path::new("fixture");
+        for (get, kind, message) in [
+            (
+                missing as NcGetPluginDescriptor,
+                PluginLoadErrorKind::Entrypoint,
+                "plugin descriptor entrypoint returned null",
+            ),
+            (malformed, PluginLoadErrorKind::Metadata, "invalid plugin descriptor"),
+        ] {
+            // SAFETY: Both fixtures return null or process-lived, readable backing.
+            let error = unsafe { plugin_descriptor_from_entrypoint(get, path) }.err().unwrap();
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.path(), path);
+            assert_eq!(error.status(), Some(NC_E_POINTER));
+            assert_eq!(error.message(), message);
+        }
+    }
 
     /// An empty selection fails during open before descriptor lookup.
+    #[cfg(any(unix, windows))]
     #[test]
     fn empty_plugin_path_fails_at_open() {
         let path = Path::new("");

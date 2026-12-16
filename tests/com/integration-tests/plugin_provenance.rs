@@ -62,6 +62,12 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
         unsafe { runtime.with_plugin_library_descriptor(&first, |_| Err::<(), _>(NC_E_CLOSED)) },
         Err(NC_E_CLOSED)
     );
+    // SAFETY: This fixture remains trusted and inspection invokes the closure
+    // synchronously. An error carrying a success code must be normalized.
+    assert_eq!(
+        unsafe { runtime.with_plugin_library_descriptor(&first, |_| Err::<(), _>(NC_OK)) },
+        Err(NC_E_INVALID_ARG)
+    );
     assert!(runtime.plugins().unwrap().is_empty());
     let api = unsafe { &*neocogi_com_host::initialize_process().runtime };
     let alias = first.parent().unwrap().join(".").join(first.file_name().unwrap());
@@ -96,6 +102,10 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     assert_eq!(unsafe { (api.plugin_infos)(listed.as_mut_ptr(), listed.len(), &mut len) }, NC_OK);
     assert_eq!(len, 1);
     assert_eq!(listed, [loaded]);
+    // SAFETY: Both spellings select the same trusted, already registered image.
+    let repeated = unsafe { neocogi_com_host::load_plugin_libraries([&alias, &first, &alias]) };
+    assert_eq!(repeated.len(), 3);
+    assert!(repeated.iter().all(|handle| handle.plugin_id() == id));
     let info = runtime.plugin_info(id).unwrap().unwrap();
     assert_eq!(runtime.plugins().unwrap().as_slice(), core::slice::from_ref(&info));
     assert_eq!(info.qualified_name, "nc.tests.provenance");
@@ -106,6 +116,9 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     // Reaching the distinctive bootstrap result proves dispatch never reopened
     // the missing path and the defining native mapping remains callable.
     assert_eq!(plugin.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
+    for handle in repeated {
+        assert_eq!(handle.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
+    }
 }
 
 /// Isolates the mandatory-load abort from the parent test runner.

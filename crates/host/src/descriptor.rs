@@ -71,15 +71,13 @@ impl ValidatedPluginDescriptor {
     }
 }
 
-/// Borrows already-admitted text; arbitrary raw descriptor fields must use validation first.
+/// Borrows the required name or version of an admitted plugin.
 ///
 /// # Safety
-/// The view's extent/readability, UTF-8 and immutable process lifetime must have
-/// been established by descriptor admission. This helper performs no validation.
+/// Admission must have established a nonempty readable UTF-8 region with
+/// immutable process lifetime. Optional views can be empty and must use their
+/// own accessors.
 unsafe fn validated_text(value: NcStaticUtf8) -> &'static str {
-    if value.len == 0 {
-        return "";
-    }
     // SAFETY: admission proved the nonempty region and representable length.
     let bytes = unsafe { core::slice::from_raw_parts(value.data, value.len as usize) };
     // SAFETY: descriptor validation checked UTF-8 before this immutable view was published.

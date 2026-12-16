@@ -55,22 +55,27 @@ where
     for input in &inputs {
         let path = input.as_ref();
         let text = path.to_str().unwrap_or_else(|| abort_load(format_args!("path is not valid UTF-8: {}", path.display())));
-        paths.push(checked_plugin_path(text).unwrap_or_else(|status| abort_load(status)));
+        if text.is_empty() {
+            abort_load(NC_E_INVALID_ARG);
+        }
+        paths.push(plugin_path_without_nul(text).unwrap_or_else(|status| abort_load(status)));
     }
 
     // SAFETY: The caller selects trusted libraries. The entire path list has
     // been checked before native code runs.
     let records = unsafe { load_required_plugin_libraries(&paths) };
     let runtime = crate::initialize_runtime();
-    // The catalog is append-only. Each GUID still selects the same registration
-    // and issuing host after the commit guard has been released.
-    loaded.extend(records.into_iter().map(|info| runtime.find_plugin(info.plugin_id).expect("the linked host just registered this plugin")));
+    // SAFETY: The transaction returned one unchanged record per input from
+    // this linked host's append-only catalog. Its lock has been released and
+    // the pinned descriptors and their original ordinals remain valid.
+    loaded.extend(records.into_iter().map(|info| unsafe { runtime.__registered_plugin(info) }));
     loaded
 }
 
-/// Validates the UTF-8 spelling retained as diagnostic provenance in the catalog.
-pub(crate) fn checked_plugin_path(path: &str) -> Result<&Path, NcStatus> {
-    if path.is_empty() || path.as_bytes().contains(&0) {
+/// Rejects interior NUL in a nonempty UTF-8 path. Each entry checks emptiness
+/// before this conversion so the C entry can reject length zero before null.
+pub(crate) fn plugin_path_without_nul(path: &str) -> Result<&Path, NcStatus> {
+    if path.as_bytes().contains(&0) {
         return Err(NC_E_INVALID_ARG);
     }
     Ok(Path::new(path))
@@ -284,28 +289,8 @@ mod tests {
     use super::*;
     use crate::factory_registration::prepare_factory_plugin;
     use crate::plugin_registry::PluginOrigin;
-    use neocogi_com::{
-        IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NcFactoryResult, NcHostApi, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8,
-        guid_from_qualified_name,
-    };
-
-    /// Creates ordinary process-lived metadata without invoking construction.
-    const fn plugin(name: &'static str, dependencies: &'static [NcPluginDependencyDescriptor]) -> NcPluginDescriptor {
-        unsafe extern "C" fn unused(_host: *const NcHostApi) -> NcFactoryResult {
-            panic!("registration must not acquire the plugin root")
-        }
-        NcPluginDescriptor {
-            abi_magic: NC_COM_ABI_MAGIC,
-            abi_version: NC_COM_ABI_VERSION,
-            plugin_id: guid_from_qualified_name(name),
-            qualified_name: NcStaticUtf8::from_static(name),
-            plugin_version: NcStaticUtf8::from_static("1.0.0"),
-            dependencies: if dependencies.is_empty() { core::ptr::null() } else { dependencies.as_ptr() },
-            dependency_count: dependencies.len() as u32,
-            root_factory: IUNKNOWN_INTERFACE_ID,
-            acquire: Some(unused),
-        }
-    }
+    use crate::loader::tests::plugin;
+    use neocogi_com::{NcPluginDependencyDescriptor, NcPluginDescriptor, guid_from_qualified_name};
 
     /// Supplies the input's already admitted metadata and path to the catalog boundary.
     fn candidate(plugin: &'static NcPluginDescriptor, spelling: &str) -> RegisteredPlugin {

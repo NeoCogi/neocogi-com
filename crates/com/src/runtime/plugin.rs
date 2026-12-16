@@ -172,13 +172,15 @@ struct PluginDescriptorCallbackContext<F, R> {
 }
 
 /// Adapts the inspection ABI's plugin-descriptor callback to a Rust closure.
+///
+/// # Safety
+/// The host must synchronously lend a validated descriptor and pass back the
+/// exact live, exclusively borrowed context supplied by the SDK. Other callers
+/// of the general inspection API may choose their own nullable context.
 unsafe extern "C" fn receive_plugin_descriptor<F, R>(plugin: *const NcPluginDescriptor, user_data: *mut core::ffi::c_void) -> NcStatus
 where
     F: FnOnce(&NcPluginDescriptor) -> Result<R, NcStatus>,
 {
-    if plugin.is_null() || user_data.is_null() {
-        return NC_E_POINTER;
-    }
     // SAFETY: `user_data` points to the live stack context supplied by
     // `with_plugin_library_descriptor`, and the runtime invokes this callback
     // synchronously before that call returns.
@@ -236,6 +238,18 @@ impl RuntimeHandle {
         };
         status_to_result(status)?;
         context.result.ok_or(NC_E_INVALID_ARG)
+    }
+
+    /// Wraps a complete registration already published by the linked host.
+    /// No catalog lookup, allocation or factory acquisition occurs here.
+    ///
+    /// # Safety
+    /// `info` must be the unchanged record issued by this runtime's append-only
+    /// catalog. Its ordinal must name that registration on this exact table and
+    /// its factory contract and backing must remain valid for the process lifetime.
+    #[doc(hidden)]
+    pub unsafe fn __registered_plugin(&self, info: NcPluginInfo) -> RegisteredPlugin {
+        RegisteredPlugin::issued(self.runtime_api(), info)
     }
 
     /// Finds an already registered plugin by GUID without acquiring its factory.

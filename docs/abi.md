@@ -1054,7 +1054,10 @@ applies independently.
 It includes the registration index and first origin. The SDK's owned `PluginInfo`
 copies text, paths and dependency GUIDs for inspection. `RegisteredPlugin`
 retains the issuing plugin table, registration index, GUID and exact root
-identity. Copying either Rust value acquires no COM reference.
+identity. Copying either Rust value acquires no COM reference. The linked
+batch loader issues handles directly from its committed records in input order.
+Each record must come unchanged from the same host that issues the handle.
+An ordinal alone cannot identify its issuing host.
 
 ## One authoritative record
 
@@ -1345,7 +1348,12 @@ admission applies its own [declared-row validation](#plugin-descriptor-and-regis
 path selects trusted native code, and opening can execute platform loader code.
 It validates a descriptor and invokes the callback synchronously exactly once,
 without registering the plugin, acquiring a factory or following dependencies.
-The descriptor graph is borrowed only during the callback; copy needed metadata.
+The host must lend the validated descriptor and return the caller's opaque
+context unchanged. The general C callback accepts a caller-selected null
+context. The private Rust adapter supplies a live stack address and relies
+on receiving that same address and a valid descriptor, including with custom
+hosts. The descriptor graph is borrowed only during the callback. Copy any
+metadata needed afterward.
 Do not retain descriptor pointers or panic across the C callback boundary. Once
 opened, the mapping is pinned even if validation or the callback later fails.
 
