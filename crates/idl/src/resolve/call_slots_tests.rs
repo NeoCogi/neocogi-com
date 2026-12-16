@@ -584,6 +584,9 @@ fn native_identity_distinguishes_slots_and_enum_data() {
     let differing = [
         identities("fn get(&self, value: ComBox<INcString>);"),
         identities("fn get(&self, value: &INcString);"),
+        identities("fn get(&self, value: &ComArc<INcString>);"),
+        identities("fn get(&self, value: &ComWeak<INcString>);"),
+        identities("fn get(&self, value: &ComBox<INcString>);"),
         identities("fn get(&self, value: &mut INcString);"),
         identities("fn get(&self, value: ComOption<&INcString>);"),
         identities("fn get(&self, value: ComOption<&mut INcString>);"),
