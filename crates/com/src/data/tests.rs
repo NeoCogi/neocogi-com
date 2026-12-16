@@ -106,6 +106,29 @@ fn immutable_byte_owner_uses_the_common_weak_lifetime() {
     assert!(weak.query::<IUnknown>().unwrap().same_object(&weak));
 }
 
+/// All three concrete tables must read their own storage and reject out-of-range reads.
+#[test]
+fn byte_and_string_receivers_preserve_index_and_copy_bounds() {
+    let text = NcString::from_utf8_str("é");
+    let bytes = text.query::<INcBytesAbi>().unwrap();
+    let standalone = NcBytes::from_slice(&[0xff, 0]);
+    assert_eq!(text.byte_len(), Ok(2));
+    assert_eq!(text.byte_at(1), Ok(0xa9));
+    assert_eq!(text.byte_at(2), Err(NC_E_OUT_OF_RANGE));
+    let mut out = [0x55; 2];
+    assert_eq!(text.copy_to(1, &mut out), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(out, [0x55; 2]);
+    for (owner, expected) in [(bytes, [0xc3, 0xa9]), (standalone, [0xff, 0])] {
+        assert_eq!(owner.len(), Ok(2));
+        assert_eq!(owner.byte_at(1), Ok(expected[1]));
+        assert_eq!(owner.byte_at(2), Err(NC_E_OUT_OF_RANGE));
+        owner.copy_to(0, &mut out).unwrap();
+        assert_eq!(out, expected);
+        assert_eq!(owner.copy_to(u64::MAX, &mut out), Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(out, expected);
+    }
+}
+
 #[test]
 fn string_and_its_byte_facet_keep_one_header_and_two_exact_tables() {
     let expected = "café 🦀";

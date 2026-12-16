@@ -417,11 +417,8 @@ unsafe extern "C" fn bytes_len(this: *mut c_void, out: *mut u64) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table.
-    let storage = match unsafe { BytesObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this table borrows the live shared BytesObject for the call.
+    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(this) };
     // SAFETY: `out` was checked non-null and is valid for one `u64` write.
     unsafe { *out = storage.value.len() as u64 };
     NC_OK
@@ -435,11 +432,8 @@ unsafe extern "C" fn bytes_byte_at(this: *mut c_void, index: u64, out: *mut u8) 
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table.
-    let storage = match unsafe { BytesObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this table borrows the live shared BytesObject for the call.
+    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(this) };
     let Ok(index) = usize::try_from(index) else {
         return NC_E_OUT_OF_RANGE;
     };
@@ -456,11 +450,8 @@ unsafe extern "C" fn bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out
     let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
     };
-    // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table.
-    let storage = match unsafe { BytesObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this table borrows the live shared BytesObject for the call.
+    let storage = unsafe { __ComSharedInner::<BytesObject>::borrow_ref(this) };
     copy_slice_to_raw(&storage.value, offset, len, out)
 }
 
@@ -472,11 +463,8 @@ unsafe extern "C" fn string_byte_len(this: *mut c_void, out: *mut u64) -> NcStat
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: `this` was checked non-null and is the allocation paired with the string table.
-    let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this table borrows the live shared StringObject for the call.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
     // SAFETY: `out` was checked non-null and is valid for one `u64` write.
     unsafe { *out = storage.value.len() as u64 };
     NC_OK
@@ -490,11 +478,8 @@ unsafe extern "C" fn string_byte_at(this: *mut c_void, index: u64, out: *mut u8)
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: `this` was checked non-null and is the allocation paired with the string table.
-    let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this table borrows the live shared StringObject for the call.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
     string_byte_from_storage(storage, index, out)
 }
 
@@ -503,11 +488,8 @@ unsafe extern "C" fn string_copy_to(this: *mut c_void, offset: u64, len: u64, ou
     let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
     };
-    // SAFETY: `this` was checked non-null and is the allocation paired with the string table.
-    let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this table borrows the live shared StringObject for the call.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
     copy_slice_to_raw(storage.value.as_bytes(), offset, len, out)
 }
 
@@ -519,12 +501,8 @@ unsafe extern "C" fn string_bytes_len(this: *mut c_void, out: *mut u64) -> NcSta
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table for a
-    // string object.
-    let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this byte facet borrows the live shared StringObject for the call.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
     // SAFETY: `out` was checked non-null and is valid for one `u64` write.
     unsafe { *out = storage.value.len() as u64 };
     NC_OK
@@ -538,12 +516,8 @@ unsafe extern "C" fn string_bytes_byte_at(this: *mut c_void, index: u64, out: *m
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table for a
-    // string object.
-    let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this byte facet borrows the live shared StringObject for the call.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
     string_byte_from_storage(storage, index, out)
 }
 
@@ -552,12 +526,8 @@ unsafe extern "C" fn string_bytes_copy_to(this: *mut c_void, offset: u64, len: u
     let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
     };
-    // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table for a
-    // string object.
-    let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
-        Ok(storage) => storage,
-        Err(status) => return status,
-    };
+    // SAFETY: this byte facet borrows the live shared StringObject for the call.
+    let storage = unsafe { __ComSharedInner::<StringObject>::borrow_ref(this) };
     copy_slice_to_raw(storage.value.as_bytes(), offset, len, out)
 }
 

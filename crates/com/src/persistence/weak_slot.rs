@@ -86,11 +86,12 @@ impl<I: ComInterface + __NcSupportedBy<IUnknown> + 'static> WeakSlot<I> {
         SharedBorrow::from_arc(&self.owner)
     }
 
-    /// This typed constructor is the only producer of a WeakSlot owner.
+    /// Borrows the private value through the non-null allocation held by this slot.
     fn value(&self) -> &WeakSlotValue<I> {
-        let ptr = NonNull::new(self.owner.as_raw().object).expect("live weak field allocation");
-        // SAFETY: self owns the exact private backing, on its Local thread.
-        unsafe { WeakSlotValue::<I>::borrow_abi_ref(ptr) }.expect("exact weak field backing")
+        let object = self.assignment().allocation_key();
+        // SAFETY: try_new installs this exact shared storage. Clones retain the
+        // same allocation, and borrowing self keeps it live on the Local thread.
+        unsafe { __ComSharedInner::<WeakSlotValue<I>>::borrow_ref(object) }
     }
 }
 
@@ -111,12 +112,15 @@ mod tests {
         let metadata = unsafe { bytes_assignment.type_info().class_table() };
         assert_eq!(metadata.schema_len, 0);
         let moved = Box::new(slot);
+        let alias = moved.try_clone().unwrap();
         assert!(moved.get().is_none());
         pending.assign(SharedBorrow::from_arc(&owner)).unwrap();
         assert_eq!(pending.assign(SharedBorrow::from_arc(&owner)), Err(NC_E_INVALID_ARG));
         drop(pending);
+        assert!(core::ptr::eq(moved.value(), alias.value()));
         assert_eq!(moved.get().unwrap().upgrade().unwrap().unwrap().as_raw(), owner.as_raw());
+        drop(moved);
         drop(owner);
-        assert!(moved.get().unwrap().upgrade().unwrap().is_none());
+        assert!(alias.get().unwrap().upgrade().unwrap().is_none());
     }
 }
