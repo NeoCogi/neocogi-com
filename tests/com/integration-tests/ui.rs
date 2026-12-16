@@ -43,9 +43,9 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             [
                 ("E0277", "direct: Missing"),
                 ("E0277", "alias: Alias"),
-                ("E0277", "empty: [Missing; 0]"),
-                ("E0277", "Inactive(Missing)"),
-                ("E0277", "failure: Result<u32, Missing>"),
+                ("E0277", "empty: [MissingInArray; 0]"),
+                ("E0277", "Inactive(MissingInTuple)"),
+                ("E0277", "failure: Result<u32, MissingInResult>"),
                 ("E0277", "weak: ComWeak<IUnknown>"),
                 ("E0277", "skipped: NoDefault"),
             ]

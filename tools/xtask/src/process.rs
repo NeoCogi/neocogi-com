@@ -355,7 +355,10 @@ pub(crate) fn sources(runner: &Runner) -> Result<(Workspace, Runner)> {
     ] {
         copy_tree(&runner.root.join(relative), &owner.path().join(relative))?;
     }
-    for relative in ["README.md", "LICENSE-MIT", "rustfmt.toml", "Cargo.lock", "Cargo.toml"] {
+    // All-target checks compile the Markdown test that embeds the proof map.
+    // Copy only its source file so Lake build products stay outside the fixture.
+    fs::create_dir(owner.path().join("proof"))?;
+    for relative in ["README.md", "proof/README.md", "LICENSE-MIT", "rustfmt.toml", "Cargo.lock", "Cargo.toml"] {
         fs::copy(runner.root.join(relative), owner.path().join(relative))?;
     }
     Ok((owner, isolated))

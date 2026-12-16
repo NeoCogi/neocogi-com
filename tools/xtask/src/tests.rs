@@ -427,6 +427,8 @@ fn temporary_cargo_projects_do_not_join_the_copied_workspace() -> Result<()> {
     let target = fixture.target_dir();
     let result = (|| {
         assert_eq!(fs::read(fixture.root.join("Cargo.toml"))?, manifest);
+        assert_eq!(fs::read(fixture.root.join("proof/README.md"))?, fs::read(checkout.join("proof/README.md"))?);
+        assert!(!fixture.root.join("proof/.lake").exists());
         assert!(!fixture.root.starts_with(&checkout));
         assert!(!fixture.root.join(".cargo").exists());
         assert!(target.starts_with(checkout.join("target")));
