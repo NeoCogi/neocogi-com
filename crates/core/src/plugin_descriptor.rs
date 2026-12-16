@@ -13,7 +13,10 @@ use crate::{
 };
 
 /// Maximum number of hard dependency records in one plugin descriptor.
-pub const NC_COM_MAX_PLUGIN_DEPENDENCIES: usize = 1_024;
+pub const NC_COM_MAX_PLUGIN_DEPENDENCIES: usize = crate::NC_COM_MAX_PLUGINS;
+
+// The allocation-free descriptor validator sorts zero-based u16 row indices.
+const _: () = assert!(NC_COM_MAX_PLUGIN_DEPENDENCIES > 0 && NC_COM_MAX_PLUGIN_DEPENDENCIES - 1 <= u16::MAX as usize);
 
 /// Stable native getter symbol. Its C signature and the descriptor header
 /// remain readable across native ABI versions.

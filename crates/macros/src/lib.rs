@@ -107,7 +107,7 @@ pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// The signed interface supplies the root identity,
 /// ABI signature and threading. `name` derives the plugin ID;
 /// optional `version` defaults to the Cargo package version. Explicit
-/// `dependencies = [PLUGIN_ID, ...]` lists up to 1,024 hard registration dependencies.
+/// `dependencies = [PLUGIN_ID, ...]` lists up to `NC_COM_MAX_PLUGIN_DEPENDENCIES` hard registration dependencies.
 ///
 /// Generates `plugin_descriptor()` for static registration and, under the
 /// implementation's `dynamic-plugin` feature, `nc_get_plugin_descriptor` for a DLL.

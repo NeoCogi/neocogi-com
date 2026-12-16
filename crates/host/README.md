@@ -94,9 +94,9 @@ Loading and static registration return a `RegisteredPlugin` bound to the issuing
 table. GUID discovery returns an optional registration. Inspection reports static origin or the first
 library path; native handles remain private. The same descriptor reuses its
 registration, while conflicting descriptors are rejected. There is no module
-ID, module registry or module-to-plugin join. ABI v4 limits each host to 1,024
-distinct registered plugins in total, including static and dynamic registrations,
-and each plugin descriptor to 1,024 hard dependencies. Repeated registrations
+ID, module registry or module-to-plugin join. Core defines `NC_COM_MAX_PLUGINS` once.
+The host applies it to distinct static and dynamic registrations combined.
+Descriptor validation applies it to hard dependencies per plugin. Repeated registrations
 reuse their existing slot. See the [ABI v4 capacity contract](../../docs/abi.md#publication-provenance-and-repeated-loading).
 The separate diagnostics limit is 64 active messengers.
 The plugin descriptor and host bundle use the same
@@ -135,9 +135,9 @@ The public Rust API of `neocogi_com_host` also includes `inspect_plugin_library`
 returns owned metadata without registering or acquiring a plugin root, but it pins
 every successfully opened library for the inspector process lifetime. A
 short-lived process bounds that retention. Inspection does not add plugin
-catalog records, so its pinned handles are outside the 1,024-registration limit.
-The diagnostic planner sorts up to 1,024 already-inspected descriptions, using
-only the supplied artifacts. Applications supply their selected paths to the
+catalog records, so its pinned handles are outside the registration limit.
+The diagnostic planner applies the shared limit to its input descriptions
+and sorts only the supplied artifacts. Applications supply their selected paths to the
 issuing host, which orders live batch registrations against its own catalog.
 
 Native loading, owned inspection and synchronous descriptor callbacks share one

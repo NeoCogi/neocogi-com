@@ -11,7 +11,7 @@ use crate::{NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus};
 
 /// Maximum number of distinct static and dynamic registrations in one host.
 /// Repeated descriptors reuse their registration. Inspection-only opens create no record.
-pub const NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS: usize = 1_024;
+pub const NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS: usize = crate::NC_COM_MAX_PLUGINS;
 
 /// Receives one validated, unregistered descriptor synchronously.
 /// `plugin` and reachable pointers are borrowed only during this callback and

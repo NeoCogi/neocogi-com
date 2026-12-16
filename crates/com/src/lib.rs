@@ -146,6 +146,7 @@ pub use data::{ComBytesExt, ComStringExt, NC_COM_DEFAULT_OWNED_COPY_MAX_BYTES, N
 pub use neocogi_com_macros::{ComDeserialize, ComSerialize, com_object, com_main, plugin};
 #[cfg(feature = "alloc")]
 pub use neocogi_com::format_abi_signature;
+pub use neocogi_com::NC_COM_MAX_PLUGINS;
 pub use neocogi_com::{
     AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComArc, ComRaw, ComRef, ComInterfacePointer, IID_INC_BYTES,
     IID_INC_STRING, IID_IUNKNOWN, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown,

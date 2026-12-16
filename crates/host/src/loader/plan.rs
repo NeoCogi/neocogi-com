@@ -14,7 +14,7 @@ use neocogi_com::NcGuid;
 use super::PluginInspection;
 
 /// Maximum number of artifacts in a closed dependency plan, independent of a live host catalog.
-pub const NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS: usize = 1_024;
+pub const NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS: usize = neocogi_com::NC_COM_MAX_PLUGINS;
 
 /// A collection-level error that prevents construction of a complete plugin
 /// load order.
@@ -366,6 +366,16 @@ mod tests {
                 second_name: first.qualified_name.clone(),
             })
         );
+    }
+
+    /// The planner, catalog, descriptor and SDK snapshot use one numeric limit.
+    #[test]
+    fn plugin_limits_share_one_bound() {
+        let limit = neocogi_com::NC_COM_MAX_PLUGINS;
+        assert_eq!(NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS, limit);
+        assert_eq!(neocogi_com::NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, limit);
+        assert_eq!(neocogi_com::NC_COM_MAX_PLUGIN_DEPENDENCIES, limit);
+        assert_eq!(neocogi_com_sdk::NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, limit);
     }
 
     #[test]

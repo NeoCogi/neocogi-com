@@ -141,6 +141,11 @@ pub use status::{
 #[doc(hidden)]
 pub use metadata::{ComInterfaceTableEntry, __nc_count_object_interfaces, __nc_object_interface_vtables};
 pub use factory_result::NcFactoryResult;
+
+/// Shared limit for plugin registrations, planned artifacts and dependency
+/// rows per descriptor. Each operation counts its own inputs independently.
+pub const NC_COM_MAX_PLUGINS: usize = 1_024;
+
 pub use plugin_descriptor::{
     NC_COM_MAX_PLUGIN_DEPENDENCIES, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor,
     __nc_check_plugin_contract, return_plugin_descriptor, validate_plugin_descriptor,

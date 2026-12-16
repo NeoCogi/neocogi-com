@@ -12,8 +12,9 @@
 //! the catalog lock. Inspection derives views from the authoritative records.
 //!
 //! Loading returns the issued plugin registration. Catalog inspection reports
-//! plugin identity and origin paths. The host permits 1,024 distinct registered
-//! plugins across both origins and 64 simultaneous debug messengers. Live-load
+//! plugin identity and origin paths. The host permits up to
+//! [`neocogi_com::NC_COM_MAX_PLUGINS`] distinct registrations across both
+//! origins and 64 simultaneous debug messengers. Live-load
 //! failures diagnose and abort; static registration and debug capacity failures
 //! return statuses. Caller-owned persistence contexts stay outside the catalog.
 //!
