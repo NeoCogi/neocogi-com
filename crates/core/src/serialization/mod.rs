@@ -2,7 +2,7 @@
 //!
 //! Values stay statically typed in their owning binary. Only scalars, UTF-8,
 //! named fields and bounded container operations cross the format interface.
-//! Sessions have one root, finish once, and must be discarded after any error.
+//! Sessions have one root and finish once. Discard a failed session.
 
 #[rustfmt::skip]
 mod interfaces;
@@ -386,19 +386,17 @@ impl<'a> Deserializer<'a> {
     pub(crate) fn leave_value(&mut self) -> Result<(), NcStatus> {
         self.interface.leave_value().into_result()
     }
-    /// Reports an invalid application value or schema and returns `NC_E_INVALID_ARG`.
+    /// Reports an invalid application value or schema. Returns the session's
+    /// earlier failure, or `NC_E_INVALID_ARG` if this is its first failure.
     pub fn error(&mut self, message: &str) -> NcStatus {
         self.fail(NC_E_INVALID_ARG, message)
     }
-    /// Reports the originating status when the caller can use the diagnostic.
+    /// Both format and object readers return their first recorded failure.
+    /// Keep the local error if the implementation acknowledges the report with success.
     fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
         let status = status.normalize_error();
-        let scoped = matches!(&self.interface, DeserializerView::Object(_));
         let reported = self.interface.fail(status, text(message));
-        if scoped {
-            return reported.into_result().err().map_or(status, NcStatus::normalize_error);
-        }
-        status
+        reported.into_result().err().map_or(status, NcStatus::normalize_error)
     }
     /// Checks a foreign count before constructing any collection storage.
     fn count(&mut self, count: u32) -> Result<usize, NcStatus> {

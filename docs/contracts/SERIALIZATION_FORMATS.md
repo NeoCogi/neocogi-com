@@ -293,14 +293,20 @@ succeed.
 
 When typed construction detects a failure, `ISerializer::fail` and
 `IDeserializer::fail` carry its `Status` separately from the diagnostic text.
-Caller-side bounds report `NC_E_OUT_OF_RANGE`, and typed application errors
-retain their negative status. A nonnegative failure report normalizes to
+Caller-side bounds report `NC_E_OUT_OF_RANGE`. A typed application error
+keeps its negative status when it is the first failure. A nonnegative report normalizes to
 `NC_E_INVALID_ARG`. A valid report on an active session records that failure and
 returns its status. A failed session returns its first recorded status, and a
 finished session rejects a failure report with `NC_E_INVALID_ARG`. The active
 session records `NC_E_INVALID_ARG` for invalid UTF-8 or a nonzero text offset.
 Raw buffer admission precedes implementation entry. Restore discards a failed source
 without requesting implementation diagnostics.
+
+The Rust `Deserializer` uses the failure status returned by `IDeserializer::fail`
+for both a format reader and a borrowed object reader. For example, if a
+Boolean read fails with `NC_E_INVALID_ARG` and a decoder translates it to
+`NC_E_CLOSED`, the caller receives `NC_E_INVALID_ARG`. This keeps the
+original diagnostic available to `Format::deserialize`.
 
 Owning supplied sessions expose `ISerializationDiagnostics`. Its read-only
 `metadata()` returns the first failure's status, source coordinates and both

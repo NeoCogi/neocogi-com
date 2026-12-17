@@ -446,6 +446,39 @@ fn failures_report_their_message_and_location() {
     }
 }
 
+/// Translating an error after the codec has failed must preserve the first
+/// status and the matching diagnostic, even across enclosing value scopes.
+#[test]
+fn translated_read_error_preserves_the_codec_diagnostic() {
+    use neocogi_com_sdk::serialization::Deserializer;
+    use neocogi_com_sdk::{NC_E_CLOSED, NC_E_INVALID_ARG, NcStatus};
+
+    #[derive(Debug)]
+    struct Translate;
+    impl ComDeserialize for Translate {
+        fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+            assert_eq!(reader.deserialize_bool(), Err(NC_E_INVALID_ARG));
+            Err(NC_E_CLOSED)
+        }
+    }
+
+    for (name, format) in formats() {
+        let scalar = format.serialize(&7u8).unwrap();
+        let original = format.deserialize::<bool>(&scalar).unwrap_err();
+        assert_eq!(format.deserialize::<Translate>(&scalar).unwrap_err(), original, "{name}");
+
+        let bytes = format.serialize(&[7u8]).unwrap();
+        let original = format.deserialize::<Vec<bool>>(&bytes).unwrap_err();
+        assert_eq!(original.status, NC_E_INVALID_ARG, "{name}");
+        match name {
+            "ncb" => assert!(original.byte_offset.is_some()),
+            "json" => assert_eq!(original.path, "$[0]"),
+            _ => unreachable!(),
+        }
+        assert_eq!(format.deserialize::<Vec<Translate>>(&bytes).unwrap_err(), original, "{name}");
+    }
+}
+
 /// Failure metadata and the two independent UTF-8 copies have separate admission.
 #[test]
 fn foreign_diagnostic_text_and_coordinates_are_checked_independently() {
@@ -652,6 +685,8 @@ fn typed_failures_agree_with_both_codec_diagnostics() {
             NC_E_OUT_OF_RANGE
         );
         assert_eq!(Error::capture(NC_E_OUT_OF_RANGE, &reader).message, "collection element limit");
+        // A later report through a new borrow must observe the same failure.
+        assert_eq!(Deserializer::new(reader.as_com_mut()).error("later error"), NC_E_OUT_OF_RANGE);
 
         let bytes = format.serialize("bound").unwrap();
         let mut reader = format.deserializer(&bytes).unwrap();

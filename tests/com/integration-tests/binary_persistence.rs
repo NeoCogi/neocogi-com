@@ -539,30 +539,21 @@ fn ncb_schema_messages_use_explicit_statuses() {
     }
 }
 
-/// The convenience API copies diagnostics for the failure actually returned to the caller.
+/// A caller requesting a different status must not inherit the codec's diagnostic.
 #[test]
-fn replaced_application_status_does_not_inherit_implementation_diagnostics() {
+fn diagnostic_capture_requires_the_recorded_status() {
     use neocogi_com_sdk::{
-        NC_E_INVALID_ARG, NC_E_NOT_FOUND, NcStatus,
+        NC_E_INVALID_ARG, NC_E_NOT_FOUND,
         serialization::{Deserializer, Error, Format},
     };
 
-    /// The typed reader reports its own error after seeing the implementation reject a bool.
-    #[derive(Debug)]
-    struct ReplacesFailure;
-    impl ComDeserialize for ReplacesFailure {
-        fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
-            assert_eq!(reader.deserialize_bool(), Err(NC_E_INVALID_ARG));
-            Err(NC_E_NOT_FOUND)
-        }
-    }
-
     let format = Format::new(binary::factory(), Limits::default());
     let bytes = format.serialize(&42u8).unwrap();
-    let original = format.deserialize::<bool>(&bytes).unwrap_err();
-    assert_eq!(original.status, NC_E_INVALID_ARG);
-    assert_eq!(original.message, "invalid boolean");
-    assert_eq!(format.deserialize::<ReplacesFailure>(&bytes).unwrap_err(), Error::from(NC_E_NOT_FOUND));
+    let mut source = format.deserializer(&bytes).unwrap();
+    let status = Deserializer::new(source.as_com_mut()).deserialize::<bool>().unwrap_err();
+    assert_eq!(status, NC_E_INVALID_ARG);
+    assert_eq!(Error::capture(NC_E_NOT_FOUND, &source), Error::from(NC_E_NOT_FOUND));
+    assert_eq!(Error::capture(status, &source).message, "invalid boolean");
 }
 
 /// Ordinary ordered fields must be required unless trailing defaults are explicit.
