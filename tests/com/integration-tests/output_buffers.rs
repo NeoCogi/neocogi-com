@@ -33,7 +33,10 @@ unsafe extern "C" fn flags(pointer: *mut u8, capacity: u64, written: *mut u64) -
 fn raw_output_initializes_only_reported_prefix_and_reuses_capacity() {
     let mut buffer = NcOutputBuffer::<bool>::new();
     for round in 0..3 {
+        let probe = Probe::start(None);
         let mut prepared = buffer.output(9, 4).prepare().unwrap();
+        assert_eq!(probe.finish().attempts, usize::from(round == 0));
+        let pointer = prepared.as_mut_ptr();
         let probe = Probe::start(Some(0));
         // SAFETY: prepared storage and its distinct count remain live for this call.
         assert_eq!(unsafe { flags(prepared.as_mut_ptr(), prepared.capacity(), prepared.written_ptr()) }, NC_OK);
@@ -41,6 +44,7 @@ fn raw_output_initializes_only_reported_prefix_and_reuses_capacity() {
         unsafe { prepared.convert_output() }.unwrap().publish();
         assert_eq!(probe.finish().attempts, 0, "round {round}");
         assert_eq!(buffer.as_slice(), &[true, false]);
+        assert_eq!(pointer.cast_const(), buffer.as_ptr().cast());
         let probe = Probe::start(Some(0));
         let _prepared = buffer.output(0, 4).prepare().unwrap();
         assert_eq!(probe.finish().attempts, 0);
@@ -73,7 +77,7 @@ fn output_view_acquisition_discards_previous_results_without_allocation() {
         assert_eq!(probe.finish().attempts, 0);
         assert!(buffer.is_empty());
         assert_eq!(buffer.capacity(), retained_capacity);
-        // Both allocations survive view abandonment; producing the next result allocates nothing.
+        // The retained allocation survives abandonment of the view.
         let probe = Probe::start(Some(0));
         let mut prepared = buffer.output(9, 4).prepare().unwrap();
         // SAFETY: prepared grants exactly the wire/count region needed by flags.
@@ -112,14 +116,19 @@ fn output_view_acquisition_is_fresh_across_unwinding() {
 
 #[test]
 fn either_preparation_allocation_can_fail_before_any_implementation_runs() {
-    for ordinal in 1..=2 {
-        let mut buffer = NcOutputBuffer::<bool>::new();
+    fn deny_reservation<T: ComInlineValue>(ordinal: usize) {
+        let mut buffer = NcOutputBuffer::<T>::new();
         let probe = Probe::start(Some(ordinal));
         let result = buffer.output(0, 4).prepare();
         assert!(matches!(result, Err(NC_E_OUT_OF_MEMORY)));
         drop(result);
         assert_eq!(probe.finish().denied, 1);
         assert!(buffer.is_empty());
+    }
+    deny_reservation::<bool>(1);
+    // A stored unit still needs a separate raw byte, even inside an option.
+    for ordinal in 1..=2 {
+        deny_reservation::<ComOption<()>>(ordinal);
     }
 }
 
@@ -253,4 +262,128 @@ fn forgotten_acquisition_leaves_both_wire_layouts_empty() {
     }
     check(true);
     check(37u32);
+}
+
+/// One fully admitted array would overflow an ordinary test thread's stack
+/// if validation built a temporary native array even for a single slot.
+#[test]
+fn largest_boolean_array_validates_in_place() {
+    // Exercise the same pointer protocol with a short array in the interpreter.
+    #[cfg(miri)]
+    type Large = [bool; 31];
+    #[cfg(not(miri))]
+    type Large = LargeFlags;
+    const N: usize = core::mem::size_of::<Large>();
+    #[cfg(not(miri))]
+    const {
+        assert!(N == MAX_VALUE_COUNT - 2)
+    };
+    let mut out = NcOutputBuffer::<Large>::new();
+    for (last, expected) in [(1, Ok(())), (2, Err(NC_E_INVALID_ARG))] {
+        let mut prepared = out.output(0, 1).prepare().unwrap();
+        let ptr = prepared.as_mut_ptr();
+        // SAFETY: the single prepaid array consists entirely of raw boolean
+        // bytes. Initialize all of them before reporting its one-element prefix.
+        let result = unsafe {
+            let bytes = ptr.cast::<u8>();
+            bytes.write_bytes(0, N);
+            bytes.add(N - 1).write(last);
+            *prepared.written_ptr() = 1;
+            prepared.convert_output().map(|acquired| acquired.publish())
+        };
+        assert_eq!(result, expected);
+        assert_eq!(out.len(), usize::from(expected.is_ok()));
+        assert_eq!(ptr.cast_const(), out.as_ptr().cast());
+        if result.is_ok() {
+            // The writer must not reserve a temporary array on the stack either.
+            let mut copy = NcOutputBuffer::<Large>::new();
+            let mut prepared = copy.output(0, 1).prepare().unwrap();
+            let mut written = 0;
+            // SAFETY: one exclusively borrowed, admitted slot with a private count.
+            unsafe {
+                let mut writer = NcOutputWriter::<Large>::from_call(0, prepared.as_mut_ptr(), 1, &mut written).unwrap();
+                writer.extend_from_slice(out.as_slice()).unwrap();
+                *prepared.written_ptr() = written;
+                prepared.convert_output().unwrap().publish();
+            }
+            assert_eq!(copy.len(), 1);
+        }
+    }
+    let mut excessive = NcOutputBuffer::<[bool; MAX_VALUE_COUNT]>::new();
+    assert!(matches!(excessive.output(0, 1).prepare(), Err(NC_E_OUT_OF_RANGE)));
+}
+
+/// Both sides of the copy preserve inactive payloads. Only the initialized
+/// prefix becomes visible after all its active fields have been checked.
+#[test]
+fn restricted_bulk_copy_and_checked_stack_prefix() {
+    let values = [Choice::Empty, Choice::Value(Flag { enabled: true }), Choice::Empty];
+    let mut slots = [MaybeUninit::<Choice>::uninit(); 3];
+    let mut count = 7;
+    let mut prepared = NcOutput::from_slots(0, &mut slots, &mut count).unwrap().prepare().unwrap();
+    let ptr = prepared.as_mut_ptr();
+    let mut written = 0;
+    {
+        // SAFETY: prepare grants three exclusive slots and a distinct count.
+        let mut writer = unsafe { NcOutputWriter::<Choice>::from_call(0, ptr, 3, &mut written) }.unwrap();
+        writer.push(Choice::Empty).unwrap();
+        assert_eq!(writer.extend_from_slice(&values), Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(writer.written(), 1);
+        writer.extend_from_slice(&values[1..2]).unwrap();
+    }
+    // SAFETY: the writer initialized two elements, leaving the third untouched.
+    unsafe {
+        *prepared.written_ptr() = written;
+        prepared.convert_output().unwrap().publish();
+    }
+    assert_eq!(count, 2);
+    // SAFETY: only the checked prefix is accessed.
+    assert_eq!(unsafe { [slots[0].assume_init(), slots[1].assume_init()] }, values[..2]);
+
+    for (tag, byte, expected) in [(99, 0, NC_E_INVALID_TAG), (1, 3, NC_E_INVALID_ARG)] {
+        let mut prepared = NcOutput::from_slots(0, &mut slots, &mut count).unwrap().prepare().unwrap();
+        let ptr = prepared.as_mut_ptr();
+        // SAFETY: a bad tag needs no payload. For a recognized tag write the
+        // active raw boolean, which may be invalid until checked.
+        unsafe {
+            ptr.write(encode_inline(&Choice::Empty).unwrap());
+            (*ptr).tag = tag;
+            if tag == 1 {
+                (*ptr).payload.case_1.field_0.enabled = byte;
+            } else {
+                (*ptr).payload.inactive = MaybeUninit::uninit();
+            }
+            *prepared.written_ptr() = 1;
+            assert_eq!(prepared.convert_output().err(), Some(expected));
+        }
+        assert_eq!(count, 0);
+    }
+}
+
+/// An incompatible element retains both conversion and validation, even
+/// through a forwarded caller that never owns a native result allocation.
+#[test]
+fn stored_unit_requires_conversion_even_when_forwarded() {
+    type Element = ComOption<()>;
+    let mut slots = [MaybeUninit::<Element>::uninit()];
+    let mut count = 0;
+    assert!(matches!(NcOutput::from_slots(0, &mut slots, &mut count), Err(NC_E_INVALID_ARG)));
+    let mut out = NcOutputBuffer::<Element>::new();
+    let mut prepared = out.output(0, 1).prepare().unwrap();
+    let mut written = 0;
+    // SAFETY: reborrow one writable raw slot with an independent count.
+    unsafe {
+        let writer = NcOutputWriter::<Element>::from_call(0, prepared.as_mut_ptr(), 1, &mut written).unwrap();
+        let mut inner = writer.forward().unwrap().prepare().unwrap();
+        let mut invalid = encode_inline(&ComOption::Some(())).unwrap();
+        invalid.payload.some = 1;
+        inner.as_mut_ptr().write(invalid);
+        *inner.written_ptr() = 1;
+        assert_eq!(inner.convert_output().err(), Some(NC_E_INVALID_ARG));
+        assert_eq!(written, 0);
+        prepared.as_mut_ptr().write(encode_inline(&ComOption::Some(())).unwrap());
+        *prepared.written_ptr() = 1;
+        prepared.convert_output().unwrap().publish();
+    }
+    assert_eq!(out.as_slice(), &[ComOption::Some(())]);
 }

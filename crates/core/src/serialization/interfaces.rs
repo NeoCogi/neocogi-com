@@ -596,7 +596,57 @@ const _: () = {
             b"\x8B\xE8\xB6\xCB\xBD\x87vg\x88?\xE7.\xEAj\xD8\xA1_[)\x89\xE4Z\x9F\x0BW\x96\x9B\x8DX\x1C\xF7\x05",
         );
     }
-    unsafe impl crate::ComInlineValue for DiagnosticInfo {}
+    unsafe impl crate::ComInlineValue for DiagnosticInfo {
+        /// Checks a prepaid output element in place, visiting only active fields.
+        unsafe fn validate_prechecked(
+            __nc_wire: &<Self as crate::ComValue>::AbiRepr,
+        ) -> ::core::result::Result<(), crate::NcStatus> {
+            let __nc_raw_record = __nc_wire;
+            if !<crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR {
+                unsafe {
+                    <crate::NcStatus as crate::ComInlineValue>::validate_prechecked(
+                        &__nc_raw_record.status,
+                    )
+                }?;
+            }
+            if !<::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR {
+                unsafe {
+                    <::core::primitive::u64 as crate::ComInlineValue>::validate_prechecked(
+                        &__nc_raw_record.byte_offset,
+                    )
+                }?;
+            }
+            if !<::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR {
+                unsafe {
+                    <::core::primitive::u32 as crate::ComInlineValue>::validate_prechecked(
+                        &__nc_raw_record.line,
+                    )
+                }?;
+            }
+            if !<::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR {
+                unsafe {
+                    <::core::primitive::u32 as crate::ComInlineValue>::validate_prechecked(
+                        &__nc_raw_record.column,
+                    )
+                }?;
+            }
+            if !<::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR {
+                unsafe {
+                    <::core::primitive::u64 as crate::ComInlineValue>::validate_prechecked(
+                        &__nc_raw_record.message_len,
+                    )
+                }?;
+            }
+            if !<::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR {
+                unsafe {
+                    <::core::primitive::u64 as crate::ComInlineValue>::validate_prechecked(
+                        &__nc_raw_record.path_len,
+                    )
+                }?;
+            }
+            ::core::result::Result::Ok(())
+        }
+    }
 };
 unsafe impl crate::AbiType for DiagnosticInfo {
     const ABI_TYPE: crate::NcAbiType = crate::NcAbiType::Aggregate(

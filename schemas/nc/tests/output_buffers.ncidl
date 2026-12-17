@@ -11,3 +11,8 @@ enum Choice: u8 {
     /// Active payload recursively validates its bool byte.
     Value(Flag),
 }
+
+/// One record, one array and 999998 active booleans exhaust the value budget.
+struct LargeFlags {
+    values: [bool; 999998],
+}

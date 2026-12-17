@@ -542,3 +542,31 @@ fn old_copied_tag_signature_is_rejected() {
     // SAFETY: the live generated table begins with its interface identity.
     assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(prefix, &stale) }, Err(NC_E_ABI_VERSION));
 }
+
+/// Transform slices through a real vtable. A failed series of pushes must never
+/// publish a prefix, even when the caller reuses a previously successful buffer.
+#[test]
+fn copied_slices_transform_into_reusable_and_stack_storage() {
+    let echo = ComArc::<ICheckAbi>::new(Check);
+    let on = Action::Configure(Settings { flags: Flags { enabled: true } });
+    let input = [Action::Idle, on, Action::Idle];
+    let mut out = NcOutputBuffer::<Action>::new();
+    for capacity in [0, 2, 3, 2, 4] {
+        let result = echo.actions(input.as_slice().into(), out.output(0, capacity));
+        if capacity < input.len() {
+            assert_eq!(result, ComResult::Err(NC_E_OUT_OF_RANGE));
+            assert!(out.is_empty());
+        } else {
+            assert_eq!(result, ComResult::Ok(()));
+            assert_eq!(out.as_slice(), &[on, Action::Idle, on]);
+        }
+    }
+    let mut slots = [core::mem::MaybeUninit::<Action>::uninit(); 4];
+    let mut count = 99;
+    let output = NcOutput::from_slots(12, &mut slots, &mut count).unwrap();
+    let page = NcCopyFromBufferOffset::new(7, &input[1..]);
+    assert_eq!(echo.actions(page, output), ComResult::Ok(()));
+    assert_eq!(count, 2);
+    // SAFETY: the generated caller published exactly two validated elements.
+    assert_eq!(unsafe { [slots[0].assume_init(), slots[1].assume_init()] }, [Action::Idle, on]);
+}

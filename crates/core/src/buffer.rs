@@ -57,6 +57,13 @@ impl<'a, T> NcCopyFromBufferOffset<'a, T> {
     }
 }
 
+impl<'a, T> From<&'a [T]> for NcCopyFromBufferOffset<'a, T> {
+    /// Borrows the complete slice at logical offset zero without copying.
+    fn from(data: &'a [T]) -> Self {
+        Self::new(0, data)
+    }
+}
+
 impl<T> Copy for NcCopyFromBufferOffset<'_, T> {}
 
 impl<T> Clone for NcCopyFromBufferOffset<'_, T> {

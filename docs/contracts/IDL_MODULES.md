@@ -1406,10 +1406,13 @@ would have to recover ownership by parsing Rust types again. Core depends on
 neither compiler nor procedural macros; the explicit interface-only bootstrap emits its
 checked-in persistence ABI and the facade's implementation half from the same plan.
 
-Copied native records have ordinary Rust application layout. COM owns their
-explicit C wire layout and checked conversion. Direct borrowing still requires
-the codec's complete `BORROW_ABI_REPR` size, alignment, offset and bit-validity proof.
-It cannot infer identity from the application's representation attribute.
+Generated copied records use C field order. Generated copied payload enums
+use C layout and their declared integer tag, defaulting to `u32`. The codec
+proves matching size, alignment, active field offsets and representations
+recursively. With `BORROW_MATCHED_ABI_REPR`, a matched call can borrow valid
+typed input and validate output in place. Skipping content checks on raw
+imports or output additionally requires `BORROW_ABI_REPR`, which guarantees
+that every initialized bit pattern is valid.
 
 Generated contract definitions need no procedural macro feature. A package that
 also compiles concrete Rust objects, including handwritten event snapshots, must
@@ -1629,7 +1632,7 @@ the allocating module's vtable for that interface. For the native transfer rules
 [by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
 Methods may combine boxes with writable output slices and copied results.
-Callers prepare output buffer storage before dispatch. Converted output buffers
+Callers prepare output buffer storage before dispatch. Validated and converted outputs
 require a finite allocation-free element maximum and checked capacity. Copied
 returns use actual-value accounting. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
 

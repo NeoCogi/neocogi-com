@@ -868,8 +868,9 @@ memory validity.
 ## Typed views and ordering
 
 Implementation declarations use `NcOutputWriter<'_, T>` for self-contained
-`ComInlineValue` elements. `push` encodes one native value into its raw slot;
-`extend_from_slice` preserves bulk copy for the recursive identity-wire proof.
+`ComInlineValue` elements. `push` and `extend_from_slice` copy valid typed
+values directly when the recursive proof establishes matching layouts,
+including booleans and eligible payload enums. Other elements use the codec.
 Writers cannot read old values, allocate conversion vectors, or retain storage.
 `forward` provides an untouched writer to another synchronous generated wrapper
 using the same slots; the nested result is validated before its count propagates.
@@ -877,28 +878,31 @@ using the same slots; the nested result is validated before its count propagates
 Callers use `NcOutput<'_, T>` from `NcOutputBuffer<T>::output(offset, capacity)`.
 Acquiring the view immediately discards previous results, even if preparation
 never reaches it or the view is abandoned. Retained capacity is unchanged.
-Converted results retain reusable native and wire allocations locally. Identity
-results use only native allocation; `NcOutput::from_slots` also permits
-allocation-free `MaybeUninit<T>` storage with the identity proof. No Rust writer,
-Vec, allocator ownership, or native enum representation crosses the boundary.
+Matching layouts use one reusable allocation or caller-provided
+`MaybeUninit<T>` storage through `NcOutput::from_slots`. A layout requiring
+conversion retains separate native and wire capacity locally. The writer,
+Rust containers and allocator ownership stay local to each side of the call.
 
 Each output is checked and all needed caller capacity is reserved before any
 owning argument is transferred. Implementation thunks settle boxed inputs on entry,
 then validate the writable storage and output shapes before invoking the
-implementation. Converted output buffers prepay the whole capacity's finite
-maximum byte/value/depth cost. Converted copied inputs and copied scalar or
+implementation. Outputs requiring validation or conversion prepay the whole
+capacity's finite maximum byte/value/depth cost. Converted copied inputs and copied scalar or
 aggregate returns use ordinary actual-value accounting. Prepared buffer completion uses
 reserved storage and the prepaid conversion budget.
 
 Thunks publish counts only after implementation success and result encoding.
-Callers check counts, validate restricted fields into their reserved native
-storage, acquire *every* output, then publish the complete group. Any failed call
+Callers check counts, validate the reported prefix, acquire *every* output,
+then publish the complete group. With a matching layout, callers validate
+restricted fields in place through the raw view before exposing any typed
+elements. Other layouts decode into separate native storage. Any failed call
 leaves no new native results, even if an earlier output had already validated.
 Malformed buffer elements and counts yield checked validation errors. Implementations
 validate any proposed raw owner before writing a typed result. Implementation-side
 mutations and ownership transfers follow the implementation.
 
-Readable input buffers remain `NcCopyFromBufferOffset<'_, T>`. A transformation
+Readable input buffers remain `NcCopyFromBufferOffset<'_, T>`. A slice converts
+to this view with logical offset zero via `.into()`. A transformation
 must take explicit input and separate output. There is no generic compatibility
 adapter retaining initialized input/output semantics. The obsolete wrapper and
 its encoded/decoded output guards have been removed.

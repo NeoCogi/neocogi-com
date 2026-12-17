@@ -14,11 +14,11 @@ vectors, and COM ownership transfers have separate boundary contracts.
 
 ## Implementation writes
 
-`push` encodes a native value directly into caller-owned wire storage. For enums,
-the existing codec writes the explicit C-layout tag and selected wire payload.
-Booleans remain bytes. `extend_from_slice` uses direct bulk copying only when the
-recursive `BORROW_ABI_REPR` proof establishes identical layout and unrestricted bits;
-otherwise it uses the same checked typed encoding as individual writes.
+`push` writes one value through the same path as `extend_from_slice`. Both
+check the remaining capacity before writing. A valid typed slice can be copied
+in bulk when the recursive layout proof covers every active field. This
+includes booleans and layout-compatible payload enums. A payload-free case
+initializes only the tag. Other layouts use the checked codec for each element.
 
 The caller supplies a distinct writable count pointer. For nonzero capacity
 it also supplies aligned, exclusively writable element storage. Empty storage
@@ -41,12 +41,19 @@ also applies when the view is abandoned, an earlier argument rejects, or the
 caller unwinds before preparation reaches this output. Keep a separate snapshot
 for rollback. Generated preparation admits the complete possible shape and
 reserves capacity before implementation entry or ownership transfer. Reservations are
-fallible. Dropping the buffer frees both allocations locally.
+fallible. Dropping the buffer frees its allocations locally.
 
-Allocation-free numeric callers can instead use `NcOutput::from_slots` with
-`MaybeUninit<T>` slots and a result count. This requires the identity-wire proof
-and preserves callers/implementations without the `alloc` feature. Its count remains
-zero until the complete output group succeeds.
+| Element proof | Growable storage | Successful prefix |
+| --- | --- | --- |
+| `BORROW_ABI_REPR`, such as `u32` | One allocation | Check the count. |
+| Only `BORROW_MATCHED_ABI_REPR`, such as `bool` | One allocation | Check the count and validate restricted fields in place. |
+| Neither proof, such as `ComOption<()>` | Separate raw and native storage | Check the count and decode into reserved native storage. |
+
+Either layout proof also admits `NcOutput::from_slots` with `MaybeUninit<T>`
+slots and a result count, even without the `alloc` feature. Its count remains
+zero until the complete output group succeeds. For example, a caller can pass
+`input.as_slice().into()` for a readable zero-offset page and a separate
+`NcOutput::from_slots(0, &mut slots, &mut count)?` for fresh results.
 
 After success, acquisition checks the reported count against requested capacity,
 then validates every active tag, boolean byte, and nested field. Only the reported
@@ -64,12 +71,11 @@ Malformed successful output yields a validation error and discards the new resul
 
 ## Foreign memory obligations
 
-Identity element admission checks a representable destination region without a
-conversion count/depth budget. Both `push` and `extend_from_slice` subsequently
-copy under that same identity proof; an individual write never re-enters ordinary
-inline conversion. Converted elements retain their prepaid maximum and restricted
-field validators. The distinction belongs to output admission/completion and does
-not relax shared recursive value-tree limits.
+Unrestricted elements require a representable destination region without a
+conversion count/depth budget. Both validation in place and conversion prepay
+the maximum cost of the entire capacity. In-place validation visits raw fields
+recursively, checking each tag before inspecting the selected payload. It never
+builds a temporary array or forms a reference to an unchecked native element.
 
 Raw callers supply aligned, exclusively writable, live capacity and a separate
 live count destination. Raw successful implementations initialize all active fields in

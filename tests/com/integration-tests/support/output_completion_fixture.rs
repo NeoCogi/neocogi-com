@@ -45,7 +45,7 @@ struct Receiver {
 }
 
 impl IComplete for Receiver {
-    /// Writes two converted outputs and stores both input owners on success.
+    /// Writes two restricted outputs and stores both input owners on success.
     fn complete(
         &mut self,
         first: ComBox<IItemAbi>,
@@ -205,8 +205,8 @@ pub(super) fn seeded_output<T: ComInlineValue>(value: T) -> NcOutputBuffer<T> {
 #[test]
 fn generated_preparation_failures_drop_both_owners() {
     let capacity = 2;
-    // Two caller allocations per converted output; implementations allocate no scratch.
-    for ordinal in 1..=4 {
+    // One allocation per output. Both validate in the reserved storage.
+    for ordinal in 1..=2 {
         let (mut receiver, calls) = receiver();
         let ([first, second], drops) = items();
         let mut choices = seeded_output(Choice::Idle);
@@ -259,7 +259,7 @@ fn generated_move_completes_with_all_further_allocation_denied() {
     let result = receiver.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, true);
     let report = probe.finish();
     assert_eq!(result.into_result().unwrap(), Choice::Filled(Details { flags: [false, true] }));
-    assert_eq!(report.attempts, 4);
+    assert_eq!(report.attempts, 2);
     assert_eq!(report.denied, 0);
     assert_eq!(choices.as_slice(), &[Choice::Filled(Details { flags: [true, false] }); 2]);
     assert_eq!(flags.as_slice(), &[true; 2]);

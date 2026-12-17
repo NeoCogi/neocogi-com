@@ -125,10 +125,12 @@ Interface markers such as `IWidgetAbi` remain a separate object contract.
 Copied capability means the codec's wire is self-contained. `AbiType` supplies
 nominal metadata and `ComInlineValue` proves the codec's copied capability.
 Layout and validity proofs govern direct storage access. Equal sizes alone
-supply neither proof. Checked imports and writable output require
-`BORROW_ABI_REPR` for direct access, including the unrestricted bit-pattern
-guarantee. Matched read-only inputs can use the separate layout proof with
-producer-supplied value validity. Types with differing layouts still convert.
+supply neither proof. `BORROW_ABI_REPR` permits direct access to any initialized
+bit pattern. `BORROW_MATCHED_ABI_REPR` permits borrowing valid typed inputs
+and copying them into output storage. Raw imports still check restricted fields.
+Output with this second proof alone requires successful validation in place
+before the prefix can be viewed as native elements. Types with differing
+layouts still convert.
 
 Unknown payload-enum tags are expressible only in raw wire storage and fail
 before the payload is read. Unit/integer enum newtypes retain their separate
@@ -415,16 +417,18 @@ allocation or pointer access, and their logical offset still reaches the
 method. Direct borrowing keeps the source immutable and live throughout the call.
 
 Outputs use fresh write-only slots and a separate initialized-prefix count.
-The caller never supplies old destination contents as input. Both identity
-`push` and bulk completion use the same already-admitted direct copy. Converted
-outputs validate every result before grouped publication. Successful owned COM
+The caller never supplies old destination contents as input. For matching
+layouts, `push` and `extend_from_slice` copy valid values directly.
+The caller checks each count and validates restricted fields through the raw
+view. Arrays, records and selected payloads are traversed recursively without
+constructing temporary native aggregates. Successful owned COM
 results are acquired before fallible separate-buffer decoding, so failures
 cannot leak the transferred owner. See the authoritative
 [directional buffer contract](COM_OUTPUT_BUFFERS.md) and
 [prepared completion contract](COM_OUTPUT_COMPLETION.md).
 
 Shared recursive conversion charges actual selected fields against the enclosing
-budget. Converted output buffers reserve a finite element maximum for their whole
+budget. Validated and converted outputs prepay a finite element maximum for their whole
 capacity before dispatch. Copied returns use ordinary actual-value accounting.
 
 External native adapters supply the values and storage required by the declared

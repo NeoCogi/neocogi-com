@@ -44,7 +44,8 @@ fn accept(
 
 The caller owns `NcOutputBuffer<bool>` and passes `flags.output(0, count)`.
 Acquiring that output view immediately discards old buffer results while
-retaining native and wire capacity. Each buffer has its own initialized-prefix
+retaining the one allocation shared by the raw and native views of booleans.
+Each buffer has its own initialized-prefix
 count pointer. If `prepare_insertion()` fails, Rust drops the implementation-local
 `item`. An implementation that stores the item before a later error retains ownership.
 
@@ -56,7 +57,7 @@ sequenceDiagram
     participant T as Generated implementation thunk
     participant P as Implementation
     C->>C: Acquire output views; discard every previous result
-    C->>C: Admit maximum output cost; reserve native and wire capacity
+    C->>C: Admit maximum output cost and reserve the required storage
     C->>T: Move boxed pairs by value and provide raw output storage
     T->>T: Own the moved boxes, check copied arguments, and borrow the receiver
     T->>P: Invoke with typed owners and output writers
@@ -79,10 +80,12 @@ Only the reported prefix is read; unused capacity can remain uninitialized.
 The implementation may have modified raw bytes on failure, but neither safe callers nor
 raw callers may interpret those bytes as results after a failed status.
 
-A reusable converted buffer retains two local allocations: native result capacity
-and raw wire capacity. Implementations write directly into the caller's wire storage. Identity-wire
-numeric outputs use only native storage, preserving bulk copy.
-`NcOutput::from_slots` permits allocation-free identity-only stack storage;
+Implementations write directly into the caller's wire storage. Matching
+layouts share native storage and support bulk copying. For a restricted
+element, `validate_prechecked` visits the active raw fields in place before
+the caller can expose the native prefix. For a different representation,
+the caller decodes from separate raw storage into reserved native capacity.
+`NcOutput::from_slots` accepts matching layouts for allocation-free stack storage.
 `NcOutputWriter::forward` permits allocation-free synchronous implementation delegation
 through the same raw slots. The delegating wrapper reuses the writer's capacity
 admission. The nested thunk admits the capacity at its own boundary, and the
@@ -99,18 +102,18 @@ enum Choice { Idle, Filled(Details) }
 ```
 
 `Idle` visits one value; `Filled` visits five. With the default 1,000,000-value
-limit, a converted output capacity of 200,001 is rejected before dispatch even
+limit, an output capacity of 200,001 is rejected before dispatch even
 if the implementation would have returned only cheap `Idle` elements. There
 are no incoming output elements whose actual contents could justify admission.
 
 | Position | Preparation rule |
 | --- | --- |
-| Converted output buffer | Finite allocation-free element maximum. Capacity times maximum logical cost, depth, native bytes, and wire bytes must fit before invocation. |
+| Validated or converted output | Finite allocation-free element maximum. Maximum depth and the capacity-scaled logical cost, native bytes and wire bytes must fit before invocation. |
 | Identity-wire output | Recursive `BORROW_ABI_REPR` proof, representable region and pre-reserved native capacity; no conversion scratch. |
 | Readable input | Matched calls borrow producer-valid, layout-compatible elements after extent admission. Layout conversion applies the actual-input resource limits. |
 | Copied scalar or aggregate return | Actual-value budget applied during result conversion. |
 
-Fresh caller preparation checks the capacity against the converted element maximum
+Fresh caller preparation checks the capacity against the applicable element maximum
 and reserves storage before dispatch. Implementation thunks also check admission
 before invoking the implementation. Each side checks the sizes for its own
 compiler. The per-buffer limits are 8 MiB of element storage, 1,000,000 visited

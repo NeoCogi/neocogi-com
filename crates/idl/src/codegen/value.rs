@@ -55,6 +55,7 @@ pub(crate) fn expand(
     let mut decode = Vec::new();
     let mut encode_prechecked = Vec::new();
     let mut decode_prechecked = Vec::new();
+    let mut validate_prechecked = Vec::new();
     let mut fixed_costs = Vec::new();
     let mut maximum_costs = Vec::new();
     for (index, case) in cases.iter().enumerate() {
@@ -204,6 +205,25 @@ pub(crate) fn expand(
                 quote! { let #raw_record = #wire_input; }
             }
         });
+        if inline {
+            // Use the very same case selection and ordered fields for
+            // validation. Never materialize a large native array on the stack.
+            let check = quote! {
+                #read
+                #(
+                    if !<#field_types as #nc::ComValue>::BORROW_ABI_REPR {
+                        // SAFETY: the enclosing check admitted this active field.
+                        unsafe { <#field_types as #nc::ComInlineValue>::validate_prechecked(&#raw_record.#field_members) }?;
+                    }
+                )*
+                ::core::result::Result::Ok(())
+            };
+            validate_prechecked.push(if is_enum {
+                quote! { #tag => { #check } }
+            } else {
+                check
+            });
+        }
         decode_prechecked.push(if is_enum {
             quote! { #tag => { #read ::core::result::Result::Ok(#decoded_fixed) } }
         } else {
@@ -274,11 +294,15 @@ pub(crate) fn expand(
     } else {
         quote! { #(#decode)* }
     };
-    let decode_prechecked_body = if is_enum {
-        quote! { match #match_tag { #(#decode_prechecked),*, _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG) } }
-    } else {
-        quote! { #(#decode_prechecked)* }
+    // Both prepaid paths must reject an unknown tag before any payload read.
+    let checked_body = |arms: &[TokenStream]| {
+        if is_enum {
+            quote! { match #match_tag { #(#arms),*, _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG) } }
+        } else {
+            quote! { #(#arms)* }
+        }
     };
+    let decode_prechecked_body = checked_body(&decode_prechecked);
     let fixed_cost = if is_enum {
         quote! { #nc::ValueCost::alternatives(&[#(#fixed_costs),*]) }
     } else {
@@ -325,7 +349,7 @@ pub(crate) fn expand(
                 #valid
             };
             const BORROW_ABI_REPR: ::core::primitive::bool = {
-                // Checked imports and outputs also need every field to accept unrestricted bits.
+                // Skipping content checks on raw imports or outputs requires unrestricted bits.
                 let mut #valid = <Self as #nc::ComValue>::BORROW_MATCHED_ABI_REPR;
                 #(#valid = #valid && <#fields as #nc::ComValue>::BORROW_ABI_REPR;)*
                 #valid
@@ -359,9 +383,16 @@ pub(crate) fn expand(
         quote! { self }
     };
     let inline_impl = inline.then(|| {
+        let validation = checked_body(&validate_prechecked);
         quote! {
-            // SAFETY: every field is statically required to have self-contained wire storage.
-            unsafe impl #nc::ComInlineValue for #name {}
+            // SAFETY: each field is inline and validated through the same
+            // active case and child codec as decoding.
+            unsafe impl #nc::ComInlineValue for #name {
+                /// Checks a prepaid output element in place, visiting only active fields.
+                unsafe fn validate_prechecked(#wire_input: &<Self as #nc::ComValue>::AbiRepr) -> ::core::result::Result<(), #nc::NcStatus> {
+                    #validation
+                }
+            }
         }
     });
     let inline_checks = inline.then(|| {

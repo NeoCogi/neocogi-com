@@ -128,7 +128,7 @@ pub unsafe trait ComValue: Sized + 'static {
     /// bit patterns require no content validation, ownership, or conversion.
     /// The unsafe implementor must prove this for every field recursively.
     const BORROW_ABI_REPR: bool = false;
-    /// Proves that typed read-only calls can share this value's raw layout.
+    /// Proves that typed calls and validated output can share this raw layout.
     ///
     /// If true, every valid Rust value must already provide valid ABI storage
     /// for the declared type. In reverse, producer-valid ABI storage must be
@@ -136,7 +136,10 @@ pub unsafe trait ComValue: Sized + 'static {
     /// equal size, alignment, discriminants and active field offsets, with no
     /// conversion, allocation or ownership action. The producer initializes
     /// the active fields, and the proof may not depend on reading padding or
-    /// inactive storage. An explicit raw import still needs `BORROW_ABI_REPR`
+    /// inactive storage. For inline values a successful check must mean the
+    /// original bytes already represent the decoded value, without normalization,
+    /// reference acquisition or cleanup. Output may be validated in place.
+    /// An explicit raw import still needs `BORROW_ABI_REPR`
     /// to borrow arbitrary initialized raw values without checking contents.
     #[doc(hidden)]
     const BORROW_MATCHED_ABI_REPR: bool = Self::BORROW_ABI_REPR;
@@ -209,7 +212,25 @@ pub trait ComValueType {
 /// # Safety
 /// The wire is self-contained and can be returned through a copied ABI out slot.
 /// Dropping the original application value cannot invalidate any wire field.
-pub unsafe trait ComInlineValue: ComValue + Copy {}
+/// Validation must accept exactly the values accepted by the prepaid decoder.
+/// With a matched layout, success permits publishing the same storage as Self.
+pub unsafe trait ComInlineValue: ComValue + Copy {
+    /// Checks a single output element without constructing a whole aggregate.
+    /// Scalars use their ordinary decoder. Aggregates walk active children to
+    /// keep stack usage independent of fixed array length.
+    ///
+    /// # Safety
+    /// The wire has initialized active fields, and the caller has prepaid its
+    /// full conversion cost. Padding and inactive storage may be uninitialized.
+    #[doc(hidden)]
+    unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
+        if Self::BORROW_ABI_REPR {
+            return Ok(());
+        }
+        // SAFETY: validation and decoding have identical input requirements.
+        unsafe { Self::decode_prechecked(wire) }.map(|_| ())
+    }
+}
 
 /// Admits a fresh output region and every possible converted element at its capacity.
 /// Native and wire storage retain the existing conversion byte/count/depth limits. Native and wire
@@ -400,9 +421,12 @@ pub union ValueOptionPayload<W: Copy> {
     pub none: u8,
     /// The initialized child when the containing enum has tag one.
     pub some: W,
-    /// The inactive payload of a borrowed typed `None` can be uninitialized.
+    /// A typed `None` initializes only the tag. As in generated enums, one
+    /// uninitialized byte suffices to represent an inactive union. The other
+    /// arms already determine its size and alignment. Repeating W here makes
+    /// layout validation traverse both copies at every nested option level.
     #[doc(hidden)]
-    pub inactive: MaybeUninit<W>,
+    pub inactive: MaybeUninit<u8>,
 }
 
 /// Raw ABI record for a [`ComOption`]. The tag identifies the active arm.
@@ -495,7 +519,15 @@ unsafe impl<T: ComValue> ComValue for ComOption<T> {
 }
 
 // SAFETY: the optional wire is self-contained when the present field is.
-unsafe impl<T: ComInlineValue> ComInlineValue for ComOption<T> {}
+unsafe impl<T: ComInlineValue> ComInlineValue for ComOption<T> {
+    unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
+        // SAFETY: as_option validates the tag before accessing the prepaid child.
+        if let Some(value) = unsafe { wire.as_option() }? {
+            unsafe { T::validate_prechecked(value) }?;
+        }
+        Ok(())
+    }
+}
 
 /// Raw payload of a [`ComResult`] represented as an ordinary ABI enum.
 #[repr(C)]
@@ -521,6 +553,21 @@ pub struct ValueResult<T: Copy, E: Copy> {
     pub tag: i64,
     /// Only the field selected by the tag must be initialized.
     pub payload: ValueResultPayload<T, E>,
+}
+
+impl<T: Copy, E: Copy> ValueResult<T, E> {
+    /// Select the active payload once for both decoding and in-place validation.
+    ///
+    /// # Safety
+    /// The selected raw field must be initialized. Invalid tags need no payload.
+    unsafe fn active(&self) -> Result<ComResult<&T, &E>, NcStatus> {
+        match self.tag {
+            // SAFETY: each recognized tag selects its own initialized field.
+            RESULT_OK_TAG => Ok(ComResult::Ok(unsafe { &self.payload.ok })),
+            RESULT_ERR_TAG => Ok(ComResult::Err(unsafe { &self.payload.err })),
+            _ => Err(NC_E_INVALID_TAG),
+        }
+    }
 }
 
 // SAFETY: the tag is checked before interpreting either payload, and each
@@ -563,12 +610,12 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
     }
 
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
-        budget.value(|budget| match wire.tag {
-            // SAFETY: the selected payload is initialized and valid to inspect
-            // under its declared ComValue contract.
-            RESULT_OK_TAG => unsafe { T::decode_value(&wire.payload.ok, budget) }.map(Self::Ok),
-            RESULT_ERR_TAG => unsafe { E::decode_value(&wire.payload.err, budget) }.map(Self::Err),
-            _ => Err(NC_E_INVALID_TAG),
+        budget.value(|budget| {
+            // SAFETY: only the active payload is live under the wire contract.
+            match unsafe { wire.active() }? {
+                ComResult::Ok(value) => unsafe { T::decode_value(value, budget) }.map(Self::Ok),
+                ComResult::Err(error) => unsafe { E::decode_value(error, budget) }.map(Self::Err),
+            }
         })
     }
 
@@ -588,17 +635,24 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
     }
 
     unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
-        match wire.tag {
-            // SAFETY: the selected field is initialized and its cost has been admitted.
-            RESULT_OK_TAG => unsafe { T::decode_prechecked(&wire.payload.ok) }.map(Self::Ok),
-            RESULT_ERR_TAG => unsafe { E::decode_prechecked(&wire.payload.err) }.map(Self::Err),
-            _ => Err(NC_E_INVALID_TAG),
+        // SAFETY: the selected field is initialized and its cost has been admitted.
+        match unsafe { wire.active() }? {
+            ComResult::Ok(value) => unsafe { T::decode_prechecked(value) }.map(Self::Ok),
+            ComResult::Err(error) => unsafe { E::decode_prechecked(error) }.map(Self::Err),
         }
     }
 }
 
 // SAFETY: neither inline alternative can reference any source storage.
-unsafe impl<T: ComInlineValue, E: ComInlineValue> ComInlineValue for ComResult<T, E> {}
+unsafe impl<T: ComInlineValue, E: ComInlineValue> ComInlineValue for ComResult<T, E> {
+    unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
+        // SAFETY: only the tag-selected field is inspected, within the prepaid cost.
+        match unsafe { wire.active() }? {
+            ComResult::Ok(value) => unsafe { T::validate_prechecked(value) },
+            ComResult::Err(error) => unsafe { E::validate_prechecked(error) },
+        }
+    }
+}
 
 /// C-layout wrapper keeps arrays out of native Rust by-value array ABI positions.
 #[repr(C)]
@@ -904,7 +958,17 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComWeak<T> {
 }
 
 // SAFETY: array wires remain self-contained when their elements do.
-unsafe impl<T: ComInlineValue, const N: usize> ComInlineValue for [T; N] {}
+unsafe impl<T: ComInlineValue, const N: usize> ComInlineValue for [T; N] {
+    unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
+        if !T::BORROW_ABI_REPR {
+            for element in &wire.elements {
+                // SAFETY: each element is initialized and prepaid by the array.
+                unsafe { T::validate_prechecked(element) }?;
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Converts a copied input or output using the same recursive checked codec.
 /// Inline proof ensures discarded storage cannot invalidate the returned wire.
