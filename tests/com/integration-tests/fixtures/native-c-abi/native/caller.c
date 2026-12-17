@@ -557,19 +557,20 @@ int nc_c_exercise_weak(NcRawSharedOwner owned, const NcInterfaceId *requested) {
 
 /* Independent wire declaration: native Rust enum size/layout is never observed. */
 typedef struct {
-    int64_t tag; /* Zero-based declaration ordinals occupy the common raw tag. */
+    int32_t tag; /* NativeChoice declares i32. Its method result keeps an i64 tag. */
     union {
         struct { uint8_t enabled; } flag; /* Valid bool bytes are exactly 0 and 1. */
         struct { uint8_t empty; } empty; /* Ignored for the unit alternative. */
     } payload;
 } NativeChoiceWire;
+_Static_assert(offsetof(NativeChoiceWire, payload) == 4 && sizeof(NativeChoiceWire) == 8, "NativeChoice: i32");
 
 /* The plain projection treats a failed native call as a broken guarantee. */
 NcStatus nc_c_copied_choice(void *object, uint32_t mode, NativeChoiceWire *out) {
     (void)object;
     if (mode == 2) return -14; /* NC_E_DROPPED, without touching output. */
     NativeChoiceWire value = {0};
-    value.tag = mode == 1 ? INT64_MAX : 0;
+    value.tag = mode == 1 ? INT32_MAX : 0;
     value.payload.flag.enabled = 1;
     *out = value;
     return 0;
@@ -659,7 +660,7 @@ int32_t nc_c_exercise_choice(void *object, NativeChoiceEcho echo, int32_t invali
     }
     input.payload.flag.enabled = 2;
     if (echo(object, input, &output) != invalid_bool) return 0;
-    input.tag = 999;
+    input.tag = -1;
     if (echo(object, input, &output) != invalid_tag) return 0;
     return 1;
 }

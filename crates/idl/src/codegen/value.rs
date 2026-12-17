@@ -29,6 +29,7 @@ pub(crate) fn expand(
     cases: &[ValueCase],
     signature: TokenStream,
     inline: bool,
+    copied_tag: Option<&Ident>,
     nc: &syn::Path,
 ) -> TokenStream {
     let authored_fields = cases.iter().map(|case| &case.fields);
@@ -44,6 +45,9 @@ pub(crate) fn expand(
     let raw_record = names.binding("__nc_raw_record");
     let cost = names.binding("__nc_cost");
     let is_enum = cases.first().is_some_and(|case| case.variant.is_some());
+    debug_assert_eq!(copied_tag.is_some(), inline && is_enum);
+    let valid = inline.then(|| names.binding("__nc_layout_valid"));
+    let mut case_layouts = Vec::new();
     let mut wires = Vec::new();
     let mut members = Vec::new();
     let mut storages = Vec::new();
@@ -143,6 +147,21 @@ pub(crate) fn expand(
         let known_cost = quote! { #nc::ValueCost::known_fields(&[#(<#field_types as #nc::ComValue>::FIXED_COST),*]) };
         fixed_costs.push(quote! { #nc::ValueCost::aggregate(&[#(<#field_types as #nc::ComValue>::FIXED_COST),*]) });
         maximum_costs.push(quote! { #nc::ValueCost::aggregate(&[#(<#field_types as #nc::ComValue>::MAX_COST),*]) });
+        if copied_tag.is_some() && !raw_fields.is_empty() {
+            // repr(C, R) places one C record per populated alternative in a
+            // union. Stable Rust cannot address enum fields via offset_of!.
+            // Reconstruct that record from the native fields in declaration
+            // order and compare it to the corresponding checked wire case.
+            let native = names.fresh(&format!("__NcNativeCase{index}"));
+            case_layouts.push(quote! {
+                #[repr(C)]
+                struct #native { #(#field_members: #field_types),* }
+                #(#valid = #valid && <#field_types as #nc::ComValue>::BORROW_MATCHED_ABI_REPR;)*
+                #(#valid = #valid && ::core::mem::offset_of!(#native, #field_members) == ::core::mem::offset_of!(#case_wire, #field_members);)*
+                #valid = #valid && ::core::mem::size_of::<#native>() == ::core::mem::size_of::<#case_wire>();
+                #valid = #valid && ::core::mem::align_of::<#native>() == ::core::mem::align_of::<#case_wire>();
+            });
+        }
         if raw_fields.is_empty() {
             raw_fields.push(quote! { /// Initialized placeholder for an empty raw record.
             pub empty: ::core::primitive::u8 });
@@ -202,6 +221,22 @@ pub(crate) fn expand(
             decode_case
         });
     }
+    let tag_type = match copied_tag {
+        Some(primitive) => quote! { ::core::primitive::#primitive },
+        None => quote! { ::core::primitive::i64 },
+    };
+    // Widen the match only. A full u8 domain still needs warning-free
+    // generated code, and negative proposed tags must remain negative.
+    let match_tag = match copied_tag {
+        Some(_) => quote! { <::core::primitive::i64 as ::core::convert::From<#tag_type>>::from(#wire_input.tag) },
+        None => quote! { #wire_input.tag },
+    };
+    if copied_tag.is_some() {
+        members.push(quote! {
+            /// An empty variant initializes only the tag. Ignore all union bytes.
+            pub inactive: ::core::mem::MaybeUninit<::core::primitive::u8>
+        });
+    }
     let tagged_wire = is_enum.then(|| {
         quote! {
             #[doc(hidden)] #[repr(C)] #[derive(::core::clone::Clone, ::core::marker::Copy)]
@@ -211,7 +246,7 @@ pub(crate) fn expand(
             /// Explicit integer tag and recursively lowered active payload.
             #visibility struct #wire_name {
                 /// Declared variant discriminant; unknown values fail conversion.
-                pub tag: ::core::primitive::i64,
+                pub tag: #tag_type,
                 /// Storage for the alternative selected by tag.
                 pub payload: #union_name,
             }
@@ -231,7 +266,7 @@ pub(crate) fn expand(
         }
     });
     let decode_body = if is_enum {
-        quote! { match #wire_input.tag {
+        quote! { match #match_tag {
             #(#decode),*,
             // An unknown tag still consumes the enum root before being rejected.
             _ => #budget.value(|_| ::core::result::Result::Err(#nc::NC_E_INVALID_TAG)),
@@ -240,7 +275,7 @@ pub(crate) fn expand(
         quote! { #(#decode)* }
     };
     let decode_prechecked_body = if is_enum {
-        quote! { match #wire_input.tag { #(#decode_prechecked),*, _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG) } }
+        quote! { match #match_tag { #(#decode_prechecked),*, _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG) } }
     } else {
         quote! { #(#decode_prechecked)* }
     };
@@ -254,7 +289,21 @@ pub(crate) fn expand(
     } else {
         maximum_costs[0].clone()
     };
-    let borrow_wire = if !is_enum && inline {
+    let borrow_wire = if copied_tag.is_some() {
+        // Both views use the same ordinal order and integer tag. Matching
+        // populated cases imply the same union alignment. An empty case has
+        // no active payload, while a stored unit field fails its child proof.
+        quote! {
+            const BORROW_MATCHED_ABI_REPR: ::core::primitive::bool = {
+                let mut #valid = true;
+                #(#case_layouts)*
+                #valid = #valid && ::core::mem::offset_of!(#wire_name, payload)
+                    == ::core::mem::size_of::<#tag_type>().next_multiple_of(::core::mem::align_of::<#union_name>());
+                #valid = #valid && ::core::mem::size_of::<Self>() == ::core::mem::size_of::<#wire_name>();
+                #valid && ::core::mem::align_of::<Self>() == ::core::mem::align_of::<#wire_name>()
+            };
+        }
+    } else if inline {
         let fields = cases.iter().flat_map(|case| case.fields.iter()).map(|field| &field.ty).collect::<Vec<_>>();
         let offsets = cases.iter().flat_map(|case| case.fields.iter().enumerate()).map(|(index, field)| {
             let application = field.ident.as_ref().map(|name| quote! { #name }).unwrap_or_else(|| {
@@ -268,18 +317,18 @@ pub(crate) fn expand(
         // Each statement remains shallow and preserves left-to-right short circuit.
         quote! {
             const BORROW_MATCHED_ABI_REPR: ::core::primitive::bool = {
-                let mut valid = true;
-                #(valid = valid && (<#fields as #nc::ComValue>::BORROW_MATCHED_ABI_REPR || <#fields as #nc::ComValue>::BORROW_ABI_REPR);)*
-                valid = valid && ::core::mem::size_of::<Self>() == ::core::mem::size_of::<<Self as #nc::ComValue>::AbiRepr>();
-                valid = valid && ::core::mem::align_of::<Self>() == ::core::mem::align_of::<<Self as #nc::ComValue>::AbiRepr>();
-                #(valid = valid && #offsets;)*
-                valid
+                let mut #valid = true;
+                #(#valid = #valid && (<#fields as #nc::ComValue>::BORROW_MATCHED_ABI_REPR || <#fields as #nc::ComValue>::BORROW_ABI_REPR);)*
+                #valid = #valid && ::core::mem::size_of::<Self>() == ::core::mem::size_of::<<Self as #nc::ComValue>::AbiRepr>();
+                #valid = #valid && ::core::mem::align_of::<Self>() == ::core::mem::align_of::<<Self as #nc::ComValue>::AbiRepr>();
+                #(#valid = #valid && #offsets;)*
+                #valid
             };
             const BORROW_ABI_REPR: ::core::primitive::bool = {
                 // Checked imports and outputs also need every field to accept unrestricted bits.
-                let mut valid = <Self as #nc::ComValue>::BORROW_MATCHED_ABI_REPR;
-                #(valid = valid && <#fields as #nc::ComValue>::BORROW_ABI_REPR;)*
-                valid
+                let mut #valid = <Self as #nc::ComValue>::BORROW_MATCHED_ABI_REPR;
+                #(#valid = #valid && <#fields as #nc::ComValue>::BORROW_ABI_REPR;)*
+                #valid
             };
         }
     } else {

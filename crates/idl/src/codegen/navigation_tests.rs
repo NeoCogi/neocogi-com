@@ -99,6 +99,7 @@ fn typed_interface_and_value_names_keep_their_supplied_identifier_spans() {
         &cases,
         quote! { ::neocogi_com_sdk::NcAbiDigest::from_static(&[3;32]) },
         true,
+        Some(&syn::parse_quote!(u32)),
         &syn::parse_quote!(::neocogi_com_sdk),
     );
     assert_origin(expanded, "Track", enumeration.ident.span());

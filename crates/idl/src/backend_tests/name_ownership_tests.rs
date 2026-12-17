@@ -705,6 +705,8 @@ fn value_case(family: ValueFamily, incompatible: bool) -> String {
     };
     format!(
         r#"
+        const valid: bool = false;
+        const __nc_layout_valid: bool = false;
         const __nc_budget: usize = 91;
         const __nc_field_0: usize = 91;
         // Old helper spellings must be free application items, including public ones.

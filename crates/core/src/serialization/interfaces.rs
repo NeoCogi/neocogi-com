@@ -29,6 +29,7 @@ pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
 )]
 /// Copied status, source coordinates and UTF-8 lengths for one failed operation.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:142:8` (module `neocogi.com.serialization`).
+#[repr(C)]
 pub struct DiagnosticInfo {
     /// Original failed operation's status, independent of the metadata call.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:144:5` (module `neocogi.com.serialization`).
@@ -53,15 +54,16 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_budget, identity as __nc_wire, identity as __nc_raw_record,
-        identity as __nc_cost, identity as __nc_field_0, identity as __nc_wire_field_0,
-        identity as __nc_storage_field_0, identity as __nc_field_1,
-        identity as __nc_wire_field_1, identity as __nc_storage_field_1,
-        identity as __nc_field_2, identity as __nc_wire_field_2,
-        identity as __nc_storage_field_2, identity as __nc_field_3,
-        identity as __nc_wire_field_3, identity as __nc_storage_field_3,
-        identity as __nc_field_4, identity as __nc_wire_field_4,
-        identity as __nc_storage_field_4, identity as __nc_field_5,
-        identity as __nc_wire_field_5, identity as __nc_storage_field_5,
+        identity as __nc_cost, identity as __nc_layout_valid, identity as __nc_field_0,
+        identity as __nc_wire_field_0, identity as __nc_storage_field_0,
+        identity as __nc_field_1, identity as __nc_wire_field_1,
+        identity as __nc_storage_field_1, identity as __nc_field_2,
+        identity as __nc_wire_field_2, identity as __nc_storage_field_2,
+        identity as __nc_field_3, identity as __nc_wire_field_3,
+        identity as __nc_storage_field_3, identity as __nc_field_4,
+        identity as __nc_wire_field_4, identity as __nc_storage_field_4,
+        identity as __nc_field_5, identity as __nc_wire_field_5,
+        identity as __nc_storage_field_5,
     };
     #[doc(hidden)]
     #[repr(C)]
@@ -94,77 +96,78 @@ const _: () = {
     };
     unsafe impl crate::ComValue for DiagnosticInfo {
         const BORROW_MATCHED_ABI_REPR: ::core::primitive::bool = {
-            let mut valid = true;
-            valid = valid
+            let mut __nc_layout_valid = true;
+            __nc_layout_valid = __nc_layout_valid
                 && (<crate::NcStatus as crate::ComValue>::BORROW_MATCHED_ABI_REPR
                     || <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR);
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && (<::core::primitive::u64 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
                     || <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR);
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && (<::core::primitive::u32 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
                     || <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR);
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && (<::core::primitive::u32 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
                     || <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR);
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && (<::core::primitive::u64 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
                     || <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR);
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && (<::core::primitive::u64 as crate::ComValue>::BORROW_MATCHED_ABI_REPR
                     || <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR);
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::size_of::<Self>()
                     == ::core::mem::size_of::<<Self as crate::ComValue>::AbiRepr>();
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::align_of::<Self>()
                     == ::core::mem::align_of::<<Self as crate::ComValue>::AbiRepr>();
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::offset_of!(Self, status)
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, status
                     );
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::offset_of!(Self, byte_offset)
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, byte_offset
                     );
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::offset_of!(Self, line)
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, line
                     );
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::offset_of!(Self, column)
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, column
                     );
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::offset_of!(Self, message_len)
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, message_len
                     );
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && ::core::mem::offset_of!(Self, path_len)
                     == ::core::mem::offset_of!(
                         < Self as crate ::ComValue > ::AbiRepr, path_len
                     );
-            valid
+            __nc_layout_valid
         };
         const BORROW_ABI_REPR: ::core::primitive::bool = {
-            let mut valid = <Self as crate::ComValue>::BORROW_MATCHED_ABI_REPR;
-            valid = valid && <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR;
-            valid = valid
+            let mut __nc_layout_valid = <Self as crate::ComValue>::BORROW_MATCHED_ABI_REPR;
+            __nc_layout_valid = __nc_layout_valid
+                && <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR;
+            __nc_layout_valid = __nc_layout_valid
                 && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
-            valid = valid
+            __nc_layout_valid = __nc_layout_valid
                 && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
-            valid
+            __nc_layout_valid
         };
         const FIXED_COST: ::core::option::Option<crate::ValueCost> = crate::ValueCost::aggregate(
             &[

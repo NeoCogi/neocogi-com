@@ -523,8 +523,8 @@ mod primitive_shadow {
                     PrimitiveChoice::Tuple(PrimitiveRecord { enabled: true, value: 91 }), PrimitiveChoice::Empty];
                 for (index, choice) in choices.into_iter().enumerate() {
                     let wire = encode_inline(&choice).unwrap();
-                    let tag: p::i64 = wire.tag;
-                    assert_eq!(tag, index as p::i64);
+                    let tag: p::u32 = wire.tag;
+                    assert_eq!(tag, index as p::u32);
                     match echo.choice(choice) {
                         PrimitiveChoice::Named { value } => assert_eq!(value, 73),
                         PrimitiveChoice::Tuple(value) => { assert!(value.enabled); assert_eq!(value.value, 91); }

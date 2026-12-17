@@ -1048,16 +1048,24 @@ fn signature_literal(value: [u8; 32]) -> Literal {
     Literal::byte_string(&value)
 }
 
+/// The repr attribute requires a bare integer identifier. Use the very
+/// same spelling for the qualified primitive in raw fields and wrappers.
+fn enum_repr_ident(value: EnumRepr) -> Ident {
+    let primitive = match value {
+        EnumRepr::U8 => "u8",
+        EnumRepr::U16 => "u16",
+        EnumRepr::U32 => "u32",
+        EnumRepr::I8 => "i8",
+        EnumRepr::I16 => "i16",
+        EnumRepr::I32 => "i32",
+    };
+    Ident::new(primitive, proc_macro2::Span::call_site())
+}
+
 /// Selects the core primitive independently of aliases in the consumer's scope.
 fn enum_repr(value: EnumRepr) -> TokenStream {
-    match value {
-        EnumRepr::U8 => quote! { ::core::primitive::u8 },
-        EnumRepr::U16 => quote! { ::core::primitive::u16 },
-        EnumRepr::U32 => quote! { ::core::primitive::u32 },
-        EnumRepr::I8 => quote! { ::core::primitive::i8 },
-        EnumRepr::I16 => quote! { ::core::primitive::i16 },
-        EnumRepr::I32 => quote! { ::core::primitive::i32 },
-    }
+    let primitive = enum_repr_ident(value);
+    quote! { ::core::primitive::#primitive }
 }
 
 /// Binds an IDL built-in to its actual owner, never an ambient Rust alias.

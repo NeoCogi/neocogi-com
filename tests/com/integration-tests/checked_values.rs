@@ -11,6 +11,8 @@ use neocogi_com_sdk::*;
 
 extern crate self as fixture_checked_values;
 test_contracts::checked_values!();
+extern crate self as fixture_copied_layout;
+test_contracts::copied_layout!();
 
 #[com_object(ICheck)]
 /// Stateless implementation; errors must originate before method dispatch.
@@ -103,23 +105,106 @@ fn valid_calls_acquire_output_buffers_and_nested_return_values() {
     assert_eq!(check.input(NcCopyFromBufferOffset::new(0, &values)).into_result().unwrap(), 1);
 }
 
-/// A readable argument may reject before the generated wrapper prepares a later output.
+/// Observe entry without shared counters or a second owner.
+#[com_object(ILayout, ownership = exclusive, persist = false)]
+struct LayoutProbe(u32);
+
+impl ILayout for LayoutProbe {
+    fn calls(&self) -> u32 {
+        self.0
+    }
+
+    fn count(&mut self, input: NcCopyFromBufferOffset<'_, Action>) -> u64 {
+        self.0 += 1;
+        // This fixture passes the source address as a logical offset solely
+        // to distinguish direct storage from a temporary on either side.
+        assert_eq!(input.offset(), input.as_ptr() as usize as u64);
+        input.len() as u64
+    }
+
+    fn converted(&mut self, input: NcCopyFromBufferOffset<'_, ComOption<()>>, mut output: NcOutputWriter<'_, u8>) -> ComResult<(), NcStatus> {
+        self.0 += 1;
+        ComResult::from(output.push(input.len() as u8))
+    }
+}
+
+/// The converted input fails before preparation of a later output. A writer
+/// error would have the same status, so verify the dispatch count as well.
 #[test]
 fn early_readable_input_rejection_discards_the_previous_output_result() {
-    let check = ::neocogi_com_sdk::ComArc::<ICheckAbi>::new(Check);
+    let mut check = ComBox::<ILayoutAbi>::new(LayoutProbe(0));
     let mut output = NcOutputBuffer::new();
-    let input = [Action::Configure(Settings { flags: Flags { enabled: true } })];
+    let input = [ComOption::Some(())];
     check
-        .actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 1))
+        .converted(NcCopyFromBufferOffset::new(0, &input), output.output(0, 1))
         .into_result()
         .unwrap();
-    assert_eq!(output.as_slice(), &[Action::Idle]);
-    let excessive = vec![Action::Idle; MAX_VALUE_COUNT + 1];
+    assert_eq!(output.as_slice(), &[1]);
+    let excessive = vec![ComOption::None; MAX_VALUE_COUNT + 1];
     assert_eq!(
-        check.actions(NcCopyFromBufferOffset::new(0, &excessive), output.output(0, 1)),
+        check.converted(NcCopyFromBufferOffset::new(0, &excessive), output.output(0, 1)),
         ComResult::Err(NC_E_OUT_OF_RANGE),
     );
     assert!(output.is_empty());
+    assert_eq!(check.calls(), 1);
+}
+
+/// A direct borrow requires no per-element conversion budget, even when
+/// every element has an inactive payload with unspecified bytes.
+#[test]
+fn copied_enums_reach_the_provider_without_conversion() {
+    let mut check = ComBox::<ILayoutAbi>::new(LayoutProbe(0));
+    let input = vec![Action::Idle; MAX_VALUE_COUNT + 1];
+    let offset = input.as_ptr() as usize as u64;
+    assert_eq!(check.count(NcCopyFromBufferOffset::new(offset, &input)), input.len() as u64);
+    assert_eq!(check.calls(), 1);
+}
+
+/// Compare actual payload addresses to the C records without reading padding.
+#[test]
+fn copied_enums_match_active_fields_and_fixed_array_stride() {
+    use core::mem::{align_of, offset_of, size_of};
+    type Raw = <Aligned as ComValue>::AbiRepr;
+    const {
+        assert!(Action::BORROW_MATCHED_ABI_REPR && ActionSet::BORROW_MATCHED_ABI_REPR);
+        assert!(Aligned::BORROW_MATCHED_ABI_REPR && !Aligned::BORROW_ABI_REPR);
+        assert!(!StoredUnit::BORROW_MATCHED_ABI_REPR);
+        assert!(!Restricted::BORROW_MATCHED_ABI_REPR);
+        assert!(size_of::<Action>() == 2 && size_of::<ActionSet>() == 4);
+        assert!(size_of::<Aligned>() == size_of::<Raw>());
+        assert!(align_of::<Aligned>() == align_of::<Raw>());
+        assert!(offset_of!(Raw, payload) == align_of::<u64>());
+    }
+    let pair = Aligned::Pair(7, 12345);
+    let named = Aligned::Fields { flag: true, delta: 10 };
+    for value in [pair, named, Aligned::Empty] {
+        let wire = encode_inline(&value).unwrap();
+        let tag: i16 = wire.tag;
+        let base = &value as *const _ as usize;
+        let raw = &wire as *const _ as usize;
+        // SAFETY: the matching encoder initialized exactly the selected case.
+        unsafe {
+            match &value {
+                Aligned::Pair(left, right) => {
+                    assert_eq!(tag, 1);
+                    let case = &wire.payload.case_1;
+                    assert_eq!(left as *const _ as usize - base, &case.field_0 as *const _ as usize - raw);
+                    assert_eq!(right as *const _ as usize - base, &case.field_1 as *const _ as usize - raw);
+                }
+                Aligned::Fields { flag, delta } => {
+                    assert_eq!(tag, 2);
+                    let case = &wire.payload.case_2;
+                    assert_eq!(flag as *const _ as usize - base, &case.flag as *const _ as usize - raw);
+                    assert_eq!(delta as *const _ as usize - base, &case.delta as *const _ as usize - raw);
+                }
+                Aligned::Empty => assert_eq!(tag, 0),
+            }
+        }
+    }
+    let mut wire = encode_inline(&pair).unwrap();
+    wire.tag = -1;
+    // SAFETY: the checked importer must reject this tag before selecting an arm.
+    assert_eq!(unsafe { decode_inline::<Aligned>(&wire) }, Err(NC_E_INVALID_TAG));
 }
 
 /// Native enums round-trip directly, nested in copied records, and through writable buffers.
@@ -138,8 +223,7 @@ fn native_enums_cross_copied_nested_array_and_buffer_slots() {
         .into_result()
         .unwrap();
     assert_eq!(actions.as_slice(), [configured, Action::Idle]);
-    // Metadata retains the same nominal identity while raw and native storage
-    // remain separate even if a particular compiler happens to size them equally.
+    // The checked raw view and native storage share one declared identity.
     assert!(matches!(Action::ABI_TYPE, NcAbiType::Aggregate(signature) if signature == Action::VALUE_SIGNATURE));
     assert!(matches!(Flags::ABI_TYPE, NcAbiType::Aggregate(signature) if signature == Flags::VALUE_SIGNATURE));
     assert!(matches!(Settings::ABI_TYPE, NcAbiType::Aggregate(signature) if signature == Settings::VALUE_SIGNATURE));
@@ -401,4 +485,60 @@ fn borrowed_identity_decoder_preserves_distinct_fields_and_array_elements() {
     // SAFETY: array and field bits are initialized and unrestricted.
     assert_eq!(unsafe { decode_inline::<[Coordinates; 2]>(&wire) }.unwrap(), values);
     assert_eq!(NcValueRef::new(&values).unwrap().to_owned().unwrap(), values);
+}
+
+/// The live enum layout is independent of saved ordinals. A saved object
+/// reference, in contrast, includes the complete declared interface signature.
+#[test]
+fn copied_layout_saved_identities() {
+    use neocogi_com_sdk::idl_metadata::{FieldMetadata, InterfaceIdentity, NamedValue, ValueType};
+    use neocogi_com_sdk::persistence::schema::{ClassSchema, encode_schema, saved_type_id, schema_len};
+
+    const SHAPE: ClassSchema = ClassSchema::record(
+        "test.Action",
+        &[FieldMetadata {
+            name: "action",
+            ty: ValueType::Named(NamedValue::of::<Action>()),
+        }],
+    );
+    const ID: NcInterfaceId = ICheckAbi::INTERFACE_ID;
+    const LINK: ClassSchema = ClassSchema::record(
+        "test.Target",
+        &[FieldMetadata {
+            name: "target",
+            ty: ValueType::Object(InterfaceIdentity {
+                iid: ID.iid,
+                // SAFETY: the generated interface supplies a static digest.
+                abi_signature: unsafe { ID.abi_signature.as_digest() }.unwrap(),
+            }),
+        }],
+    );
+    const SHAPE_BYTES: [u8; schema_len(SHAPE)] = encode_schema(SHAPE);
+    const LINK_BYTES: [u8; schema_len(LINK)] = encode_schema(LINK);
+    // Captured from the identical schema on the previous ABI v4 WIP head.
+    assert_eq!(
+        saved_type_id(SHAPE.nominal, &SHAPE_BYTES).guid,
+        "57766fa9-b3d0-5ffa-8381-d0e956883ae6".parse().unwrap()
+    );
+    let current = saved_type_id(LINK.nominal, &LINK_BYTES).guid;
+    assert_ne!(current, "7607bfe6-9952-5f1f-af52-6d2df223ff40".parse().unwrap());
+    assert_eq!(current, "11434163-6558-53e7-8631-e4886c3833ba".parse().unwrap());
+}
+
+/// Reject the old i64-tag ABI for the same IID without invoking an incompatible slot.
+#[test]
+fn old_copied_tag_signature_is_rejected() {
+    const OLD: [u8; 32] = [
+        170, 36, 88, 47, 85, 124, 113, 37, 107, 214, 177, 97, 174, 139, 60, 169, 106, 106, 60, 23, 111, 14, 227, 29, 69, 97, 147, 78, 137, 29, 45, 69,
+    ];
+    let id = ICheckAbi::INTERFACE_ID;
+    let stale = NcInterfaceId::new(id.iid, NcAbiDigest::from_static(&OLD));
+    let check = ComArc::<ICheckAbi>::new(Check);
+    let raw = check.as_raw();
+    let prefix = ComRaw {
+        object: raw.object,
+        vtable: raw.vtable.cast::<IUnknownVTable>(),
+    };
+    // SAFETY: the live generated table begins with its interface identity.
+    assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(prefix, &stale) }, Err(NC_E_ABI_VERSION));
 }

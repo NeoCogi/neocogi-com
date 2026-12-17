@@ -237,7 +237,7 @@ pub(super) fn generate_borrowed_enum(
 }
 
 /// Lowers a bound aggregate once into application fields and checked wire cases.
-/// Native record layout is local; only the backend's explicit C wire crosses COM.
+/// Copied values share C field order with their checked raw views.
 pub(super) fn generate_aggregate(
     graph: &mut Generation<'_>,
     module: &ResolvedModule,
@@ -250,6 +250,14 @@ pub(super) fn generate_aggregate(
     let capabilities = &graph.graph.values.definitions[&identity.qualified_name];
     let copied = capabilities.copied;
     let repeatable = capabilities.repeatable;
+    let copied_tag = match &declaration.kind {
+        DeclarationKind::Enum(enumeration) if copied => Some(enum_repr_ident(enumeration.repr)),
+        _ => None,
+    };
+    let repr = copied.then(|| match &copied_tag {
+        Some(tag) => quote! { #[repr(C, #tag)] },
+        None => quote! { #[repr(C)] },
+    });
     let mut cases = Vec::new();
     let (data, native) = match &declaration.kind {
         DeclarationKind::Struct(record) => {
@@ -318,6 +326,7 @@ pub(super) fn generate_aggregate(
             &cases,
             quote! { #nc::NcAbiDigest::from_static(#signature) },
             copied,
+            copied_tag.as_ref(),
             nc,
         )
     } else {
@@ -372,7 +381,7 @@ pub(super) fn generate_aggregate(
     } else {
         quote! {}
     };
-    format_rust(quote! { #derives #docs #native #codec #nominal #persistence })
+    format_rust(quote! { #derives #docs #repr #native #codec #nominal #persistence })
 }
 
 /// Builds application fields directly from their bound IDL field uses.

@@ -111,11 +111,15 @@ both payloads support checked value conversion. `ValueResult` carries an
 costs. The typed NCB codec uses the corresponding variant indices. JSON uses the
 variant names. Both arms are values, including an `Err` carrying `NcStatus`.
 
-Generated Rust fields, parameters, results, and buffers use the native enum:
-`Choice`, `[Choice; N]`, and `&[Choice]`. The only foreign representation is
-`<Choice as ComValue>::AbiRepr`: an explicit C record with the existing `i64` tag
-and recursively lowered active payload. There is no `ChoiceAbi` application
-wrapper, public `ChoiceTag`/`ChoicePayload`, or wrapper conversion API.
+Generated Rust code uses `Choice`, `[Choice; N]` and borrowed slices.
+A copied authored enum uses `#[repr(C, R)]` with the declared integer tag.
+The raw `<Choice as ComValue>::AbiRepr` stores the same tag and a C union
+of the lowered alternatives. Only the selected case's fields are active.
+A payload-free case guarantees only its tag. A stored unit field still
+requires a zero byte. Copied records use C layout in declaration order.
+The generator checks each case's fields, offsets, size and alignment
+before permitting direct borrowing. Fixed arrays inherit their element
+proof and keep the single-field C wrapper for by-value slots.
 Interface markers such as `IWidgetAbi` remain a separate object contract.
 
 Copied capability means the codec's wire is self-contained. `AbiType` supplies
@@ -129,8 +133,8 @@ producer-supplied value validity. Types with differing layouts still convert.
 Unknown payload-enum tags are expressible only in raw wire storage and fail
 before the payload is read. Unit/integer enum newtypes retain their separate
 open-integer policy. Semantic checks, such as nonnegative Grid extents, still
-run after wire decoding. Neither signatures nor raw tag width change when the
-obsolete safe Rust wrappers are removed.
+run after wire decoding. Changing the layout rule changes signatures for
+authored payload declarations, their modules and their dependents.
 
 ## Synchronous borrowed parameters
 

@@ -242,8 +242,8 @@ rules. A direct borrowed result initializes the exact interface pair on
 success. The receiver borrow bounds the result. A read result obtained
 through a mutable receiver still retains the mutable receiver borrow.
 
-A callable enum with a borrowed case follows the same signed `int64_t` tag
-and union layout as other callable enums. The variant's zero-based ordinal
+A directional enum with a borrowed case retains its signed `int64_t` tag
+and payload union. The variant's zero-based ordinal
 selects its active fields. A borrowed case has one tuple field with a live
 object/table pair. Its declared interface signs the access and threading
 permissions. A copied case uses the ordinary checked representation. The
@@ -756,6 +756,15 @@ identity and canonical encoding. Special class/factory/event IDL roles are absen
 `ComValue` supplies a raw `AbiRepr` and a `KeepAlive` for producer-owned
 temporaries. The source value and `KeepAlive` retain the regions addressed by
 `AbiRepr` through the call.
+Generated copied records use C field order. Copied authored payload enums
+use `#[repr(C, R)]` with the declared integer `R` (default `u32`). Their checked
+C record uses that tag followed by a union of C case records. Only the tag
+needs initialization for a payload-free case. A stored unit remains a checked
+byte. Repeatable noncopied enums retain their `i64` tag. The
+[canonical enum encoding](contracts/IDL_MODULES.md#source-language)
+signs this rule for declarations and open templates. An affected
+aggregate can change alignment, array stride and by-value calling convention.
+
 Checked conversion admits Boolean bytes 0 and 1. Payload enums decode an integer
 tag before reading only its selected lowered payload. Records, options, arrays
 and sequences use the same recursive conversion. `ComInlineValue` additionally
@@ -775,7 +784,9 @@ A matched readable copied buffer supplies valid values of its declared ABI
 element type. The producer guarantees all Boolean values, tags, and active
 fields, alongside live, aligned, immutable storage for the call. The receiver can borrow
 storage in place when the recursive layout proof holds. This is available for
-Boolean values and layout-identical core enums as well as unrestricted scalars.
+booleans, generated records and payload enums, fixed arrays and bundled
+enum specializations with compatible active fields. Unit and scalar wrappers
+that admit out-of-domain integers still require conversion.
 Explicit checked raw imports, by-value arguments, and writable output keep
 their checked conversions. The extent must fit in a Rust slice. Length zero
 permits a null element pointer and preserves the logical offset.

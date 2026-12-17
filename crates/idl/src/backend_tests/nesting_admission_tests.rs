@@ -263,3 +263,58 @@ fn maximum_inline_height_generates_and_drops_on_small_callers() {
         .join()
         .unwrap();
 }
+
+/// Exercise every integer width, including a fully occupied tag domain where
+/// matching directly on u8 would make the checked fallback unreachable.
+#[test]
+fn copied_payload_widths_survive_rust_emission_and_specialization() {
+    let cases = (0..255).map(|ordinal| format!("Case{ordinal},")).collect::<String>();
+    let source = format!(
+        "extern proof.generic;
+         enum Full: u8 {{ {cases} Last(bool) }}
+         enum Short: u16 {{ A(u8) }}
+         enum Word: u32 {{ A(u8) }}
+         enum Byte: i8 {{ A(u8) }}
+         enum Signed: i32 {{ A(u8) }}
+         enum DefaultWidth {{ A(u8) }}
+         struct Both {{ copied: proof::generic::Pick<bool>, owned: proof::generic::Pick<String> }}"
+    );
+    let graph = crate::resolve_modules(vec![
+        crate::parse_module(Path::new("proof/generic.ncidl"), "enum Pick<T>: i16 { Absent, Present(T) }").unwrap(),
+        crate::parse_module(Path::new("proof/widths.ncidl"), &source).unwrap(),
+    ])
+    .unwrap();
+    let mut paths = crate::generate::RustModulePaths::default();
+    paths.insert("proof.generic", "fixture::generic").unwrap();
+    let generic = crate::generate_rust(&graph, "proof.generic").unwrap();
+    let widths = crate::generate::generate_rust_with_paths(&graph, "proof.widths", &paths).unwrap();
+    let fixture = format!(
+        r#"
+        #![deny(warnings)]
+        #![allow(dead_code)]
+        extern crate self as fixture;
+        pub mod generic {{ {generic} }}
+        mod widths {{ {widths} }}
+        use neocogi_com_sdk::ComValue;
+        use widths::*;
+        fn widths(
+            a: <Short as ComValue>::AbiRepr, b: <Word as ComValue>::AbiRepr,
+            c: <Byte as ComValue>::AbiRepr, d: <Signed as ComValue>::AbiRepr,
+            e: <DefaultWidth as ComValue>::AbiRepr, both: <Both as ComValue>::AbiRepr,
+        ) {{
+            let _: (u16, u32, i8, i32, u32) = (a.tag, b.tag, c.tag, d.tag, e.tag);
+            let _: (i16, i64) = (both.copied.tag, both.owned.tag);
+        }}
+        #[test]
+        fn full_domain() {{
+            let last = Full::Last(true);
+            let wire = neocogi_com_sdk::encode_inline(&last).unwrap();
+            let tag: u8 = wire.tag;
+            assert_eq!(tag, 255);
+            // SAFETY: the matching encoder supplied all active fields.
+            assert_eq!(unsafe {{ neocogi_com_sdk::decode_inline::<Full>(&wire) }}.unwrap(), last);
+        }}
+    "#
+    );
+    super::name_ownership_tests::run_consumers("enum-widths", [("copied widths".into(), fixture)]);
+}

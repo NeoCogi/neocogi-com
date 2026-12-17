@@ -1,0 +1,22 @@
+extern nc.tests.checked_values;
+
+/// A named variant and a tuple with different alignment needs.
+enum Aligned: i16 {
+    Empty,
+    Pair(u8, u32),
+    Fields { flag: bool, delta: u64 },
+}
+
+/// An empty alternative does not carry the ABI unit byte.
+enum StoredUnit: u8 { Empty, Present(()) }
+
+/// Open raw integers still need domain validation inside a payload.
+enum Mode: u8 { One, Two }
+enum Restricted: u8 { Empty, Value(Mode) }
+
+/// Keep the admission paths observable independently of any writer failure.
+interface ILayout {
+    fn calls(&self) -> u32;
+    fn count(&mut self, input: &[nc::tests::checked_values::Action]) -> u64;
+    fn converted(&mut self, input: &[ComOption<()>], output: &mut [u8]) -> ComResult<(), Status>;
+}

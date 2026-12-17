@@ -134,7 +134,10 @@ status leaves the tagged result unread.
 
 Generated aliases and authored enum specializations retain deterministic
 specialization names. In ordinary value slots, the C record is
-`ComValue::AbiRepr`, with a signed 64-bit tag and a payload union. The decoder
+`ComValue::AbiRepr`, with an integer tag and a payload union. A copied
+specialization of an authored template uses the declared representation
+(default `u32`). A repeatable noncopied specialization and the supplied
+`ComOption` and `ComResult` keep their `i64` tags. The decoder
 checks the tag before reading the active payload. The same rule applies to
 elements in fixed arrays and call buffers.
 

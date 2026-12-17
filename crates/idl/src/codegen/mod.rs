@@ -95,9 +95,10 @@ pub(crate) fn emit_value(
     cases: &[ValueCase],
     signature: proc_macro2::TokenStream,
     copied: bool,
+    copied_tag: Option<&syn::Ident>,
     nc: &syn::Path,
 ) -> proc_macro2::TokenStream {
-    value::expand(name, vis, cases, signature, copied, nc)
+    value::expand(name, vis, cases, signature, copied, copied_tag, nc)
 }
 
 #[cfg(test)]

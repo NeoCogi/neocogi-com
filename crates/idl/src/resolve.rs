@@ -2459,7 +2459,23 @@ fn encode_declaration(
         DeclarationKind::Enum(enumeration) => {
             encoder.tag(2);
             encoder.tag(enum_repr_tag(enumeration.repr));
-            encoder.tag(u8::from(enumeration.has_payload()));
+            // The source suffix alone cannot distinguish the original i64 wire
+            // from declared-width copied cases. Sign the rule on open templates
+            // too, since another module can supply the copied specialization.
+            let layout = if !enumeration.has_payload() {
+                0
+            } else {
+                let origin = declaration.specialization.as_ref().and_then(|instance| instance.template.binding.declaration());
+                let (owner, name) = match origin {
+                    Some(key) => (&entries[key.module].module.name, &key.name),
+                    None => (&entries[index].module.name, &declaration.name),
+                };
+                match crate::standard::supplied_template(owner, name) {
+                    Some(_) => 1, // Bundled ComOption and ComResult retain their i64 tags.
+                    None => 2,    // Authored sums use the declared width when copied.
+                }
+            };
+            encoder.tag(layout);
             encoder.tag(u8::from(enumeration.dense));
             encoder.tag(match enumeration.names {
                 None => 0,
@@ -3082,3 +3098,63 @@ mod reference_encoding_tests {
 
 #[cfg(test)]
 mod persistence_tests;
+
+/// Exercise both authored and supplied templates through dependent modules.
+#[cfg(test)]
+#[test]
+fn copied_layout_fingerprints() {
+    use std::path::Path;
+    let graph = resolve_modules(vec![
+        crate::parse_module(Path::new("case/data.ncidl"), "enum Action: u8 { Idle, Toggle(bool) }").unwrap(),
+        crate::parse_module(Path::new("case/generic.ncidl"), "enum Choice<T>: i16 { Empty, Item(T) }").unwrap(),
+        crate::parse_module(
+            Path::new("case/user.ncidl"),
+            "extern case.data; extern case.generic; struct Set { one: case::data::Action, two: case::generic::Choice<u32>, three: ComOption<u32> }",
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    // The dependency and the imported specialization each bind their source
+    // module's new layout. The supplied language module stays unchanged.
+    for (module, digest) in [
+        ("case.data", "0dcc0b791b8144784b27d722e70b5315fa8adbbe96faca89ba45c33e1e1559d2"),
+        ("case.generic", "0f47cbea5471f3e0fde2e7a5bfdd0c2fb733c683a5363860ec57a06891161acb"),
+        ("case.user", "992688fe635f2bd563bf2303079d64d263470b2bbad57679ad1e81cac87681f8"),
+        ("neocogi.lang", "aaad86a7c89e7f0677f6ce9ca7ab59537c0af3902f643168b48e7e140b6090e7"),
+    ] {
+        assert_eq!(graph.module(module).unwrap().fingerprint_hex(), digest);
+    }
+    // Rust witnesses follow the changed native identities even for a
+    // specialization emitted in a different module.
+    for (owner, name, native, rust) in [
+        (
+            "case.data",
+            "Action",
+            "16fb25f30f5a8377179f4c0bfd11a9d26f2d86771fb763ef059736259acdd9a0",
+            "8871c2b2611e6bab64f99da63cee53213322fc592cc575a33384c9c3db8761f8",
+        ),
+        (
+            "case.user",
+            "ChoiceInstance4a47511b94f5544a994eab6ffa5e4fc2",
+            "12b68647045089bb055cb4c54f63b7b37daf34f69de63370d1e29b33e3c33302",
+            "3e9fd3340c3f37a0e528f6011b06ca4c212426b0560760ad55b2656f8f095534",
+        ),
+        (
+            "case.user",
+            "ComOptionInstance0756757f78a35aa085b3bd7a32bb702f",
+            "3b322a0cbd21927e462e1e9daab2e7ada6949563c6df8c01ffa67ff06044e79e",
+            "2b915e74668213666fc4e7b919c21b36a1ec7cf36ca3222991860ac9c6c844c7",
+        ),
+        (
+            "case.user",
+            "Set",
+            "2eef5e7cda2bf4801a4d22a64e031b7a8a19904864a32c830cd40dcbd0c7bdc9",
+            "2a346c6e949dab80dd1d180deb3085c6cc2c04360e1db92f052fac6a7b3f604a",
+        ),
+    ] {
+        let declaration = graph.module(owner).unwrap().declaration(name).unwrap();
+        let hex = |digest: [u8; 32]| digest.map(|byte| format!("{byte:02x}")).join("");
+        assert_eq!(hex(declaration.abi_signature), native);
+        assert_eq!(hex(declaration.rust_binding), rust);
+    }
+}

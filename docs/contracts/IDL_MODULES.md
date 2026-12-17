@@ -574,12 +574,19 @@ An enum whose variants carry no payload generates a transparent fixed-width
 integer newtype with that representation and preserves unknown integer storage.
 Checked live COM conversion still validates the declared domain.
 
-An enum with tuple or named payloads generates a native Rust enum. A repeatable
-enum's `ComValue::AbiRepr` is a C record with an explicit `i64` tag and recursively
-lowered active payload. A move-only enum has no repeatable foreign wire. The suffix bounds the declaration ordinals; it does not narrow
-this foreign tag. Native Rust enum layout is not the foreign ABI and is not
-promised stable. See [native copied enums](RECURSIVE_VALUE_CONTRACT.md#native-copied-enums)
-for the checked wire contract.
+An authored copied payload enum generates a Rust `#[repr(C, R)]` enum.
+`R` is the declared integer, defaulting to `u32`. Its checked `ComValue::AbiRepr`
+has that same tag followed by a union of recursively lowered case records.
+Copied structs use `#[repr(C)]` in declaration order. Shared storage requires
+the [recursive layout proof](RECURSIVE_VALUE_CONTRACT.md#native-copied-enums).
+Repeatable noncopied enums, the bundled language enums and directional
+interface carriers retain their `i64` tags. Move-only values have no repeatable wire.
+
+The canonical byte after the representation code is 0 for fieldless enums,
+1 for the supplied language payload templates, and 2 for authored payload
+declarations and templates. Code 2 selects the declared width when copied,
+including after specialization. The canonical ordinal remains an `i64`.
+This distinguishes the new layout from earlier WIP bindings with identical source.
 
 <!-- checked-example: enum-representation -->
 ```ncidl
@@ -600,17 +607,17 @@ enum Choice: u8 {
 }
 ```
 
-`Mode` has a one-byte integer wire. `Choice` still has an eight-byte `i64`
-foreign tag: `Empty` is ordinal 0 and `Data` is ordinal 1, despite the `: u8`
-suffix. Access its foreign record through `<Choice as ComValue>::AbiRepr` and the
-checked codecs, independently of the native Rust enum's size or layout.
+`Mode` occupies one byte. Both views of `Choice` occupy two bytes. Tag 0
+selects `Empty` and leaves the payload unspecified. Tag 1 selects `Data`
+and initializes the payload byte. Use `<Choice as ComValue>::AbiRepr`
+and the checked codecs for raw imports.
 
 After generating these declarations into an `enums` module, this check observes
 the actual associated wire types and round-trips both payload-enum variants:
 
 <!-- checked-example: enum-wire-check -->
 ```rust
-/// The source suffix and the physical payload tag have separate responsibilities.
+/// The declared copied tag and checked raw tag agree.
 #[test]
 fn documented_enum_wire_contract() {
     use enums::{Choice, Mode};
@@ -623,11 +630,12 @@ fn documented_enum_wire_contract() {
         assert_eq!(integer, expected);
     }
 
-    for (native, expected) in [(Choice::Empty, 0_i64), (Choice::Data(7), 1_i64)] {
+    for (native, expected) in [(Choice::Empty, 0_u8), (Choice::Data(7), 1_u8)] {
         let wire: <Choice as neocogi_com_sdk::ComValue>::AbiRepr =
             neocogi_com_sdk::encode_inline(&native).unwrap();
-        let tag: i64 = wire.tag;
-        assert_eq!(core::mem::size_of_val(&wire.tag), 8);
+        let tag: u8 = wire.tag;
+        assert_eq!(core::mem::size_of_val(&wire), 2);
+        assert_eq!(core::mem::size_of::<Choice>(), 2);
         assert_eq!(tag, expected);
         // SAFETY: encode_inline initialized the active wire record. These copied
         // scalar variants retain no borrowed backing storage during decoding.

@@ -27,6 +27,17 @@ fn payload_enum_tags_are_compiler_owned_for_every_variant_shape() {
     }
 }
 
+/// The last positive payload ordinal must fit the selected signed or unsigned tag.
+#[test]
+fn payload_ordinal_overflow_is_rejected_before_codegen() {
+    for (repr, limit) in [("i8", 128), ("u8", 256)] {
+        let cases = (0..limit).map(|i| format!("Case{i},")).collect::<String>();
+        let source = format!("enum Full: {repr} {{ {cases} Overflow(bool) }}");
+        let error = resolve_modules(vec![module("example/tags.ncidl", &source)]).unwrap_err();
+        assert!(error.to_string().contains("EIDL045"), "{error}");
+    }
+}
+
 /// Integer enums still support sparse/signed values; sum classification is independent of payload size.
 #[test]
 fn integer_assignments_and_automatic_payload_tags_remain_supported() {

@@ -28,7 +28,7 @@ fn public_wires_and_storage_preserve_bound_idl_types() {
         .enumerate()
     {
         let wire: <Choice as ComValue>::AbiRepr = encode_inline(&native).unwrap();
-        assert_eq!(wire.tag, tag as ::core::primitive::i64);
+        assert_eq!(wire.tag, tag as ::core::primitive::u32);
         // SAFETY: encoding initialized exactly the active payload selected by tag.
         let decoded = unsafe { decode_inline::<Choice>(&wire) }.unwrap();
         assert_eq!(decoded, native);
