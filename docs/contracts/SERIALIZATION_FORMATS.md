@@ -279,6 +279,18 @@ in either mode when the writer is active. Forwarded write and finish failures
 preserve the status and any diagnostic already recorded by the codec. The
 host's scoped object writer preserves its first recorded status across borrows.
 
+On reads, `Deserializer::record` and `sequence` return the callback's result
+to the decoder. The decoder may handle a local application error there.
+For example, after reading every field, a decoder may substitute a default
+for a gain outside its preferred range. The codec still checks complete
+consumption when the enclosing value ends. Recovery never rewinds the input.
+
+An error escaping a `Deserializer::value` callback, including a child decoded
+through `read`, is reported to the session. Calling `reader.error`,
+`fields.error` or `items.error` explicitly reports a failure too. Once the
+codec records a failure, returning a fallback value cannot make the document
+succeed.
+
 When typed construction detects a failure, `ISerializer::fail` and
 `IDeserializer::fail` carry its `Status` separately from the diagnostic text.
 Caller-side bounds report `NC_E_OUT_OF_RANGE`, and typed application errors

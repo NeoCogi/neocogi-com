@@ -86,8 +86,11 @@ fn ncb_is_unconditional_and_default() {
 #[test]
 fn default_static_plugin_omits_json() {
     let root = neocogi_com_serialization::factory();
-    assert_eq!(root.format(NcCopyFromBufferOffset::new(0, b"json")).unwrap_err(), NC_E_NOINTERFACE);
-    let format = Format::new(root.default_format().unwrap(), Limits::default());
+    assert_eq!(
+        root.format(NcCopyFromBufferOffset::new(0, b"json")).into_result().unwrap_err(),
+        NC_E_NOINTERFACE
+    );
+    let format = Format::new(root.default_format().into_result().unwrap(), Limits::default());
     assert_eq!(format.serialize(&()).unwrap(), b"NCB\x01");
 }
 
@@ -312,6 +315,98 @@ fn named_formats_validate_syntax_and_schema() {
         assert!(format.deserialize::<BTreeMap<u32, u32>>(br#"{"$map":[[1,2],[1,3]]}"#).is_err());
     }
 }
+/// An application can handle a local callback error before the enclosing
+/// value returns. Leaving a field or element unread still fails that value.
+#[test]
+fn local_callback_recovery_requires_complete_consumption() {
+    use neocogi_com_sdk::serialization::Deserializer;
+    use neocogi_com_sdk::{NC_E_CLOSED, NC_E_INVALID_ARG, NcStatus};
+
+    #[derive(ComSerialize)]
+    struct Gain {
+        gain: u8,
+    }
+
+    /// The callback rejects the decoded field locally, without calling fields.error.
+    #[derive(Debug)]
+    struct Record;
+    impl ComDeserialize for Record {
+        fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+            let result = reader.record::<()>(2, |fields| {
+                assert_eq!(fields.read_field::<u8>("gain")?, Some(7));
+                Err(NC_E_CLOSED)
+            });
+            assert_eq!(result, Err(NC_E_CLOSED));
+            Ok(Self)
+        }
+    }
+
+    /// Reject the sequence before consuming any elements.
+    #[derive(Debug)]
+    struct Sequence;
+    impl ComDeserialize for Sequence {
+        fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+            let result = reader.sequence::<()>(|_| Err(NC_E_CLOSED));
+            assert_eq!(result, Err(NC_E_CLOSED));
+            Ok(Self)
+        }
+    }
+
+    #[derive(ComSerialize)]
+    struct ExtraField {
+        gain: u8,
+        extra: u8,
+    }
+
+    for (name, format) in formats() {
+        let complete = format.serialize(&Gain { gain: 7 }).unwrap();
+        let extra = format.serialize(&ExtraField { gain: 7, extra: 8 }).unwrap();
+        format.deserialize::<Record>(&complete).unwrap();
+        assert_eq!(format.deserialize::<Record>(&extra).unwrap_err().status, NC_E_INVALID_ARG, "{name}");
+
+        let empty = format.serialize(&Vec::<u8>::new()).unwrap();
+        let nonempty = format.serialize(&[7u8]).unwrap();
+        format.deserialize::<Sequence>(&empty).unwrap();
+        assert_eq!(format.deserialize::<Sequence>(&nonempty).unwrap_err().status, NC_E_INVALID_ARG, "{name}");
+    }
+}
+
+/// A fallback cannot clear a failed codec operation or an explicit report,
+/// even when the decoder returns a complete Rust value.
+#[test]
+fn returning_a_fallback_cannot_clear_a_session_failure() {
+    use neocogi_com_sdk::serialization::Deserializer;
+    use neocogi_com_sdk::{NC_E_INVALID_ARG, NcStatus};
+
+    #[derive(Debug)]
+    struct CatchCodec;
+    impl ComDeserialize for CatchCodec {
+        fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+            assert_eq!(reader.deserialize_bool(), Err(NC_E_INVALID_ARG));
+            Ok(Self)
+        }
+    }
+
+    #[derive(Debug)]
+    struct CatchReport;
+    impl ComDeserialize for CatchReport {
+        fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+            assert_eq!(reader.deserialize_u8()?, 7);
+            assert_eq!(reader.error("rejected gain"), NC_E_INVALID_ARG);
+            Ok(Self)
+        }
+    }
+
+    for (name, format) in formats() {
+        let bytes = format.serialize(&7u8).unwrap();
+        let original = format.deserialize::<bool>(&bytes).unwrap_err();
+        assert_eq!(format.deserialize::<CatchCodec>(&bytes).unwrap_err(), original, "{name}");
+        let reported = format.deserialize::<CatchReport>(&bytes).unwrap_err();
+        assert_eq!(reported.status, NC_E_INVALID_ARG, "{name}");
+        assert_eq!(reported.message, "rejected gain", "{name}");
+    }
+}
+
 /// Diagnostics survive destruction of the source object through the convenience
 /// API, and remain queryable directly through the read-only COM projection.
 #[test]

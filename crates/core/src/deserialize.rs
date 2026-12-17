@@ -13,7 +13,11 @@ use crate::{ComOption, ComResult, NcStatus, lang::{ComOptionTag, ComResultTag}, 
 /// Deserializer::read enters the value's budget before invoking this method. Implementors
 /// use reader.read() for each child, or delegate directly for a transparent scalar
 /// wrapper. Format framing is handled by the record, sequence and variant methods.
-/// Any error aborts the document; partially acquired fields drop normally.
+/// A failure recorded by the codec or reported through [`Deserializer::error`]
+/// aborts the document. [`Deserializer::read`] reports errors that escape
+/// this method. A decoder can handle a local error from a record or sequence
+/// callback before leaving the value scope. The codec still requires complete
+/// consumption. Partially acquired fields drop normally on failure.
 pub trait ComDeserialize: Sized {
     /// Reads this already-entered value; complete documents use Deserializer::deserialize.
     fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus>;

@@ -365,7 +365,9 @@ impl<'a> Deserializer<'a> {
     pub fn read<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
         self.value(T::com_deserialize)
     }
-    /// Opens a scope for an aggregate enum payload without erasing its type.
+    /// Opens a typed value scope, including for an aggregate enum payload.
+    /// An error escaping the callback is reported to the session. On success
+    /// the codec checks that the value was fully consumed.
     pub fn value<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         self.enter_value()?;
         let parent = core::mem::take(&mut self.unread_fields);
@@ -407,6 +409,8 @@ impl<'a> Deserializer<'a> {
         Ok(count)
     }
     /// Opens a record whose fields may be supplied in a format-specific order.
+    /// The caller can handle a local callback error within this [`Self::value`]
+    /// scope. Catching an error cannot clear a failure recorded by the codec.
     pub fn record<T>(&mut self, maximum: usize, read: impl FnOnce(&mut RecordFieldReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let maximum = u32::try_from(maximum).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))?;
         let count = self.interface.read_record(maximum).into_result()?;
@@ -429,6 +433,8 @@ impl<'a> Deserializer<'a> {
         if unread { Err(self.error("unconsumed record fields")) } else { Ok(()) }
     }
     /// Opens an ordered, counted collection and requires complete consumption.
+    /// As with [`Self::record`], a local callback error can be handled before
+    /// leaving the value. Reporting an error to the codec ends the session.
     pub fn sequence<T>(&mut self, read: impl FnOnce(&mut SequenceReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let count = self.interface.read_sequence().into_result()?;
         let count = self.count(count)?;
