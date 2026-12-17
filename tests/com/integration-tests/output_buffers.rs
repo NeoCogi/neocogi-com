@@ -235,6 +235,14 @@ fn count_shape_capacity_and_budget_fail_without_exposing_output() {
     }
     assert_eq!(unsafe { prepared.convert_output() }.err(), Some(NC_E_OUT_OF_RANGE));
     assert!(buffer.is_empty());
+    let mut prepared = buffer.output(0, 1).prepare().unwrap();
+    // SAFETY: an excessive count requires no initialized elements. The caller
+    // must reject it against the request even if more capacity was reserved.
+    unsafe {
+        *prepared.written_ptr() = u64::MAX;
+        assert_eq!(prepared.acquire_from_call().err(), Some(NC_E_OUT_OF_RANGE));
+    }
+    assert!(buffer.is_empty());
     let prepared = buffer.output(0, 0).prepare().unwrap();
     unsafe { prepared.convert_output() }.unwrap().publish();
     assert!(buffer.is_empty());
@@ -360,8 +368,8 @@ fn restricted_bulk_copy_and_checked_stack_prefix() {
     }
 }
 
-/// An incompatible element retains both conversion and validation, even
-/// through a forwarded caller that never owns a native result allocation.
+/// An explicit raw import checks a forwarded unit. Matched forwarding defers
+/// conversion to the outer caller that owns the separate native allocation.
 #[test]
 fn stored_unit_requires_conversion_even_when_forwarded() {
     type Element = ComOption<()>;
@@ -381,9 +389,15 @@ fn stored_unit_requires_conversion_even_when_forwarded() {
         *inner.written_ptr() = 1;
         assert_eq!(inner.convert_output().err(), Some(NC_E_INVALID_ARG));
         assert_eq!(written, 0);
-        prepared.as_mut_ptr().write(encode_inline(&ComOption::Some(())).unwrap());
-        *prepared.written_ptr() = 1;
-        prepared.convert_output().unwrap().publish();
+        let writer = NcOutputWriter::<Element>::from_call(0, prepared.as_mut_ptr(), 1, &mut written).unwrap();
+        let mut inner = writer.forward().unwrap().prepare().unwrap();
+        // The second producer supplies a valid Some with an initialized unit byte.
+        inner.as_mut_ptr().write(encode_inline(&ComOption::Some(())).unwrap());
+        *inner.written_ptr() = 1;
+        inner.acquire_from_call().unwrap().publish();
+        assert_eq!(written, 1);
+        *prepared.written_ptr() = written;
+        prepared.acquire_from_call().unwrap().publish();
     }
     assert_eq!(out.as_slice(), &[ComOption::Some(())]);
 }

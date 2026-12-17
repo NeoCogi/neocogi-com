@@ -2,8 +2,8 @@
 //!
 //! Rust containers and writer layouts stay local to each library. Only an element
 //! pointer, capacity, logical offset, and initialized-prefix count cross the ABI.
-//! Old destination contents are never input. Restricted values remain raw until
-//! every result has passed its recursive codec, and failed calls expose no result.
+//! Old destination contents are never input. A valid producer or an explicit
+//! raw check establishes element validity. Failed calls expose no result.
 
 use core::{marker::PhantomData, mem::MaybeUninit};
 use crate::{ComInlineValue, NcStatus, NC_E_OUT_OF_RANGE, NC_E_POINTER};
@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 enum Storage {
     /// Every initialized bit pattern is valid. Only the prefix count needs checking.
     Direct,
-    /// Valid typed inputs can be copied verbatim. Raw outputs require validation.
-    CheckInPlace,
+    /// The layouts match, but only a valid producer or a raw check establishes validity.
+    SharedRestricted,
     /// The raw and native representations require a checked conversion.
     Convert,
 }
@@ -28,7 +28,7 @@ impl Storage {
         if T::BORROW_ABI_REPR {
             Self::Direct
         } else if T::BORROW_MATCHED_ABI_REPR {
-            Self::CheckInPlace
+            Self::SharedRestricted
         } else {
             Self::Convert
         }
@@ -36,7 +36,7 @@ impl Storage {
 
     /// Valid typed elements can be copied into the same number of raw slots.
     const fn shared_layout(self) -> bool {
-        matches!(self, Self::Direct | Self::CheckInPlace)
+        matches!(self, Self::Direct | Self::SharedRestricted)
     }
 }
 
@@ -124,7 +124,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
 
     /// Provides this untouched destination to another synchronous COM implementation.
     /// Forwarding uses the same raw slots without scratch allocation. The inner
-    /// caller validates its reported prefix before updating this thunk's count.
+    /// caller bounds its reported count before updating this thunk's count.
     /// A partially filled writer cannot be forwarded as a fresh whole output.
     pub fn forward(self) -> Result<NcOutput<'a, T>, NcStatus> {
         match *self.written {
@@ -189,7 +189,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
 /// Caller-owned copied results with reusable native and, when needed, wire capacity.
 ///
 /// Layout-compatible results use a single allocation, including restricted
-/// elements checked in place. Other results retain separate raw capacity.
+/// elements. Other results retain separate raw capacity for conversion.
 /// Acquiring an output view immediately discards previous results,
 /// including when the view is abandoned or an earlier argument rejects before
 /// preparation. Applications requiring old/new rollback keep a separate snapshot.
@@ -213,8 +213,8 @@ impl<T: ComInlineValue> NcOutputBuffer<T> {
         Self { values, wires: Vec::new() }
     }
     /// Move the decoding temporary to a separate stack frame. A branch in
-    /// convert_output would otherwise reserve space for T even when checking
-    /// a large fixed array in place in an unoptimized build.
+    /// acquisition would otherwise reserve space for T even when sharing
+    /// storage for a large fixed array in an unoptimized build.
     ///
     /// # Safety
     /// Both vectors have capacity for count elements and zero length. The
@@ -294,11 +294,11 @@ impl<T: ComInlineValue> core::ops::Deref for NcOutputBuffer<T> {
 /// Acquiring this view clears the destination's previous published results, even
 /// if the view is abandoned or another argument fails before this one prepares.
 /// Preparation validates limits and reserves storage before implementation entry.
-/// Only successful validation of every output publishes the new initialized
+/// Only successful acquisition of every output publishes the new initialized
 /// prefixes. Failure or abandonment leaves no published result; reusable caller
 /// allocations remain caller-owned.
 pub struct NcOutput<'a, T: ComInlineValue> {
-    /// Keeps caller storage exclusively borrowed through validation and publication.
+    /// Keeps caller storage exclusively borrowed through acquisition and publication.
     target: OutputTarget<'a, T>,
     /// Logical source offset passed unchanged to the implementation.
     offset: u64,
@@ -329,7 +329,7 @@ enum OutputTarget<'a, T: ComInlineValue> {
 
 /// Prepared output with writable wire storage and a private count for one ABI call.
 ///
-/// Only a successfully converted output can publish its prefix.
+/// Only a successfully acquired output can publish its prefix.
 ///
 /// ```compile_fail,E0599
 /// use neocogi_com::PreparedOutput;
@@ -351,7 +351,7 @@ pub struct PreparedOutput<'a, T: ComInlineValue> {
     written: u64,
 }
 
-/// A validated prefix awaiting successful acquisition of its sibling outputs.
+/// A valid prefix awaiting successful acquisition of its sibling outputs.
 /// Dropping or forgetting this guard leaves the destination's length at zero.
 #[doc(hidden)]
 pub struct AcquiredOutput<'a, T: ComInlineValue> {
@@ -362,8 +362,8 @@ pub struct AcquiredOutput<'a, T: ComInlineValue> {
 }
 
 impl<'a, T: ComInlineValue> NcOutput<'a, T> {
-    /// Borrows allocation-free slots with a proven matching layout. Restricted
-    /// fields are validated in place before any typed access. A layout that
+    /// Borrows allocation-free slots with a proven matching layout. Explicit
+    /// raw imports validate restricted fields in place. A layout that
     /// needs conversion returns `NC_E_INVALID_ARG` without taking the slots.
     /// The supplied count publishes only after the whole generated call succeeds.
     pub fn from_slots(offset: u64, slots: &'a mut [MaybeUninit<T>], count: &'a mut usize) -> Result<Self, NcStatus> {
@@ -429,7 +429,9 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
     pub fn written_ptr(&mut self) -> *mut u64 {
         &mut self.written
     }
-    /// Acquires initialized results privately; no allocation or publication occurs.
+    /// Acquires an explicit raw proposal, checking restricted fields in place
+    /// or decoding them into reserved native storage. This also checks raw
+    /// forwarded slots before their count can reach an outer writer.
     /// `checkPrefix_ok_iff` in `proof/ComProof/Output.lean` models the
     /// count bound and the checks on the reported prefix.
     ///
@@ -437,7 +439,33 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
     /// Call after implementation success with valid storage. A fitting reported
     /// count requires an initialized active prefix. The codec checks restricted
     /// contents before constructing native values.
-    pub unsafe fn convert_output(mut self) -> Result<AcquiredOutput<'a, T>, NcStatus> {
+    pub unsafe fn convert_output(self) -> Result<AcquiredOutput<'a, T>, NcStatus> {
+        // SAFETY: the caller supplies initialized raw fields. Check their contents.
+        unsafe { self.acquire::<true>() }
+    }
+
+    /// Acquires output from a matched call. Shared layouts and forwarded
+    /// storage need only a count check. Other layouts decode at the final
+    /// native destination. Publication remains a separate step.
+    ///
+    /// # Safety
+    /// Call only after success that delivers the outputs. For a fitting
+    /// reported count, the producer must have initialized every active field
+    /// of the prefix with valid values of its declared type, including boolean
+    /// bytes and discriminants. A matching signature alone cannot prove this.
+    /// Use [`Self::convert_output`] for initialized, unchecked raw proposals.
+    pub unsafe fn acquire_from_call(self) -> Result<AcquiredOutput<'a, T>, NcStatus> {
+        // SAFETY: the producer guarantees valid active fields for a fitting prefix.
+        unsafe { self.acquire::<false>() }
+    }
+
+    /// Bounds the count before any storage access. Only explicit raw imports
+    /// need an element walk in the absence of a representation conversion.
+    ///
+    /// # Safety
+    /// A fitting prefix has initialized active fields. When CHECK_RAW is false
+    /// the fields must also be producer-valid under the declared ABI.
+    unsafe fn acquire<const CHECK_RAW: bool>(mut self) -> Result<AcquiredOutput<'a, T>, NcStatus> {
         let count = usize::try_from(self.written).map_err(|_| NC_E_OUT_OF_RANGE)?;
         if count > self.output.capacity {
             return Err(NC_E_OUT_OF_RANGE);
@@ -450,15 +478,15 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
                 // fields have been initialized by the successful implementation.
                 unsafe { buffer.decode_converted(count) }?;
             }
-            // Forwarded slots stay raw even for a converting codec. Check their
-            // contents before returning the count to the outer thunk.
-            (Storage::CheckInPlace, _) | (Storage::Convert, OutputTarget::Forward { .. }) => {
-                let pointer = self.as_mut_ptr();
-                for index in 0..count {
-                    // SAFETY: the reported prefix lies within the admitted slots
-                    // and has initialized active wire fields. Validation borrows
-                    // only raw values. No Rust T exists until the check succeeds.
-                    unsafe { T::validate_prechecked(&*pointer.add(index)) }?;
+            // The outer caller owns any eventual conversion of forwarded slots.
+            (Storage::SharedRestricted, _) | (Storage::Convert, OutputTarget::Forward { .. }) => {
+                if CHECK_RAW {
+                    let pointer = self.as_mut_ptr();
+                    for index in 0..count {
+                        // SAFETY: the bounded prefix has initialized active fields.
+                        // Validation borrows only raw storage until it succeeds.
+                        unsafe { T::validate_prechecked(&*pointer.add(index)) }?;
+                    }
                 }
             }
             (Storage::Convert, OutputTarget::Direct { .. }) => unreachable!("from_slots requires matching layouts"),
@@ -468,13 +496,13 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
 }
 
 impl<T: ComInlineValue> AcquiredOutput<'_, T> {
-    /// Exposes the validated prefix. Generated callers first acquire every output.
+    /// Exposes the acquired prefix. Generated callers first acquire every output.
     pub fn publish(self) {
         match self.target {
             #[cfg(feature = "alloc")]
             OutputTarget::Buffer(buffer) => {
-                // SAFETY: acquisition bounded the count and decoded or validated
-                // every element. A shared layout needs no further conversion.
+                // SAFETY: the bounded prefix is decoded, checked in place, or
+                // supplied by a valid producer with a proven shared layout.
                 unsafe { buffer.values.set_len(self.count) };
             }
             OutputTarget::Direct { count, .. } => *count = self.count,
@@ -487,6 +515,79 @@ impl<T: ComInlineValue> AcquiredOutput<'_, T> {
 mod tests {
     //! Stack output proves the exact protocol also works with alloc disabled.
     use super::*;
+
+    /// Contrast the two entry points on identical valid bytes. The counter
+    /// observes both decoding and the default scalar validator.
+    #[test]
+    fn matched_acquisition_skips_restricted_elements() {
+        use crate::{ComValue, ValueBudget, ValueCost};
+        use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+        static VISITS: AtomicUsize = AtomicUsize::new(0);
+        /// A boolean whose codec records every inspection of a wire byte.
+        #[repr(transparent)]
+        #[derive(Clone, Copy)]
+        struct Flag(bool);
+
+        // SAFETY: transparent storage and all conversions use the bool contract.
+        unsafe impl ComValue for Flag {
+            const BORROW_MATCHED_ABI_REPR: bool = bool::BORROW_MATCHED_ABI_REPR;
+            const FIXED_COST: Option<ValueCost> = bool::FIXED_COST;
+            type AbiRepr = u8;
+            type KeepAlive = ();
+            fn encode_value(&self, budget: &mut ValueBudget) -> Result<(u8, ()), NcStatus> {
+                self.0.encode_value(budget)
+            }
+            unsafe fn decode_value(wire: &u8, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
+                budget.value(|_| unsafe { Self::decode_prechecked(wire) })
+            }
+            unsafe fn encode_prechecked(&self) -> Result<(u8, ()), NcStatus> {
+                unsafe { self.0.encode_prechecked() }
+            }
+            unsafe fn decode_prechecked(wire: &u8) -> Result<Self, NcStatus> {
+                VISITS.fetch_add(1, Relaxed);
+                unsafe { bool::decode_prechecked(wire) }.map(Self)
+            }
+        }
+        // SAFETY: a boolean owns no resources and its wire is self-contained.
+        unsafe impl ComInlineValue for Flag {}
+
+        /// Supply a valid two-element prefix with unused tail capacity.
+        fn complete(output: NcOutput<'_, Flag>, matched: bool) {
+            let mut prepared = output.prepare().unwrap();
+            // SAFETY: all three destinations have space for these two valid
+            // boolean bytes. Both entry points consume the preparation once.
+            unsafe {
+                prepared.as_mut_ptr().write(1);
+                prepared.as_mut_ptr().add(1).write(0);
+                *prepared.written_ptr() = 2;
+                let result = if matched { prepared.acquire_from_call() } else { prepared.convert_output() };
+                result.unwrap().publish();
+            }
+            assert_eq!(VISITS.swap(0, Relaxed), if matched { 0 } else { 2 });
+        }
+
+        for matched in [true, false] {
+            let mut slots = [MaybeUninit::<Flag>::uninit(); 3];
+            let mut count = 0;
+            complete(NcOutput::from_slots(0, &mut slots, &mut count).unwrap(), matched);
+            assert_eq!(count, 2);
+            // SAFETY: the published prefix contains two valid flags.
+            assert!(unsafe { slots[0].assume_init() }.0);
+            let mut raw = [0u8; 3];
+            let mut written = 0;
+            // SAFETY: raw provides three exclusive byte slots and a separate count.
+            let writer = unsafe { NcOutputWriter::<Flag>::from_call(0, raw.as_mut_ptr(), 3, &mut written) }.unwrap();
+            complete(writer.forward().unwrap(), matched);
+            assert_eq!(written, 2);
+            #[cfg(feature = "alloc")]
+            {
+                let mut buffer = NcOutputBuffer::<Flag>::new();
+                complete(buffer.output(0, 3), matched);
+                assert_eq!(buffer.len(), 2);
+            }
+        }
+    }
 
     /// An absent option leaves even a wide, aligned payload entirely unused.
     #[test]
