@@ -357,8 +357,7 @@ fn excessive_copied_result_fails_after_implementation_retains_owner() {
     assert_eq!(drops.load(SeqCst), 2);
 }
 
-/// A foreign implementation can violate content validity even after resource admission.
-/// This test consumes both owners correctly, then writes an invalid raw bool byte.
+/// Consume both owners, write valid values and overstate the second count.
 unsafe extern "C" fn invalid_moved_output(
     _this: *mut std::ffi::c_void,
     first: ComBox<IItemAbi>,
@@ -382,9 +381,9 @@ unsafe extern "C" fn invalid_moved_output(
         drop(first);
         drop(second);
         *choices = encode_inline(&Choice::Filled(Details { flags: [true; 2] })).unwrap();
-        *flags = 7;
+        *flags = 1;
         *choices_written = 1;
-        *flags_written = 1;
+        *flags_written = flags_len + 1;
         result.write(neocogi_com_sdk::NcMethodResult::ok(encode_inline(&Choice::Idle).unwrap()));
     }
     NC_OK
@@ -405,14 +404,14 @@ fn invalid_moved_output_returns_error_without_publishing_buffers() {
     let mut choices = seeded_output(Choice::Idle);
     let mut flags = seeded_output(true);
     let failure = outputs.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, false);
-    assert_eq!(failure, neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
+    assert_eq!(failure, neocogi_com_sdk::ComResult::Err(NC_E_OUT_OF_RANGE));
     assert_eq!(drops.load(SeqCst), 2);
     assert!(choices.is_empty());
     assert!(flags.is_empty());
 }
 
-/// Preserves the real thunk's boxed transfer and numeric prefix while corrupting
-/// the initialized flag and, when selected, the return's interface identity.
+/// Preserves the real thunk's boxed transfer and numeric prefix while changing
+/// the reported count and, when selected, the return's interface identity.
 unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
     this: *mut std::ffi::c_void,
     item: ComBox<IItemAbi>,
@@ -452,7 +451,7 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
         unsafe {
             assert_eq!((words_capacity, *words_written), (2, 1));
             assert_eq!((flags_capacity, *flags_written), (2, 1));
-            flags.write(7);
+            *flags_written = flags_capacity + 1;
         }
         // SAFETY: Native success initialized the complete boxed owner.
         let mut owner = unsafe { returned.assume_init().take() }.unwrap();
@@ -476,11 +475,11 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
 fn boxed_return_drops_on_late_output_error() {
     enum ExchangeCase {
         Valid,
-        InvalidFlag,
-        InvalidIdentityAndFlag,
+        InvalidCount,
+        InvalidIdentityAndCount,
     }
 
-    for case in [ExchangeCase::Valid, ExchangeCase::InvalidFlag, ExchangeCase::InvalidIdentityAndFlag] {
+    for case in [ExchangeCase::Valid, ExchangeCase::InvalidCount, ExchangeCase::InvalidIdentityAndCount] {
         let return_drops = Arc::new(AtomicUsize::new(0));
         let input_drops = Arc::new(AtomicUsize::new(0));
         let old = ComBox::<IItemAbi>::new(Item { drops: return_drops.clone() });
@@ -499,11 +498,11 @@ fn boxed_return_drops_on_late_output_error() {
         let mut table = ICompleteVtblFor::<Receiver>::VTABLE;
         let expected_error = match case {
             ExchangeCase::Valid => None,
-            ExchangeCase::InvalidFlag => {
+            ExchangeCase::InvalidCount => {
                 table.exchange_with_outputs = invalid_exchange_output::<false>;
-                Some(NC_E_INVALID_ARG)
+                Some(NC_E_OUT_OF_RANGE)
             }
-            ExchangeCase::InvalidIdentityAndFlag => {
+            ExchangeCase::InvalidIdentityAndCount => {
                 table.exchange_with_outputs = invalid_exchange_output::<true>;
                 Some(NC_E_NOINTERFACE)
             }

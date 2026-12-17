@@ -2606,7 +2606,7 @@ fn encode_methods(
 /// Disjoint alternatives of the recursive type-expression grammar.
 /// These bytes identify the contract represented by each variant. Allocate a
 /// new tag when replacing a contract and regenerate the affected bindings.
-/// Values 5, 7, 8, 13 and 21 are reserved for retired forms.
+/// Values 5, 7, 8, 11, 13, 14 and 21 are reserved for retired forms.
 #[repr(u8)]
 #[derive(Clone, Copy)]
 enum TypeTag {
@@ -2626,12 +2626,8 @@ enum TypeTag {
     ComArc = 9,
     /// Owned dynamic sequence.
     Vector = 10,
-    /// Unsized sequence referent.
-    UnsizedSlice = 11,
     /// Exclusive object transfer.
     ComBox = 12,
-    /// Fresh copied output buffer, including initialized-prefix completion.
-    OutputSlice = 14,
     /// Shared weak control token.
     ComWeak = 15,
     /// Bound template parameter followed by its u32 ordinal.
@@ -2662,6 +2658,10 @@ enum TypeTag {
     ScopedTaggedBorrow = 35,
     /// A read-only buffer with producer-valid, call-scoped elements.
     ProducerValidInput = 36,
+    /// A fresh output whose producer supplies a valid reported prefix.
+    ProducerValidOutput = 37,
+    /// An open slice can become either buffer direction after substitution.
+    ProducerValidSlice = 38,
 }
 
 /// Encodes one recursively structured ABI type.
@@ -2729,13 +2729,12 @@ fn encode_type(scope: EncodingScope<'_>, ty: &IdlType, entries: &[ModuleEntry], 
             encode_type(scope, element, entries, encoder)?;
         }
         IdlType::UnsizedSlice(element) => {
-            encoder.type_tag(TypeTag::UnsizedSlice);
+            // A generic base may introduce the slice before any concrete use.
+            encoder.type_tag(TypeTag::ProducerValidSlice);
             encode_type(scope, element, entries, encoder)?;
         }
         IdlType::OutputSlice(element) => {
-            // Output-only slots include an initialized-prefix count in the native ABI.
-            // Their revision must differ from the retired initialized in/out ABI.
-            encoder.type_tag(TypeTag::OutputSlice);
+            encoder.type_tag(TypeTag::ProducerValidOutput);
             encode_type(scope, element, entries, encoder)?;
         }
     }
@@ -3079,9 +3078,9 @@ mod reference_encoding_tests {
             (IdlType::Array { element: unit(), len: 0 }, 6),
             (IdlType::ComArc(unit()), 9),
             (IdlType::Vector(unit()), 10),
-            (IdlType::UnsizedSlice(unit()), 11),
+            (IdlType::UnsizedSlice(unit()), 38),
             (IdlType::ComBox(unit()), 12),
-            (IdlType::OutputSlice(unit()), 14),
+            (IdlType::OutputSlice(unit()), 37),
             (IdlType::ComWeak(unit()), 15),
             (named(Binding::Parameter { position: 0 }), 16),
             (IdlType::BorrowedMut(unit()), 17),

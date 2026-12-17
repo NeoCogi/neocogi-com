@@ -8,7 +8,7 @@ extern crate self as fixture_borrowed_calls;
 test_contracts::borrowed_calls!();
 
 use neocogi_com_sdk::{
-    ComResult, ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_OK, NcOutputBuffer,
+    ComResult, ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_OUT_OF_RANGE, NC_OK, NcOutputBuffer,
     NcRawSharedOwner, NcStatus,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
@@ -109,8 +109,9 @@ unsafe extern "C" fn call_receiver<W>(
             bad.add(1).write(1);
             bad_written.write(2);
         } else {
-            bad.write(2);
-            bad_written.write(1);
+            // Report an excessive count without writing outside the one valid slot.
+            bad.write(0);
+            bad_written.write(bad_len + 1);
         }
     }
     match scenario {
@@ -207,9 +208,9 @@ static STALE_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
 #[test]
 fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
     for (scenario, error, destructions) in [
-        (0, NC_E_INVALID_ARG, 1),
+        (0, NC_E_OUT_OF_RANGE, 1),
         (1, NC_E_ABI_VERSION, 1),
-        (2, NC_E_INVALID_ARG, 0),
+        (2, NC_E_OUT_OF_RANGE, 0),
         (3, NC_E_CLOSED, 0),
     ] {
         let events = Rc::new(Events::default());

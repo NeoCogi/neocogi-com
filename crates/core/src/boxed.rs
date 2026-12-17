@@ -102,7 +102,8 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// The header supplies [`crate::lifetime::NcObjectTypeInfo`] with the full
     /// owned class table at slot zero.
     /// The supplied table and its method code must stay live for every use of
-    /// the returned box and its borrows.
+    /// the returned box and its borrows. The table must honor the output
+    /// guarantees of [`ComInterface`].
     /// Every advertised interface honors its signed threading declaration, which
     /// covers inherited and queried access and permits destruction on another
     /// thread if the interface allows transfer. The implementation supplies a vtable for every declared base and for `IUnknown`.
@@ -139,7 +140,8 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// The supplied vtable prefix and any present identity and digest must be
     /// aligned and readable through this call. The returned owner uses the table
     /// selected from the allocation. That table and its method code stay live
-    /// for the owner's lifetime and all its borrows. The implementation supplies
+    /// for the owner's lifetime and all its borrows. The selected table must honor
+    /// the output guarantees of [`ComInterface`]. The implementation supplies
     /// `IUnknown` and all declared bases and honors each advertised interface's
     /// signed threading requirements, including any permitted cross-thread drop.
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {

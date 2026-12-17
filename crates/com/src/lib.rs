@@ -48,19 +48,19 @@
 //! exact identity and signature. Public method names occupied by handle helpers
 //! are rejected by IDL using the core-owned member inventory.
 //!
-//! Application records and enums have ordinary native Rust layout. [`ComValue`]
-//! supplies a separate explicit associated `AbiRepr` and typed backing `KeepAlive`.
-//! Copied positions require self-contained [`ComInlineValue`] wires; owning
+//! NCIDL records and enums share their ABI layout when every field supports
+//! it. [`ComValue`] supplies an explicit `AbiRepr` and typed backing `KeepAlive`.
+//! Copied positions require self-contained [`ComInlineValue`] wires. Owning
 //! records use [`NcValueRef`] for synchronous borrowing. A receiver explicitly
 //! acquires owned fields with `to_owned()` to keep them beyond that call.
-//! Identity borrowing requires the codec's recursive layout and validity proof;
-//! equal size alone does not make a native value a wire representation.
+//! Identity borrowing requires a recursive layout and validity proof.
 //!
 //! Readable buffers use [`NcCopyFromBufferOffset`]. Write-only outputs use
 //! `NcOutputBuffer` or [`NcOutput::from_slots`]; generated implementations receive an
-//! [`NcOutputWriter`]. Old destination bytes are never input. Only a successful,
-//! fully validated initialized prefix is published. Shared traversal budgets
-//! charge actual selected fields; isolated consuming-output admission reserves
+//! [`NcOutputWriter`]. Old destination bytes are never input. Producers
+//! guarantee valid elements on success. Callers check each reported count
+//! and publish shared layouts without rescanning the prefix. Shared traversal
+//! budgets charge actual selected fields. Consuming-output admission reserves
 //! the declared maximum before any exclusive owner is accepted.
 //!
 //! [`ComSerialize`] and [`ComDeserialize`] traverse statically typed values through

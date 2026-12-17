@@ -249,6 +249,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// reference on a common shared header at the original object address.
     /// The header's immutable table array includes this view's exact signed identity,
     /// even if the incoming callable table is an alternate for that identity.
+    /// The table must honor the output guarantees of [`ComInterface`].
     /// The header supplies [`crate::lifetime::NcObjectTypeInfo`] with the full
     /// owned class table at slot zero.
     /// The selected interface authorizes the implementation lifecycle on this thread
@@ -426,8 +427,8 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     ///
     /// # Safety
     /// A present pair has a readable common prefix. Its borrow source keeps the value,
-    /// storage, and code live and grants the shared access and threading
-    /// obligations of [`Self::from_raw`] on an exact match.
+    /// storage, and code live. An exact match must satisfy the access, threading
+    /// and output obligations of [`Self::from_raw`].
     #[doc(hidden)]
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
@@ -441,7 +442,8 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// # Safety
     /// Both words are non-null. The pair implements T and grants shared target access. Its borrow source
     /// keeps the value, allocation, table and implementation code live for 'a and
-    /// satisfies T's signed shared access and worker permissions.
+    /// satisfies T's signed shared access and worker permissions. The table
+    /// must honor the output guarantees of [`ComInterface`].
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         let raw = unsafe { NonNullComRaw::from_present(raw) };
         // SAFETY: the raw caller establishes the exact shared borrow.
@@ -491,8 +493,8 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     ///
     /// # Safety
     /// A present pair has a readable common prefix. When the identity matches,
-    /// the borrow source grants exclusive access for 'a and satisfies the lifetime and
-    /// signed threading requirements of [`Self::from_raw`].
+    /// the borrow source grants exclusive access for 'a and satisfies the lifetime,
+    /// threading and output requirements of [`Self::from_raw`].
     #[doc(hidden)]
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
@@ -506,7 +508,8 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     /// # Safety
     /// Both words are non-null. The pair implements T and grants exclusive target
     /// access. The borrow source keeps the value, allocation, table and implementation code
-    /// live for 'a and satisfies T's signed access and worker permissions.
+    /// live for 'a and satisfies T's signed access and worker permissions. The
+    /// table must honor the output guarantees of [`ComInterface`].
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         // SAFETY: The caller establishes presence and exclusive target authority.
         unsafe { Self::from_present_borrowed(NonNullComRaw::from_present(raw)) }

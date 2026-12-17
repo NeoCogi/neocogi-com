@@ -399,11 +399,16 @@ reference positions use one lexical classifier; hashing does not resolve a bound
 name as a declaration or mutate the authored syntax model.
 
 Every recursive type expression has a distinct tag. A bound parameter uses
-tag 16 followed by its `u32` ordinal. Fresh output uses tag 14 followed by its
-element type. Readable copied input uses tag 36 followed by its element type
-and requires the producer to supply valid elements. A closed specialization
-combines the template's borrow with the slice argument's proof to cover inputs
-that become buffers only after substitution.
+tag 16 followed by its `u32` ordinal. Readable copied input uses tag 36 and
+fresh output uses tag 37, each followed by its element type. The producer
+guarantees valid input elements or a valid initialized output prefix on success.
+Tag 38 signs an unsized slice in a template, including a generic base that
+introduces the slice before a consumer binds the element. Tags 37 and 38
+replace 14 and 11 during ABI v4 development.
+
+Closed signatures also bind the slice argument to both producer obligations.
+Substitution into a shared or mutable borrow determines its direction. This
+can change read-only specializations too. Nominal interface IDs are unchanged.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
 The canonical signature covers ordinary value and callable-interface contracts,
@@ -726,11 +731,14 @@ other records/enums, `String`, fixed arrays, `ComOption<T>`, owned sequence fiel
 (owned as `Vec<T>`), and explicit object capabilities (`ComArc` or `ComWeak`).
 There is no `#[message]` annotation or implicit per-record receiver interface.
 
-Every field uses its checked wire representation. A nested `bool` is a `u8`
-validated as 0 or 1; enum decoding matches the tag before reading the selected
-payload. This applies to copied slots and method buffers as well as borrowed
-values. A caller creates the borrowed call guard with `NcValueRef::new(&value)?`;
-the callee uses `to_owned()` to acquire independent data.
+Checked decoding accepts only 0 or 1 for a nested `bool` encoded as `u8` and
+checks the enum tag before reading the selected payload. This applies to
+by-value slots, explicit raw imports, conversions between different layouts
+and acquisition of borrowed values. A caller creates the borrowed call guard
+with `NcValueRef::new(&value)?`. The callee uses `to_owned()` to acquire
+independent data. Matched buffers with a proven shared layout rely on the
+producer for valid elements. Output callers check the count without scanning
+the prefix.
 
 Inline cycles, including `ComOption<Self>`, fail resolution. Explicit sequences
 permit finite recursive trees. Named references in the resolved type graph do
@@ -1410,9 +1418,9 @@ Generated copied records use C field order. Generated copied payload enums
 use C layout and their declared integer tag, defaulting to `u32`. The codec
 proves matching size, alignment, active field offsets and representations
 recursively. With `BORROW_MATCHED_ABI_REPR`, a matched call can borrow valid
-typed input and validate output in place. Skipping content checks on raw
-imports or output additionally requires `BORROW_ABI_REPR`, which guarantees
-that every initialized bit pattern is valid.
+typed input and publish producer-valid output after checking the count.
+Skipping content checks on explicit raw imports requires `BORROW_ABI_REPR`,
+which guarantees that every initialized bit pattern is valid.
 
 Generated contract definitions need no procedural macro feature. A package that
 also compiles concrete Rust objects, including handwritten event snapshots, must
@@ -1632,7 +1640,7 @@ the allocating module's vtable for that interface. For the native transfer rules
 [by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
 Methods may combine boxes with writable output slices and copied results.
-Callers prepare output buffer storage before dispatch. Validated and converted outputs
+Callers prepare output buffer storage before dispatch. Restricted and converted outputs
 require a finite allocation-free element maximum and checked capacity. Copied
 returns use actual-value accounting. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
 

@@ -336,11 +336,11 @@ mod tests {
     }
 
     /// A caller takes ownership of the last explicit weak handle, then drops it
-    /// when a companion output fails to decode.
+    /// when a companion count exceeds capacity.
     #[test]
     fn returned_weak_owner_drops_on_late_output_error() {
-        /// Preserves the genuine thunk's weak transfer and changes one wire byte.
-        unsafe extern "C" fn invalid_flags(
+        /// Preserves the genuine thunk's weak transfer and overstates the output count.
+        unsafe extern "C" fn excessive_count(
             this: *mut core::ffi::c_void,
             offset: u64,
             capacity: u64,
@@ -354,7 +354,7 @@ mod tests {
             // SAFETY: success initialized one byte and the reported count.
             unsafe {
                 assert_eq!((capacity, *written), (1, 1));
-                flags.write(7);
+                written.write(capacity + 1);
             }
             status
         }
@@ -366,7 +366,7 @@ mod tests {
             let address = weak.as_raw().control.cast();
             let mut store = store_with_pending(&other, Some(weak));
             let table = StoreVTable {
-                take_with_flags: invalid_flags,
+                take_with_flags: excessive_count,
                 ..StoreVtblFor::<StoreObject>::VTABLE
             };
             let mut raw = store.as_com_mut().as_raw();
@@ -375,7 +375,7 @@ mod tests {
             let mut caller = unsafe { ComMut::<StoreAbi>::try_from_raw(raw) }.unwrap();
             let mut flags = NcOutputBuffer::new();
             WATCH_FREE.set(address);
-            assert_eq!(caller.take_with_flags(flags.output(0, 1)).into_result().unwrap_err(), NC_E_INVALID_ARG);
+            assert_eq!(caller.take_with_flags(flags.output(0, 1)).into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
             assert!(flags.is_empty());
             if let Some(owner) = live {
                 assert_eq!(drops.load(Ordering::SeqCst), 0);

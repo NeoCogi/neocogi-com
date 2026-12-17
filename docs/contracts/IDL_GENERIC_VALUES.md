@@ -15,7 +15,7 @@ all consumers.
 | `Vec<T>` | Owned collection of values | Record/enum fields; explicitly indirect, including recursive trees |
 | `[T]` | Unsized sequence referent | Cannot be stored in a record; must be borrowed for a call |
 | `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
-| `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
+| `&mut [T]` | Fresh output-only call-scoped storage | Writers supply valid elements. The caller checks the count and converts only differing layouts. Old values are never input. |
 | `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
 | `ComOption<T>` | An ordinary enum from `neocogi.lang` | The value uses the Core-owned Rust `ComOption<T>` and the tagged C representation. An optional interface borrow uses a signed tag and a borrowed pair in the present case. A shared-owner result uses the tagged enum transfer contract. |
 | `ComResult<T, E>` | An ordinary enum from `neocogi.lang` | The value uses the Core-owned Rust `ComResult<T, E>` and the tagged C representation. |

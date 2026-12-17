@@ -56,9 +56,10 @@ application value or unwinding crosses a C boundary. The application links
 one host owner and supplies its tables through nested plugins.
 
 NCIDL derives signatures from the ABI version and the canonical contract bytes.
-For example, the signature covers the producer's obligation to supply valid
-elements in a readable copied buffer. The compiler uses fixed hash labels and
-has no separate signature version. Regenerating signatures can change saved
+The signature covers the producer's obligation to supply valid elements in
+readable inputs and in the reported prefix of successful outputs. This also
+applies when a generic borrow becomes a buffer after substitution. The
+compiler uses fixed hash labels and has no separate signature version. Regenerating signatures can change saved
 class GUIDs when persisted Arc, Weak or Box fields include a changed interface
 signature. Use the existing historical reader registration when those older
 files must load.
@@ -787,8 +788,9 @@ storage in place when the recursive layout proof holds. This is available for
 booleans, generated records and payload enums, fixed arrays and bundled
 enum specializations with compatible active fields. Unit and scalar wrappers
 that admit out-of-domain integers still require conversion.
-Explicit checked raw imports, by-value arguments, and writable output keep
-their checked conversions. The extent must fit in a Rust slice. Length zero
+Explicit raw imports and by-value arguments retain checked conversion.
+[Writable outputs](#raw-output-parameter) have a separate producer obligation.
+The extent must fit in a Rust slice. Length zero
 permits a null element pointer and preserves the logical offset.
 
 One shared conversion budget bounds temporary/acquired storage to 8 MiB,
@@ -856,8 +858,13 @@ The raw caller supplies valid, aligned, exclusively writable capacity plus a
 separate count slot. Regions and different output arguments must not overlap.
 Zero capacity permits a null element pointer but still requires a count pointer.
 Old element contents need not be initialized; the implementation must never read them.
-On success, `written <= capacity`, and every active field in that prefix is
-initialized. Padding, inactive payloads, and the tail are never inspected.
+On success delivering buffers, `written <= capacity`. The producer must initialize
+the entire reported prefix with valid elements of the declared ABI type.
+Every active boolean must be 0 or 1, each tag must select a valid case, and
+all active fields must recursively satisfy their types. This obligation applies
+to handwritten tables too. A matching signature identifies the contract.
+Supplying invalid elements can cause undefined behavior in a typed caller.
+Padding, inactive payloads, and the tail are never inspected.
 On error no prefix is published. Raw bytes may have been modified and must be
 ignored. An entered thunk initializes `written` to zero when it checks the buffer.
 An earlier rejection can occur before that initialization. The caller uses
@@ -873,7 +880,8 @@ values directly when the recursive proof establishes matching layouts,
 including booleans and eligible payload enums. Other elements use the codec.
 Writers cannot read old values, allocate conversion vectors, or retain storage.
 `forward` provides an untouched writer to another synchronous generated wrapper
-using the same slots; the nested result is validated before its count propagates.
+using the same slots. The nested wrapper checks the count before forwarding it.
+Any required layout conversion happens at the final native destination.
 
 Callers use `NcOutput<'_, T>` from `NcOutputBuffer<T>::output(offset, capacity)`.
 Acquiring the view immediately discards previous results, even if preparation
@@ -886,18 +894,21 @@ Rust containers and allocator ownership stay local to each side of the call.
 Each output is checked and all needed caller capacity is reserved before any
 owning argument is transferred. Implementation thunks settle boxed inputs on entry,
 then validate the writable storage and output shapes before invoking the
-implementation. Outputs requiring validation or conversion prepay the whole
+implementation. Restricted and converted outputs prepay the whole
 capacity's finite maximum byte/value/depth cost. Converted copied inputs and copied scalar or
 aggregate returns use ordinary actual-value accounting. Prepared buffer completion uses
 reserved storage and the prepaid conversion budget.
 
 Thunks publish counts only after implementation success and result encoding.
-Callers check counts, validate the reported prefix, acquire *every* output,
-then publish the complete group. With a matching layout, callers validate
-restricted fields in place through the raw view before exposing any typed
-elements. Other layouts decode into separate native storage. Any failed call
-leaves no new native results, even if an earlier output had already validated.
-Malformed buffer elements and counts yield checked validation errors. Implementations
+Generated callers acquire the declared result, then each buffer, then publish
+the complete group. Each count must fit the local index type and the requested
+capacity or the call fails with `NC_E_OUT_OF_RANGE`. With a proven matching
+layout, acquisition requires no element reads. Other layouts decode into
+reserved native storage. A failure leaves every buffer unpublished and drops
+any returned owner still local to the wrapper.
+
+Explicit raw imports through `PreparedOutput::convert_output` check initialized
+proposals for invalid contents before exposing typed elements. Implementations
 validate any proposed raw owner before writing a typed result. Implementation-side
 mutations and ownership transfers follow the implementation.
 
@@ -1953,7 +1964,7 @@ stress tests. Their exact names live in the driver. They run in linked, ASan and
 TSan suites. The handle-method inventory audit also runs natively: its `syn`
 parsing of Rust source checks compiler naming policy, not COM memory operations.
 Miri omits that parser workload and runs all remaining cases, including allocation
-injection, preserved owners and malformed outputs. Each run records its actual
+injection, preserved owners and excessive output counts. Each run records its actual
 discovery/execution counts; historical counts are not an acceptance threshold.
 Final runtime test executables explicitly select their implementation because Miri interprets pure Rust and
 cannot load native plugins.

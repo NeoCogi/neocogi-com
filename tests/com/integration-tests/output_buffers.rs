@@ -182,6 +182,29 @@ fn bad_later_enum_or_nested_bool_discards_the_entire_result() {
     }
 }
 
+/// Competing malformed values belong only on the explicit checked entry.
+/// The first error in element order wins and no prefix becomes visible.
+#[test]
+fn raw_output_stops_at_the_first_invalid_element() {
+    let mut tag = encode_inline(&Choice::Empty).unwrap();
+    tag.tag = 99;
+    let mut flag = encode_inline(&Choice::Value(Flag { enabled: false })).unwrap();
+    flag.payload.case_1.field_0.enabled = 7;
+    for (pair, expected) in [([tag, flag], NC_E_INVALID_TAG), ([flag, tag], NC_E_INVALID_ARG)] {
+        let mut buffer = NcOutputBuffer::<Choice>::new();
+        let mut prepared = buffer.output(0, 2).prepare().unwrap();
+        // SAFETY: both proposals have initialized active raw fields. Only the
+        // checked entry can inspect these bytes before creating a typed value.
+        unsafe {
+            prepared.as_mut_ptr().write(pair[0]);
+            prepared.as_mut_ptr().add(1).write(pair[1]);
+            *prepared.written_ptr() = 2;
+            assert_eq!(prepared.convert_output().err(), Some(expected));
+        }
+        assert!(buffer.is_empty());
+    }
+}
+
 #[test]
 fn acquired_first_output_is_discarded_when_a_later_output_fails() {
     let mut first = NcOutputBuffer::<bool>::new();

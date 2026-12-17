@@ -631,7 +631,7 @@ const MIRI_SKIPS: &[&str] = &[
     "buffer_count_includes_each_nested_record",
     "buffers_count_selected_variants_without_charging_larger_alternatives",
     "maximum_variant_cost_is_admitted_before_dispatch_on_both_sides",
-    "implementation_validates_all_converted_outputs_before_publishing_any",
+    "implementation_rejects_excessive_capacity_or_result_before_publishing_counts",
     "method_names::tests::every_public_handle_receiver_is_reserved",
 ];
 /// Interpret memory-access targets without native loading or diagnostic suppression.

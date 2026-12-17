@@ -128,7 +128,7 @@ pub unsafe trait ComValue: Sized + 'static {
     /// bit patterns require no content validation, ownership, or conversion.
     /// The unsafe implementor must prove this for every field recursively.
     const BORROW_ABI_REPR: bool = false;
-    /// Proves that typed calls and validated output can share this raw layout.
+    /// Proves that typed inputs and producer-valid outputs can share this raw layout.
     ///
     /// If true, every valid Rust value must already provide valid ABI storage
     /// for the declared type. In reverse, producer-valid ABI storage must be
@@ -138,7 +138,7 @@ pub unsafe trait ComValue: Sized + 'static {
     /// the active fields, and the proof may not depend on reading padding or
     /// inactive storage. For inline values a successful check must mean the
     /// original bytes already represent the decoded value, without normalization,
-    /// reference acquisition or cleanup. Output may be validated in place.
+    /// reference acquisition or cleanup. Checked raw output may be validated in place.
     /// An explicit raw import still needs `BORROW_ABI_REPR`
     /// to borrow arbitrary initialized raw values without checking contents.
     #[doc(hidden)]
@@ -215,7 +215,7 @@ pub trait ComValueType {
 /// Validation must accept exactly the values accepted by the prepaid decoder.
 /// With a matched layout, success permits publishing the same storage as Self.
 pub unsafe trait ComInlineValue: ComValue + Copy {
-    /// Checks a single output element without constructing a whole aggregate.
+    /// Checks a raw output element without constructing a whole aggregate.
     /// Scalars use their ordinary decoder. Aggregates walk active children to
     /// keep stack usage independent of fixed array length.
     ///

@@ -1691,13 +1691,13 @@ module WireExamples =
         //     let mut good = NcOutputBuffer::new();
         //     let mut bad = NcOutputBuffer::new();
         //     let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), 0);
-        //     assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
+        //     assert_eq!(result.into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
         //     assert!(good.is_empty() && bad.is_empty());
         //     assert_eq!(events.destroyed.get(), 1);
         // F# constraint (Lean Output.complete). Read the main result first.
-        // If an element in the second prefix fails, publish no lengths and
-        // return the original transferred owner for release. Code 4 is the
-        // magnitude of NC_E_INVALID_ARG. A returned borrow owes no release.
+        // If the second count exceeds capacity, publish no lengths and
+        // release the original owner. Checked raw imports can also fail on
+        // an element. A returned borrow owes no release.
         let good : Output.Prefix = { Capacity = 1UL; Written = 1UL; Check = fun _ -> Ok () }
         let late : Output.Prefix =
             { Capacity = 3UL; Written = 3UL
@@ -1708,6 +1708,8 @@ module WireExamples =
         let mismatched = Wire.Rejected (Wire.WrongIdentity, Some token)
         check "main result error wins over all output errors"
             (Output.complete mismatched [unreachable; countError] = Output.Failure (Output.Error.Result Wire.WrongIdentity, Some token))
+        check "excessive count retains typed owner custody without reading elements"
+            (Output.complete sharedResult [good; countError; unreachable] = Output.Failure (Output.Error.CountOutOfRange, Some token))
         check "first failing element retains typed owner custody"
             (Output.complete sharedResult [good; late; unreachable] = Output.Failure (Output.Error.Element 4u, Some token))
         check "borrowed result owes no owner cleanup on failure"
@@ -2931,9 +2933,9 @@ module SharedExamples =
              && stepAt 4I 7n (Ordinary FinishDestruction) destroyed.After = None
              && reclaimed.After[8n] = funded[8n])
 
-    // Rust in borrowed_calls.rs (scenario 0, returned Some(owner) and bad bool).
+    // Rust in borrowed_calls.rs (scenario 0, returned Some(owner) and excessive count).
     //     let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), 0);
-    //     assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
+    //     assert_eq!(result.into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
     //     assert!(good.is_empty() && bad.is_empty());
     //     assert_eq!(events.destroyed.get(), 1);
     // F# constraint (Lean SharedCustody.settle_typed_late_output). The typed
@@ -2943,7 +2945,7 @@ module SharedExamples =
     let private checkTypedOutput () =
         let original = pair 7n 11n
         let shortPrefix : Output.Prefix = { Capacity = 2UL; Written = 1UL; Check = fun _ -> Ok () }
-        let badPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> Error 4u }
+        let badPrefix : Output.Prefix = { shortPrefix with Written = 3UL; Check = fun _ -> failwith "over-capacity prefix read" }
         let skippedPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> failwith "inactive buffer checked" }
         let call =
             { Status = 1
@@ -2952,9 +2954,9 @@ module SharedExamples =
               Transfers = fun proposal _ -> proposal = original }
         let settle call phase = settleTyped 4I knownControl call phase world
         require "late typed output error exposes only cleanup of the original owner"
-            (completeTyped call = Output.Failure (Output.Error.Element 4u, Some (Wire.Shared original)))
+            (completeTyped call = Output.Failure (Output.Error.CountOutOfRange, Some (Wire.Shared original)))
         match settle call InFlight |> some "typed output release" with
-        | Rejection (Output.Error.Element 4u, release) ->
+        | Rejection (Output.Error.CountOutOfRange, release) ->
             require "typed rejection releases only the transferred allocation"
                 (release.Control = 7n && release.After[7n].Strong = 0I && release.After[8n] = world[8n])
         | other -> failwithf "Unexpected typed settlement %A" other
@@ -2975,7 +2977,7 @@ module SharedExamples =
         let failed =
             { call with Status = -5; Slot = OptionalShared (fun () -> failwith "negative status read owner")
                         Prefixes = [skippedPrefix] }
-        for inactive, cause in [absent, Output.Error.Element 4u; failed, Output.Error.Result (Wire.Native 5u)] do
+        for inactive, cause in [absent, Output.Error.CountOutOfRange; failed, Output.Error.Result (Wire.Native 5u)] do
             require "without an active typed owner there is no settlement"
                 (completeTyped inactive = Output.Failure (cause, None) && settle inactive InFlight = None)
 

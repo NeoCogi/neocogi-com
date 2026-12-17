@@ -43,10 +43,10 @@ for rollback. Generated preparation admits the complete possible shape and
 reserves capacity before implementation entry or ownership transfer. Reservations are
 fallible. Dropping the buffer frees its allocations locally.
 
-| Element proof | Growable storage | Successful prefix |
+| Element proof | Growable storage | Matched call on success |
 | --- | --- | --- |
 | `BORROW_ABI_REPR`, such as `u32` | One allocation | Check the count. |
-| Only `BORROW_MATCHED_ABI_REPR`, such as `bool` | One allocation | Check the count and validate restricted fields in place. |
+| Only `BORROW_MATCHED_ABI_REPR`, such as `bool` | One allocation | Check the count. Trust the producer's valid elements. |
 | Neither proof, such as `ComOption<()>` | Separate raw and native storage | Check the count and decode into reserved native storage. |
 
 Either layout proof also admits `NcOutput::from_slots` with `MaybeUninit<T>`
@@ -55,34 +55,37 @@ zero until the complete output group succeeds. For example, a caller can pass
 `input.as_slice().into()` for a readable zero-offset page and a separate
 `NcOutput::from_slots(0, &mut slots, &mut count)?` for fresh results.
 
-After success, acquisition checks the reported count against requested capacity,
-then validates every active tag, boolean byte, and nested field. Only the reported
-prefix is read. Native results remain private through the exclusive call borrow.
-Generated callers acquire every output before publishing any. Rejecting,
-malformed, or unwinding calls discard every new result, including an earlier
-buffer acquired before a later buffer failed. There is no old-value rollback:
-an application needing it retains the old state separately until the new result
-is complete.
+After success, generated callers use `PreparedOutput::acquire_from_call`.
+Acquisition checks that the reported count fits the local index type and the
+requested capacity. Shared storage needs no element reads. Only a differing
+representation requires decoding the reported prefix at its native destination.
 
-Converting a prepared output consumes it. Only the resulting acquired output
-can publish its prefix. Dropping or forgetting either value keeps the visible
-count at zero. Caller-side allocation and resource checks precede dispatch.
-Malformed successful output yields a validation error and discards the new results.
+Acquisition consumes the preparation. Only the acquired guard can publish its
+prefix. Generated callers acquire every output before publishing any. A failed
+call, excessive count or unwind discards all new results, including earlier
+acquisitions. Dropping or forgetting either guard keeps the visible count at
+zero. Applications needing rollback retain their old results separately.
 
 ## Foreign memory obligations
 
 Unrestricted elements require a representable destination region without a
-conversion count/depth budget. Both validation in place and conversion prepay
-the maximum cost of the entire capacity. In-place validation visits raw fields
-recursively, checking each tag before inspecting the selected payload. It never
-builds a temporary array or forms a reference to an unchecked native element.
+conversion count/depth budget. Restricted and converted elements prepay
+the maximum cost of the entire capacity before entry.
 
 Raw callers supply aligned, exclusively writable, live capacity and a separate
-live count destination. Raw successful implementations initialize all active fields in
-the reported prefix and never write beyond capacity. Padding and inactive union
-payloads need not be initialized. Content validation rejects malformed restricted
-bits, but cannot prove arbitrary address readability or a lying implementation's
-initialization promise. Failed calls make partially written slots unavailable.
+live count destination. Every producer, including a handwritten table, must
+supply valid active fields throughout the reported prefix on success. This
+includes boolean bytes, enum tags and nested fields. Writers must stay within
+capacity. Padding and inactive union payloads may remain uninitialized.
+Violating the producer obligation can cause undefined behavior. Failed calls
+make partially written slots unavailable.
+
+For an explicitly imported raw proposal, use `PreparedOutput::convert_output`.
+It requires initialized active fields and checks their contents. For restricted
+shared layouts it walks raw fields in place, checking each tag before visiting
+the selected payload. It never builds a temporary array or forms a reference to
+an unchecked native element. The checks cannot establish address validity or
+initialization.
 
 ## Why this direction
 
@@ -93,7 +96,7 @@ values into caller-owned slots and preserves early admission and grouped
 publication.
 
 The output migration includes real generated thunks, owner failure injection,
-malformed outputs, native C, and independently compiled host/plugin checks.
+malformed raw imports, excessive counts, native C, and independently compiled host/plugin checks.
 Output-bearing interfaces use exact contract signatures. The current
 [ABI compatibility rule](../abi.md) also requires rebuilding peers
 from the same checkout; equal discovery versions alone do not establish
@@ -101,8 +104,8 @@ pre-release compatibility.
 
 `NcOutputWriter::forward` provides untouched raw storage through a synchronous
 implementation-to-implementation call, with no intermediate vector. Partial writers cannot
-be forwarded. The nested caller validates every reported element before its
-count reaches the outer thunk.
+be forwarded. The nested caller checks the count before passing it to the
+outer thunk. The final receiver performs any necessary conversion once.
 
 The built-in `INcBytes` and `INcString` exact-range byte-copy methods retain
 their three-argument pointer protocol. They never read

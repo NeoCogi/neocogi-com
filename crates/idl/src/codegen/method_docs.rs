@@ -107,7 +107,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             "Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer."
         }
         AbiArgKind::OutputBuffer { .. } => {
-            "Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read."
+            "Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents."
         }
     };
     vec![literal_doc(

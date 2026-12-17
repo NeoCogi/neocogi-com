@@ -15,9 +15,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    244u8, 117u8, 19u8, 22u8, 143u8, 61u8, 216u8, 244u8, 183u8, 98u8, 91u8, 85u8, 189u8,
-    208u8, 211u8, 88u8, 118u8, 30u8, 229u8, 167u8, 251u8, 180u8, 239u8, 84u8, 219u8,
-    208u8, 133u8, 7u8, 156u8, 9u8, 251u8, 112u8,
+    14u8, 174u8, 2u8, 218u8, 220u8, 84u8, 42u8, 71u8, 167u8, 1u8, 189u8, 123u8, 154u8,
+    46u8, 22u8, 33u8, 60u8, 20u8, 45u8, 249u8, 145u8, 194u8, 212u8, 167u8, 236u8, 139u8,
+    22u8, 189u8, 1u8, 11u8, 38u8, 224u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -593,7 +593,7 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"\x8B\xE8\xB6\xCB\xBD\x87vg\x88?\xE7.\xEAj\xD8\xA1_[)\x89\xE4Z\x9F\x0BW\x96\x9B\x8DX\x1C\xF7\x05",
+            b"\xF6\x08G\xE6\x1A\xA0>\x07\xE0]\xEF7,[\x87w\\\xE9%\xBA\xD6&\x0C\xB8?\x12t\xEE\xD5\xB3%t",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {
@@ -721,9 +721,9 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        253u8, 199u8, 13u8, 148u8, 60u8, 236u8, 152u8, 253u8, 176u8, 199u8, 70u8, 157u8,
-        226u8, 210u8, 20u8, 127u8, 24u8, 16u8, 199u8, 16u8, 226u8, 94u8, 123u8, 144u8,
-        228u8, 2u8, 242u8, 158u8, 7u8, 159u8, 255u8, 83u8,
+        11u8, 240u8, 180u8, 62u8, 153u8, 135u8, 194u8, 241u8, 111u8, 147u8, 71u8, 190u8,
+        178u8, 150u8, 78u8, 73u8, 148u8, 84u8, 45u8, 136u8, 32u8, 203u8, 158u8, 113u8,
+        189u8, 75u8, 179u8, 15u8, 127u8, 134u8, 99u8, 119u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
@@ -1243,7 +1243,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1488,7 +1488,7 @@ unsafe impl crate::ComInterface for IDeserializerAbi {
             data4: [191u8, 77u8, 115u8, 178u8, 221u8, 193u8, 18u8, 230u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\x8C6\xF2:\xB4\x15\xFA=\"\xEF^\xC6\xFE\xD1\tN1\x1AT\xEFM\xC0\xEA5\x8E\x0EQH\x1B\xC7]\xD2",
+            b"k\xD8,VPC\x0F;\xB7\x04\x81\xF5\xA9\xBA\xA8}o\x8Fd\xC6qP\x06\"`\xE3\x9D\x84\xF6\x96\x8F\xF4",
         ),
     );
     type VTable = IDeserializerVTable;
@@ -2299,7 +2299,7 @@ const _: () = {
                     }
                 }
             });
-            let __nc_arg_0 = match unsafe { __nc_arg_0.convert_output() } {
+            let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_30) => __nc_ok_30,
                 ::core::result::Result::Err(__nc_error_30) => {
                     return crate::ComResult::Err(__nc_error_30);
@@ -2751,9 +2751,9 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        15u8, 232u8, 143u8, 52u8, 82u8, 10u8, 109u8, 175u8, 62u8, 248u8, 241u8, 193u8,
-        155u8, 236u8, 130u8, 25u8, 177u8, 44u8, 43u8, 185u8, 132u8, 88u8, 86u8, 241u8,
-        210u8, 153u8, 77u8, 71u8, 184u8, 193u8, 220u8, 216u8,
+        81u8, 115u8, 219u8, 85u8, 150u8, 77u8, 2u8, 102u8, 63u8, 57u8, 142u8, 237u8,
+        165u8, 60u8, 233u8, 81u8, 147u8, 161u8, 174u8, 184u8, 6u8, 236u8, 66u8, 64u8,
+        75u8, 95u8, 106u8, 136u8, 230u8, 28u8, 136u8, 127u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
@@ -2825,7 +2825,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2855,7 +2855,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2882,7 +2882,7 @@ unsafe impl crate::ComInterface for ISerializationDiagnosticsAbi {
             data4: [162u8, 217u8, 71u8, 39u8, 16u8, 184u8, 184u8, 223u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xD2U-i\x08V\xCF\x03\xE8\xDBB\xD8\xD5\xBA\xCB}~\xD0\0\x95JM\xDD\x15\x9D\xD9\x90(\xC2\xEC\xCC*",
+            b"8f\xFC[\x9D\x8F\x86tg!K\x85\xE4\x15\x9E\x8E6A\xFF\x80^\x97\xFE\xA2h\xFDn\x8B\x84U]\"",
         ),
     );
     type VTable = ISerializationDiagnosticsVTable;
@@ -3028,7 +3028,7 @@ const _: () = {
                     }
                 }
             });
-            let __nc_arg_0 = match unsafe { __nc_arg_0.convert_output() } {
+            let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                 ::core::result::Result::Err(__nc_error_2) => {
                     return crate::ComResult::Err(__nc_error_2);
@@ -3095,7 +3095,7 @@ const _: () = {
                     }
                 }
             });
-            let __nc_arg_0_0 = match unsafe { __nc_arg_0_0.convert_output() } {
+            let __nc_arg_0_0 = match unsafe { __nc_arg_0_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
                 ::core::result::Result::Err(__nc_error_6) => {
                     return crate::ComResult::Err(__nc_error_6);
@@ -3116,9 +3116,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        159u8, 150u8, 21u8, 88u8, 27u8, 224u8, 196u8, 217u8, 16u8, 6u8, 193u8, 175u8,
-        21u8, 112u8, 78u8, 227u8, 164u8, 200u8, 133u8, 227u8, 189u8, 17u8, 84u8, 16u8,
-        159u8, 35u8, 143u8, 52u8, 128u8, 125u8, 69u8, 32u8,
+        187u8, 180u8, 115u8, 220u8, 114u8, 81u8, 15u8, 36u8, 129u8, 30u8, 190u8, 162u8,
+        46u8, 236u8, 233u8, 27u8, 226u8, 20u8, 56u8, 64u8, 74u8, 167u8, 121u8, 170u8,
+        149u8, 40u8, 220u8, 129u8, 31u8, 30u8, 19u8, 182u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3232,7 +3232,7 @@ unsafe impl crate::ComInterface for ISerializationFormatAbi {
             data4: [151u8, 222u8, 148u8, 217u8, 21u8, 175u8, 146u8, 255u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xC9\xCCw\x1Fl\x83\x7F\xB6P\xC8\xD2\xE1*/\xB9\x17\x1E'\xDC24\x94am\xF3\xA8\x05|\xAB\xAB\x94\xCD",
+            b"=b9\xD0\x0E)\xEE\xA2Bi\xD8\xB5F\xB6\xA4\xB0\x7F]jD\xDCI\x07b\xB8j\x8B\x03Ab\x0C[",
         ),
     );
     type VTable = ISerializationFormatVTable;
@@ -3443,9 +3443,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        146u8, 242u8, 194u8, 101u8, 183u8, 188u8, 153u8, 119u8, 29u8, 131u8, 25u8, 16u8,
-        2u8, 35u8, 11u8, 102u8, 223u8, 197u8, 204u8, 248u8, 80u8, 81u8, 7u8, 32u8, 67u8,
-        48u8, 136u8, 151u8, 177u8, 209u8, 180u8, 30u8,
+        39u8, 70u8, 98u8, 93u8, 140u8, 89u8, 232u8, 196u8, 11u8, 132u8, 210u8, 212u8,
+        134u8, 201u8, 145u8, 64u8, 130u8, 92u8, 228u8, 120u8, 11u8, 154u8, 96u8, 89u8,
+        112u8, 76u8, 65u8, 232u8, 15u8, 186u8, 19u8, 214u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3511,7 +3511,7 @@ pub struct ISerializationOutputVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -3538,7 +3538,7 @@ unsafe impl crate::ComInterface for ISerializationOutputAbi {
             data4: [188u8, 180u8, 231u8, 2u8, 75u8, 94u8, 81u8, 217u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xC1\xFB\n\xB1\x86\n\xF3O:\xDF\xC3{l\xEF\x97\xA1Q\xCF\xBFh\xA4`\xF9\xA1R\x91OUN\xAD\x08\x18",
+            b"[\xBE\xAF\xAE\xB0S\xFB\x01\x12\xFF\x82K\x1A\xB3\x13\x80|y\xBB.\xDD\x17\x0B>\x8D~\x97\x04\xBB\xED7\xFB",
         ),
     );
     type VTable = ISerializationOutputVTable;
@@ -3680,7 +3680,7 @@ const _: () = {
                     }
                 }
             });
-            let __nc_arg_0 = match unsafe { __nc_arg_0.convert_output() } {
+            let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                 ::core::result::Result::Err(__nc_error_2) => {
                     return crate::ComResult::Err(__nc_error_2);
@@ -3701,9 +3701,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        103u8, 106u8, 60u8, 187u8, 62u8, 157u8, 158u8, 70u8, 246u8, 210u8, 37u8, 98u8,
-        143u8, 57u8, 73u8, 62u8, 48u8, 16u8, 114u8, 204u8, 187u8, 211u8, 135u8, 95u8,
-        97u8, 133u8, 10u8, 91u8, 44u8, 52u8, 254u8, 82u8,
+        239u8, 45u8, 108u8, 170u8, 226u8, 152u8, 245u8, 124u8, 58u8, 114u8, 113u8, 54u8,
+        252u8, 175u8, 11u8, 210u8, 135u8, 180u8, 128u8, 153u8, 78u8, 6u8, 239u8, 67u8,
+        192u8, 208u8, 90u8, 59u8, 203u8, 130u8, 196u8, 119u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3797,7 +3797,7 @@ unsafe impl crate::ComInterface for ISerializationPluginAbi {
             data4: [151u8, 196u8, 39u8, 112u8, 37u8, 75u8, 55u8, 139u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xB1\rIE\x01\xB3\xDB\x12M`\xADa9&\x0F\xF1\xBBj\xA6J\x97\xDE\xC0U6Vn\xEE\xA9\x1Bl\x0F",
+            b"^\x1F\xAC_\x1FA\xAF\xB0\xC6\xFF\x8Dk\xE4)\xE8\x13w\xE6\x15\xBB\xC0\xFC/'\x08~\x98\"\xCC\xFD\nW",
         ),
     );
     type VTable = ISerializationPluginVTable;
@@ -3949,9 +3949,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        205u8, 21u8, 0u8, 219u8, 197u8, 56u8, 201u8, 247u8, 93u8, 140u8, 26u8, 142u8,
-        50u8, 130u8, 91u8, 207u8, 237u8, 247u8, 182u8, 17u8, 129u8, 180u8, 77u8, 191u8,
-        251u8, 204u8, 85u8, 201u8, 53u8, 167u8, 88u8, 253u8,
+        34u8, 70u8, 205u8, 195u8, 39u8, 91u8, 22u8, 138u8, 77u8, 135u8, 7u8, 115u8,
+        140u8, 164u8, 119u8, 38u8, 221u8, 52u8, 47u8, 249u8, 203u8, 53u8, 51u8, 138u8,
+        115u8, 47u8, 66u8, 60u8, 174u8, 209u8, 100u8, 148u8,
     ];
 }
 /// An optional serializer capability for producing values before their sequence order is known.
@@ -4095,7 +4095,7 @@ unsafe impl crate::ComInterface for ISerializationSequenceAssemblyAbi {
             data4: [142u8, 195u8, 115u8, 136u8, 245u8, 94u8, 179u8, 18u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\x7F\xDD\x9Dj`\xC1\x8C\x19S8\xCE\xE5\ro\xB2\xE3WB\x94\x99\xBA\xFFL\x99<\xD3\xC9\x1A\"O\xDF\x19",
+            b"[c*,J1ci\xCC\xAF\x12f\x1Ei\xC01\xD9\x99\x82\x95\xC8\x91\xB5=\xAA\xA1l\x81\xBE\xA7\xD9j",
         ),
     );
     type VTable = ISerializationSequenceAssemblyVTable;
@@ -4348,9 +4348,9 @@ impl ISerializationSequenceAssemblyAbi {
 impl ISerializationSequenceAssemblyAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        200u8, 71u8, 209u8, 126u8, 168u8, 35u8, 46u8, 209u8, 158u8, 145u8, 3u8, 84u8,
-        136u8, 13u8, 183u8, 125u8, 155u8, 19u8, 39u8, 201u8, 86u8, 158u8, 81u8, 172u8,
-        106u8, 98u8, 122u8, 0u8, 239u8, 242u8, 21u8, 191u8,
+        48u8, 229u8, 77u8, 118u8, 105u8, 80u8, 111u8, 215u8, 187u8, 249u8, 191u8, 121u8,
+        75u8, 167u8, 158u8, 237u8, 203u8, 102u8, 119u8, 181u8, 14u8, 120u8, 76u8, 242u8,
+        230u8, 156u8, 36u8, 252u8, 59u8, 13u8, 163u8, 120u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -5038,7 +5038,7 @@ unsafe impl crate::ComInterface for ISerializerAbi {
             data4: [170u8, 83u8, 45u8, 140u8, 69u8, 140u8, 91u8, 193u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\x97\xCC~Z\xC5\xE0\xFF\x15\xF9\xB8b/]\x99\xBD8\x9D\x7F1I\xA6\xF5\xF1q\xBF\xEA\x81j\xBFI\x80\xBE",
+            b"\xBD\r@\xB2j\xBB_\xE8\xDDX\xDC\xF9\xC42k\x8D\"\x10\xF5\x0E\xFF\xB7Q\xD4\xC8\xAA\x0F\xF5\xE3}0N",
         ),
     );
     type VTable = ISerializerVTable;
@@ -6320,8 +6320,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        140u8, 191u8, 185u8, 182u8, 194u8, 193u8, 38u8, 241u8, 28u8, 173u8, 169u8, 12u8,
-        35u8, 32u8, 225u8, 29u8, 123u8, 77u8, 118u8, 90u8, 145u8, 206u8, 234u8, 254u8,
-        24u8, 30u8, 253u8, 173u8, 46u8, 13u8, 247u8, 33u8,
+        140u8, 3u8, 79u8, 37u8, 97u8, 70u8, 111u8, 112u8, 182u8, 178u8, 152u8, 228u8,
+        234u8, 154u8, 150u8, 173u8, 104u8, 121u8, 26u8, 100u8, 21u8, 199u8, 160u8, 12u8,
+        30u8, 71u8, 112u8, 195u8, 3u8, 183u8, 71u8, 198u8,
     ];
 }

@@ -6,8 +6,9 @@ import ComProof.Wire
 This model starts after output preparation. Each buffer in parameter order
 describes its own valid, exclusively borrowed destination, including any count
 storage. On native success with a count that fits, the reported active prefix
-is initialized. For a converted buffer, the codec supplies a checked outcome
-for each index in that prefix. Identity-wire checks succeed. The model checks
+is initialized. For a converted buffer or explicit raw import the codec
+supplies a checked outcome for each index in that prefix. Matched producers
+guarantee valid elements, so shared layouts need only the count bound. The model checks
 the group for this call and reports the counts or the first error and cleanup.
 
 The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
@@ -22,15 +23,17 @@ owner. Rust and C tests check the actual storage and owner destruction.
 
 ## Rust correspondence
 
-[`PreparedOutput::convert_output`](../../crates/core/src/output.rs)
-checks the reported count against capacity before decoding. The proofs
-`checkPrefix_ok_iff` and `checkPrefix_agree` describe the validated prefix.
+[`PreparedOutput::acquire_from_call`](../../crates/core/src/output.rs)
+checks the reported count before any necessary conversion. The theorem
+`checkPrefix_matched` reduces the shared-layout outcome to this bound.
+`PreparedOutput::convert_output` checks explicit raw proposals. The proofs
+`checkPrefix_ok_iff` and `checkPrefix_agree` describe these checked prefixes.
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs)
 takes the success payload from `NcMethodResult<ComBox<IItemAbi>>` before
-validating the two buffers of a fallible boxed return. A failed native
+acquiring the two buffers of a fallible boxed return. A failed native
 status skips the tagged record. A delivered `Err` skips both buffers.
-The wrapper publishes both acquired guards only after both conversions
-succeed, then returns `ComResult::Ok` with the transferred box.
+The wrapper publishes both guards only after both acquisitions succeed,
+then returns `ComResult::Ok` with the transferred box.
 
 `complete_success_iff` and `complete_first_buffer_error` describe what this
 sequence exposes. On a late error the public output lengths remain zero and Rust drops `returned`. The earlier move into the implementation is
@@ -93,6 +96,20 @@ theorem checkPrefix_ok_iff {buffer : Prefix} :
 theorem checkPrefix_over_capacity {buffer : Prefix} (over : buffer.capacity < buffer.written) :
     checkPrefix buffer = .error .countOutOfRange := by
   simp [checkPrefix, Nat.not_le.mpr over]
+
+/-- A matched producer supplies valid elements for a fitting prefix. -/
+def Prefix.matched (capacity written : Nat) : Prefix :=
+  ⟨capacity, written, fun _ => .ok ()⟩
+
+/-- For a shared layout, checking only the count gives the same outcome. -/
+theorem checkPrefix_matched (capacity written : Nat) :
+    checkPrefix (Prefix.matched capacity written) =
+      if written ≤ capacity then .ok () else .error .countOutOfRange := by
+  split
+  · rename_i fit
+    exact checkPrefix_ok_iff.mpr ⟨fit, fun _ _ => rfl⟩
+  · rename_i over
+    exact checkPrefix_over_capacity (buffer := Prefix.matched capacity written) (Nat.lt_of_not_ge over)
 
 /-- In a fitting prefix the earliest invalid index determines the error. -/
 theorem checkPrefix_first_element_error {buffer : Prefix} {index code : Nat}
@@ -249,13 +266,13 @@ theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix
     simp [complete, firstBufferError, checked, errorCode, forwardedCount]
 
 /-!
-## Boxed return and a late conversion error
+## Boxed return and a late count error
 
 In [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs),
 the caller and implementation exchange distinct boxes. The implementation stores the input
 and returns the old box. It writes one value to each of two capacity-two
 outputs. The fixture's forwarding slot passes through the real thunk, then
-changes the initialized boolean wire byte to 7 after native success.
+reports three elements for the boolean buffer after native success.
 
 ```rust,ignore
 let mut words = [MaybeUninit::<u64>::uninit(); 2];
@@ -266,26 +283,25 @@ let result = caller.exchange_with_outputs(
     NcOutput::from_slots(0, &mut words, &mut written).unwrap(),
     flags.output(0, 2),
 );
-assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
+assert_eq!(result.into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
 assert_eq!(written, 0);
 assert!(flags.is_empty());
 assert_eq!(return_drops.load(SeqCst), 1);
 assert_eq!(input_drops.load(SeqCst), 0);
 ```
 
-The Lean examples use symbolic error 1 for the boolean rejection. The implementation
-already supplied an exact boxed owner with table 20.
+Before the count failure, the implementation supplied an exact boxed owner with table 20.
 -/
 
 private def exchangeResult : Wire.ResultCompletion :=
   Wire.completeNativeOwner .boxed 0 (fun () => ⟨11, 20⟩)
 
-private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
+private def shortPrefix : Prefix := .matched 2 1
 /-- A successful absent owner transfers no credit and completes both buffers. -/
 example : complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none))
     [shortPrefix, { shortPrefix with written := 2 }] = .success none [1, 2] := rfl
 
-private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 1 }
+private def excessiveCount : Prefix := .matched 2 3
 
 example : complete exchangeResult [shortPrefix, shortPrefix] =
     .success (some (.owned (.boxed ⟨11, 20⟩))) [1, 1] := rfl
@@ -293,14 +309,14 @@ example : complete exchangeResult [shortPrefix, shortPrefix] =
 example : complete exchangeResult [shortPrefix, { shortPrefix with written := 0 }] =
     .success (some (.owned (.boxed ⟨11, 20⟩))) [1, 0] := rfl
 
-example : complete exchangeResult [shortPrefix, invalidFlag] =
-    .failure (.element 1) (some (.boxed ⟨11, 20⟩)) := rfl
+example : complete exchangeResult [shortPrefix, excessiveCount] =
+    .failure .countOutOfRange (some (.boxed ⟨11, 20⟩)) := rfl
 
 /-!
-## Shared return and a late conversion error
+## Shared return and a late count error
 
 The complete pair transfers one credit on its declared common backing.
-Late conversion settles that original credit and publishes no prefix.
+A late count error settles that original credit and publishes no prefix.
 -/
 
 private def sharedReturn : Wire.ResultCompletion :=
@@ -309,23 +325,23 @@ private def sharedReturn : Wire.ResultCompletion :=
 example : complete sharedReturn [shortPrefix, shortPrefix] =
     .success (some (.owned (.shared ⟨11, 20⟩))) [1, 1] := rfl
 
-example : complete sharedReturn [shortPrefix, invalidFlag] =
-    .failure (.element 1) (some (.shared ⟨11, 20⟩)) := rfl
+example : complete sharedReturn [shortPrefix, excessiveCount] =
+    .failure .countOutOfRange (some (.shared ⟨11, 20⟩)) := rfl
 
 example :
     complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix] =
       .success none [1] := rfl
 
 example :
-    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix, invalidFlag] =
-      .failure (.element 1) none := rfl
+    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix, excessiveCount] =
+      .failure .countOutOfRange none := rfl
 
 /-!
-## Weak shared return and a late conversion error
+## Weak shared return and a late count error
 
-In [`returned_weak_owner_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs#L268),
+In [`returned_weak_owner_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs),
 the generated caller takes the returned one-word weak owner before
-validating the companion boolean output buffer. A late boolean conversion error
+checking the companion boolean output count. An excessive count
 leaves the output buffer unpublished and drops the returned `ComWeak` once,
 even when the underlying allocation has already expired.
 -/
@@ -336,8 +352,8 @@ private def weakReturn : Wire.ResultCompletion :=
 example : complete weakReturn [shortPrefix] =
     .success (some (.owned (.weakShared 41))) [1] := rfl
 
-example : complete weakReturn [invalidFlag] =
-    .failure (.element 1) (some (.weakShared 41)) := rfl
+example : complete weakReturn [excessiveCount] =
+    .failure .countOutOfRange (some (.weakShared 41)) := rfl
 
 /-!
 ## Forwarding one output
@@ -348,14 +364,15 @@ starting at zero. The outer implementation can return its own error even after
 the inner call successfully updates that count.
 
 ```rust,ignore
-fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-    let inner = self.source.get(reject, output.forward()?);
-    match (self.mode, inner) {
-        (Forwarding::Recover, Err(NC_E_INVALID_TAG)) => Ok(101),
-        (Forwarding::Recover, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
-        (Forwarding::RefuseAfterSuccess, Ok(37)) => Err(NC_E_CLOSED),
-        (_, other) => other,
-    }
+fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> ComResult<u32, NcStatus> {
+    ComResult::from_fn(|| {
+        let inner = self.source.get(reject, output.forward()?);
+        match (self.mode, inner) {
+            (Forwarding::Recover, ComResult::Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+            (Forwarding::RefuseAfterSuccess, ComResult::Ok(37)) => Err(NC_E_CLOSED),
+            (_, other) => other.into_result(),
+        }
+    })
 }
 ```
 
@@ -367,7 +384,7 @@ publishing the outer count. The examples model both cases.
 
 private def copiedSuccess : Wire.ResultCompletion := .accepted none
 
-example : forwardedCount (complete copiedSuccess [invalidFlag]) = 0 := rfl
+example : forwardedCount (complete copiedSuccess [excessiveCount]) = 0 := rfl
 
 example :
     let innerCount := forwardedCount (complete copiedSuccess [shortPrefix])

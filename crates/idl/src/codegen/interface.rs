@@ -823,11 +823,11 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 return None;
             };
             let ident = &arg.binding;
-            let converted = checked(nc, method, names, quote! { unsafe { #ident.convert_output() } });
+            let acquired = checked(nc, method, names, quote! { unsafe { #ident.acquire_from_call() } });
             Some(quote! {
-                // SAFETY: successful raw implementations initialize their reported
-                // prefix; acquisition checks bounds and every restricted field.
-                let #ident = #converted;
+                // SAFETY: the matched producer guarantees valid active fields
+                // in each fitting prefix on success. Acquisition bounds the count.
+                let #ident = #acquired;
             })
         })
         .collect::<Vec<_>>();
@@ -933,7 +933,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         // owner before checking buffers so a later error drops that owner.
         #acquire
         #(#buffer_acquisition)*
-        // Publish only after all converted outputs, including the result, validated.
+        // Publish only after acquiring the result and every buffer.
         #(#buffer_publication)*
         #result
     };

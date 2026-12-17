@@ -170,6 +170,12 @@ pub unsafe trait ComObject: Sized + 'static {
 ///   implementation code stay valid throughout the access granted by the slot. A
 ///   [`crate::ComRef`] or [`crate::ComMut`] carries a live shared or exclusive
 ///   target borrow from its borrow source and can refer to caller-owned storage.
+/// - Every callable table, including one imported through a checked constructor,
+///   must honor the signed output contract. For each successful buffer whose
+///   count fits, the producer guarantees valid elements throughout that prefix.
+///   Generated callers reject excessive counts but can expose shared layouts
+///   without checking booleans, tags or other active fields. Checking the
+///   table identity cannot establish their validity.
 /// - A checked constructor such as [`crate::ComRef::try_from_raw`] checks both
 ///   pointer words before reading the table and validating its exact identity.
 ///   A slot that directly transfers a typed owner or provides a typed borrow

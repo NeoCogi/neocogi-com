@@ -1,8 +1,8 @@
 # Prepared output completion for COM calls
 
 Generated callers prepare copied output buffers before native dispatch. They
-publish the results together after checking the status and validating every
-output.
+publish the results together after acquiring the declared result and every
+output buffer.
 
 A method can declare `ComResult<T, Status>` to report preparation, writer
 and completion failures. A plain method promises success. Its provider must
@@ -64,33 +64,36 @@ sequenceDiagram
     P-->>T: Return success
     T->>T: Encode result and publish initialized-prefix counts
     T-->>C: Success
-    C->>C: Acquire declared result, then validate every output buffer
+    C->>C: Acquire result, check each count and convert differing layouts
     C->>C: Publish all results together
 ```
 
 A prepared output provides its wire storage to the call. After success,
-`PreparedOutput::convert_output(self)` checks the reported count and validates
-the initialized prefix. It returns an `AcquiredOutput` that alone can
+`PreparedOutput::acquire_from_call(self)` bounds the reported count against
+the requested capacity. It returns an `AcquiredOutput` that alone can
 `publish(self)`. Generated wrappers acquire all outputs before publishing any,
 including when the returned optional owner is absent. Converted elements
 occupy spare native capacity. The visible length or forwarded count stays
 zero through errors, unwinding, and dropping or forgetting an acquired guard.
 A retry prepares a fresh output using the same destination and allocation.
-Only the reported prefix is read; unused capacity can remain uninitialized.
+Unused capacity may remain uninitialized.
 The implementation may have modified raw bytes on failure, but neither safe callers nor
 raw callers may interpret those bytes as results after a failed status.
 
-Implementations write directly into the caller's wire storage. Matching
-layouts share native storage and support bulk copying. For a restricted
-element, `validate_prechecked` visits the active raw fields in place before
-the caller can expose the native prefix. For a different representation,
-the caller decodes from separate raw storage into reserved native capacity.
+Implementations write directly into the caller's wire storage and guarantee
+valid active elements in the successful prefix. With matching layouts, the
+caller can publish booleans, records and enums without scanning their bytes.
+For a different representation, the final caller decodes from separate raw
+storage into reserved native capacity. Explicit raw proposals instead use
+`PreparedOutput::convert_output`, which also checks restricted fields when
+the layout matches.
+
 `NcOutput::from_slots` accepts matching layouts for allocation-free stack storage.
 `NcOutputWriter::forward` permits allocation-free synchronous implementation delegation
 through the same raw slots. The delegating wrapper reuses the writer's capacity
 admission. The nested thunk admits the capacity at its own boundary, and the
-nested wrapper validates the returned prefix before updating the outer thunk's
-private count. The outer call publishes its count only after complete acquisition.
+nested wrapper checks the count before updating the outer thunk's private
+count. The outer call publishes its count only after complete acquisition.
 
 ## Maximum output cost
 
@@ -108,8 +111,8 @@ are no incoming output elements whose actual contents could justify admission.
 
 | Position | Preparation rule |
 | --- | --- |
-| Validated or converted output | Finite allocation-free element maximum. Maximum depth and the capacity-scaled logical cost, native bytes and wire bytes must fit before invocation. |
-| Identity-wire output | Recursive `BORROW_ABI_REPR` proof, representable region and pre-reserved native capacity; no conversion scratch. |
+| Restricted or converted output | Finite allocation-free element maximum. Maximum depth and the capacity-scaled logical cost, native bytes and wire bytes must fit before invocation. |
+| Unrestricted output | Recursive `BORROW_ABI_REPR` proof, representable region and pre-reserved native capacity. |
 | Readable input | Matched calls borrow producer-valid, layout-compatible elements after extent admission. Layout conversion applies the actual-input resource limits. |
 | Copied scalar or aggregate return | Actual-value budget applied during result conversion. |
 
@@ -120,11 +123,11 @@ compiler. The per-buffer limits are 8 MiB of element storage, 1,000,000 visited
 values, and depth 64. Checked multiplication rejects overflow. Empty output
 capacities consume no element work.
 
-`MAX_COST` is an unsafe codec promise. Prechecked conversion remains recursive
-and must validate restricted fields without allocating: booleans must be 0/1
-and tags must select a valid alternative. The promise permits prepayment; it
-does not permit skipping content validation. Native valid inline output covered
-by its prepaid maximum cannot fail due to later allocation or budget exhaustion.
+`MAX_COST` is an unsafe codec promise about capacity admission. It keeps
+prepaid conversion free of later allocation or budget failures. Checked raw
+imports still require valid booleans and tags. On matched calls the signed
+producer obligation and layout proof allow direct publication after the
+count check.
 
 ## Errors and ownership
 
@@ -140,7 +143,7 @@ payload. The caller skips all buffers even if a writer touched the storage.
 Other enums, including `ComResult<T, u32>`, can publish buffers in either case.
 
 For a plain result or the `Ok` arm, the wrapper takes any transferred owner
-before buffer validation. An optional owner result writes a tag for absence
+before checking buffer counts. An optional owner result writes a tag for absence
 or a tag and an owning pair carrying
 the strong credit. The caller completes companion buffers in either case.
 Other result representations use their declared decoders. If a later buffer
@@ -159,20 +162,24 @@ run the [shared fixture](../../tests/com/integration-tests/support/output_comple
 through two independently [compiled IDL paths](../../crates/idl/tests/output_completion.rs).
 The fixture exercises discarding previous results, caller-side preparation
 failures, destruction of moved owners, output completion with allocation
-disabled, maximum-cost rejection, and malformed successful output.
+disabled, maximum-cost rejection, and excessive reported counts.
+[Core tests](../../crates/core/src/output.rs) count visits to valid restricted
+elements on the matched and checked paths.
 
 [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs)
 passes an input box that the implementation stores, then acquires a separate boxed
-return. A late boolean conversion failure leaves the earlier numeric stack
-prefix unpublished and destroys the returned box once. The stored input
+return. An excessive count for the boolean buffer leaves the earlier numeric
+stack prefix unpublished and destroys the returned box once. The stored input
 remains live until the receiver drops. The successful control checks both
-short prefixes and the exact returned object. When the same call proposes a wrong-interface raw box and a malformed
-boolean, the raw adapter rejects publication with `NC_E_NOINTERFACE`.
+short prefixes and the exact returned object. When the same call proposes a
+wrong-interface raw box and an excessive count, the raw adapter rejects
+publication with `NC_E_NOINTERFACE`.
 Both prefixes remain unpublished and the rejected box is destroyed through
 its own allocation's boxed backing.
 
-[Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
-group publication, the first failing element and buffer, and the private count
+[Output.lean](../../proof/ComProof/Output.lean) proves that a matched shared prefix
+needs only the count bound. It also checks group publication, the first
+failing checked element and buffer, and the private count
 for a single forwarded output. It records the cleanup obligation for transferred boxed, strong shared, and
 weak shared returns. Negative status leaves the entire out slot unread. The
 absent enum case carries no cleanup. The raw import proofs cover rejection

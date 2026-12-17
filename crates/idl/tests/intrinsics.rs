@@ -189,3 +189,59 @@ fn copied_arrays_compile_and_cross_real_com_thunks() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+/// A scalar request can inherit an output contract through an open unsized argument.
+#[test]
+fn output_validity_survives_indirect_specialization() {
+    let graph = resolve_modules(vec![
+        parse_module(Path::new("proof/sink.ncidl"), "interface IBuffer<T> { fn fill(&self, value: &mut T); }").unwrap(),
+        parse_module(
+            Path::new("proof/wrapper.ncidl"),
+            "extern proof.sink; use proof.sink::IBuffer; interface IWrapped<T>: IBuffer<[T]> {}",
+        )
+        .unwrap(),
+        parse_module(
+            Path::new("proof/use_sink.ncidl"),
+            "extern proof.wrapper; use proof.wrapper::IWrapped; interface ICall: IWrapped<u8> {}",
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    // Captured at d03ab616. The sink closes over [u8]. Its wrapper closes
+    // only over u8, so the open base expression must also sign slice validity.
+    let previous = [
+        (
+            "proof.sink.IBufferInstance3c69f46b7bc256e0b38b0488c059ebc3",
+            "3c69f46b-7bc2-56e0-b38b-0488c059ebc3",
+            [
+                60, 56, 107, 108, 158, 103, 112, 243, 120, 97, 159, 235, 67, 228, 17, 153, 7, 21, 78, 152, 191, 88, 251, 67, 79, 162, 73, 76, 43, 232, 38, 138,
+            ],
+        ),
+        (
+            "proof.wrapper.IWrappedInstancecc5ba8c47d7f5d5f8a24bf7f23111b9b",
+            "cc5ba8c4-7d7f-5d5f-8a24-bf7f23111b9b",
+            [
+                45, 132, 105, 88, 5, 198, 22, 76, 64, 191, 71, 90, 243, 72, 174, 47, 32, 234, 185, 105, 76, 122, 137, 17, 74, 227, 100, 143, 251, 138, 90, 28,
+            ],
+        ),
+    ];
+    for (name, iid, old_signature) in previous {
+        let identity = graph
+            .modules()
+            .iter()
+            .flat_map(|module| module.declaration_identities())
+            .find(|d| d.qualified_name == name)
+            .unwrap();
+        assert_eq!(identity.id.to_string(), iid);
+        assert_ne!(identity.abi_signature, old_signature);
+    }
+}
+
+/// Pin the generated entry point as well as exercising the Core codec visit counter.
+#[test]
+fn plain_and_fallible_output_calls_require_a_valid_producer() {
+    let resolved = graph("interface IOut { fn plain(&self, out: &mut [bool]); fn fallible(&self, out: &mut [bool]) -> ComResult<(), Status>; }");
+    let rust = neocogi_idl::generate_rust(&resolved, "proof.intrinsics").unwrap();
+    assert_eq!(rust.matches("acquire_from_call(").count(), 2);
+    assert!(!rust.contains("convert_output("));
+}

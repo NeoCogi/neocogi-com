@@ -39,8 +39,8 @@ mod unit_tests {
         }
     }
 
-    /// Forwards a successful real implementation call, then corrupts an initialized
-    /// active wire byte. The returned owner observes cleanup in its destructor.
+    /// Forwards a successful real implementation call, then overstates the
+    /// written count. The returned owner observes cleanup in its destructor.
     unsafe extern "C" fn malformed_finish(this:*mut core::ffi::c_void,offset:u64,count:u64,
         output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut NcMethodResult<NcRawSharedOwner<IUnknown>>)->NcStatus {
         // SAFETY: this table is paired only with Units; all storage is the
@@ -48,11 +48,11 @@ mod unit_tests {
         let status=unsafe { (IUnitsVtblFor::<Units>::VTABLE.finish)(this,offset,count,output,written,out) };
         if status==NC_OK {
             // SAFETY: Successful finish initialized one Done wire.
-            unsafe { (*output).payload.case_0.field_0=7; }
+            unsafe { *written=count+1; }
         }
         status
     }
-    /// Only the output corruption differs from the exact generated contract.
+    /// Only the reported count differs from the exact generated contract.
     static MALFORMED:IUnitsVTable=IUnitsVTable { finish:malformed_finish,..IUnitsVtblFor::<Units>::VTABLE };
 
     /// Both the generated codec and the actual implementation gate participate.
@@ -115,14 +115,26 @@ mod unit_tests {
             neocogi_com_sdk::idl_metadata::FieldMetadata { name:"enabled",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::Bool) },
             neocogi_com_sdk::idl_metadata::FieldMetadata { name:"after",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32) },
         ]));
+        // Only the raw import receives a malformed active unit byte.
+        let mut raw_buffer=NcOutputBuffer::<Completion>::new();
+        let mut prepared=raw_buffer.output(0,1).prepare().unwrap();
+        let mut proposal=encode_inline(&Completion::Done(())).unwrap();
+        proposal.payload.case_0.field_0=7;
+        // SAFETY: all active fields are initialized and may be checked as raw values.
+        unsafe {
+            prepared.as_mut_ptr().write(proposal);
+            *prepared.written_ptr()=1;
+            assert_eq!(prepared.convert_output().err(),Some(NC_E_INVALID_ARG));
+        }
+        assert!(raw_buffer.is_empty());
         let mut transfer=owner.into_raw();
         transfer.view.vtable=&MALFORMED;
-        // SAFETY: exact same object/identity/thunks, with one checked output
-        // corrupted after successful implementation dispatch; consumes the owner token.
+        // SAFETY: exact same object/identity/thunks, with an excessive count
+        // reported after successful dispatch. The call consumes the owner token.
         let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw(transfer) };
         let mut destination=NcOutputBuffer::new();
         let returned=malformed.finish(destination.output(0,1));
-        assert_eq!(returned.into_result().err(),Some(NC_E_INVALID_ARG));
+        assert_eq!(returned.into_result().err(),Some(NC_E_OUT_OF_RANGE));
         assert!(destination.is_empty());
         assert_eq!(drops.load(Ordering::SeqCst),1);
     }

@@ -126,14 +126,12 @@ Copied capability means the codec's wire is self-contained. `AbiType` supplies
 nominal metadata and `ComInlineValue` proves the codec's copied capability.
 Layout and validity proofs govern direct storage access. Equal sizes alone
 supply neither proof. `BORROW_ABI_REPR` permits direct access to any initialized
-bit pattern. `BORROW_MATCHED_ABI_REPR` permits borrowing valid typed inputs
-and copying them into output storage. Raw imports still check restricted fields.
-Output with this second proof alone requires successful validation in place
-before the prefix can be viewed as native elements. Types with differing
+bit pattern. `BORROW_MATCHED_ABI_REPR` permits borrowing producer-valid inputs
+and publishing producer-valid output after checking the reported count.
+Explicit raw imports still check restricted fields. Types with differing
 layouts still convert.
 
-Unknown payload-enum tags are expressible only in raw wire storage and fail
-before the payload is read. Unit/integer enum newtypes retain their separate
+Checked raw imports reject unknown payload-enum tags before reading a payload. Unit/integer enum newtypes retain their separate
 open-integer policy. Semantic checks, such as nonnegative Grid extents, still
 run after wire decoding. Changing the layout rule changes signatures for
 authored payload declarations, their modules and their dependents.
@@ -195,7 +193,7 @@ storage. Representation sizes differ, so these COM allocation budgets do not
 promise identical acceptance at an exact byte threshold. Persistent binary
 encoding and decoding have their separately defined symmetric structural limits.
 
-Raw callers must supply initialized, aligned, readable, live active storage and
+Raw callers of checked decoders supply initialized, aligned, readable, live active storage and
 valid COM headers. A checked decoder cannot prove arbitrary address readability.
 Before a typed read, each active strong field supplies its exact object/table
 pair and each active weak field supplies its control pointer. The source borrow
@@ -216,8 +214,8 @@ resolution with source diagnostics, rather than during downstream Rust compilati
 
 The limits describe accepted data, not a requirement to update a counter at each
 machine instruction. Generated code can combine checks when it proves the same
-value count and nesting depth ahead of time. It must still validate every active
-boolean, tag, and other restricted field.
+value count and nesting depth ahead of time. Checked decoding must still
+validate every active boolean, tag, and other restricted field.
 
 For example, `Flags { enabled: bool, visible: bool }` contains three logical
 values: the record and its two fields. Its maximum depth is two. The compiler
@@ -419,21 +417,21 @@ method. Direct borrowing keeps the source immutable and live throughout the call
 Outputs use fresh write-only slots and a separate initialized-prefix count.
 The caller never supplies old destination contents as input. For matching
 layouts, `push` and `extend_from_slice` copy valid values directly.
-The caller checks each count and validates restricted fields through the raw
-view. Arrays, records and selected payloads are traversed recursively without
-constructing temporary native aggregates. Successful owned COM
-results are acquired before fallible separate-buffer decoding, so failures
-cannot leak the transferred owner. See the authoritative
+The producer guarantees valid active fields in the prefix. The matched
+caller checks each count without scanning shared storage. An explicit raw
+import recursively checks arrays, records and selected payloads without
+constructing temporary native aggregates. Callers acquire successful owned
+COM results before buffer acquisition so a late failure drops the owner. See the authoritative
 [directional buffer contract](COM_OUTPUT_BUFFERS.md) and
 [prepared completion contract](COM_OUTPUT_COMPLETION.md).
 
 Shared recursive conversion charges actual selected fields against the enclosing
-budget. Validated and converted outputs prepay a finite element maximum for their whole
+budget. Restricted and converted outputs prepay a finite element maximum for their whole
 capacity before dispatch. Copied returns use ordinary actual-value accounting.
 
 External native adapters supply the values and storage required by the declared
 call. Use checked raw import to test raw proposals before forwarding them to a
-matched readable buffer. IDL owns no native packing, alignment, or external-field mode. See the
+matched readable buffer or publishing them as typed output. IDL owns no native packing, alignment, or external-field mode. See the
 [current ABI entrypoint](../abi.md) for binary versions.
 
 ## Current IDL spelling and supported use sites
@@ -496,14 +494,14 @@ exclusive and weak object capabilities.
 
 | Contract | Executed proof |
 | --- | --- |
-| Checked paths reject invalid Boolean bytes | [By-value, explicit raw import, and writable buffer checks](../../tests/com/integration-tests/checked_values.rs) receive invalid raw values and report errors. |
+| Checked paths reject invalid Boolean bytes | [By-value and input checks](../../tests/com/integration-tests/checked_values.rs) and [explicit raw output imports](../../tests/com/integration-tests/output_buffers.rs) reject invalid bytes. Fresh writers ignore old contents. |
 | Only the selected enum/optional payload is read | [Core value tests](../../crates/core/tests/recursive_values.rs) cover uninitialized absent payloads; copied enum tests cover unknown tags. |
 | Recursion is explicit and bounded | [IDL resolution tests](../../crates/idl/tests/resolution.rs) reject inline cycles; compiled generated bindings round-trip recursive trees and reject cyclic raw pointers. |
 | Sibling fields share resource limits | Core and generated-binding tests exceed cumulative text/storage or depth budgets; zero-sized elements still consume work. |
 | Matched read-only buffers preserve the source address | The no-default consumer and independent C test cover direct input, checked import, and zero-count admission. |
 | Borrowed values cannot escape the call | [IDL resolution](../../crates/idl/tests/resolution.rs) checks source ownership positions; [compile-fail fixtures](../../tests/com/integration-tests/ui.rs) check receiver and source-guard lifetimes. |
 | Acquired values survive producer storage | [Generated COM calls](../../tests/com/integration-tests/borrowed_values.rs) retain nested strings after source mutation/drop, accept static producer data without a static receiver borrow, and replace empty/repeated messages. |
-| Failed buffer acquisition does not leak an owned result | [Foreign-style lifecycle test](../../tests/com/integration-tests/borrowed_calls.rs) transfers a real reference beside an invalid byte and checks its release plus destination preservation. |
+| Failed buffer acquisition does not leak an owned result | [Foreign-style lifecycle test](../../tests/com/integration-tests/borrowed_calls.rs) transfers a real reference alongside an excessive count and checks that the reference is released and both buffers remain empty. |
 | Generated metadata agrees with the callable contract | [Source-map integration tests](../../crates/idl/tests/source_maps.rs) compile matching metadata and execute the generated interface. |
 | Core's built-in contracts use current lowering without allocation | The persistence regeneration test checks both committed binding halves; core also checks with default features disabled. |
 

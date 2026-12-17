@@ -522,25 +522,32 @@ fn copied_layout_saved_identities() {
     );
     let current = saved_type_id(LINK.nominal, &LINK_BYTES).guid;
     assert_ne!(current, "7607bfe6-9952-5f1f-af52-6d2df223ff40".parse().unwrap());
-    assert_eq!(current, "11434163-6558-53e7-8631-e4886c3833ba".parse().unwrap());
+    assert_ne!(current, "11434163-6558-53e7-8631-e4886c3833ba".parse().unwrap());
+    assert_eq!(current, "cb665971-4a18-5e75-94d0-da6b78f31203".parse().unwrap());
 }
 
-/// Reject the old i64-tag ABI for the same IID without invoking an incompatible slot.
+/// Reject both earlier contracts for this IID without invoking an incompatible slot.
 #[test]
-fn old_copied_tag_signature_is_rejected() {
+fn stale_copied_layout_and_output_signatures_are_rejected() {
     const OLD: [u8; 32] = [
         170, 36, 88, 47, 85, 124, 113, 37, 107, 214, 177, 97, 174, 139, 60, 169, 106, 106, 60, 23, 111, 14, 227, 29, 69, 97, 147, 78, 137, 29, 45, 69,
     ];
+    // Same physical layout at d03ab616, before signing producer-valid output.
+    const CHECKED_OUTPUT: [u8; 32] = [
+        3, 125, 71, 168, 65, 72, 84, 52, 121, 160, 147, 210, 175, 0, 67, 119, 194, 230, 5, 79, 180, 230, 177, 202, 230, 151, 102, 74, 42, 37, 63, 108,
+    ];
     let id = ICheckAbi::INTERFACE_ID;
-    let stale = NcInterfaceId::new(id.iid, NcAbiDigest::from_static(&OLD));
     let check = ComArc::<ICheckAbi>::new(Check);
     let raw = check.as_raw();
     let prefix = ComRaw {
         object: raw.object,
         vtable: raw.vtable.cast::<IUnknownVTable>(),
     };
-    // SAFETY: the live generated table begins with its interface identity.
-    assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(prefix, &stale) }, Err(NC_E_ABI_VERSION));
+    for previous in [&OLD, &CHECKED_OUTPUT] {
+        let stale = NcInterfaceId::new(id.iid, NcAbiDigest::from_static(previous));
+        // SAFETY: the live generated table begins with its interface identity.
+        assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(prefix, &stale) }, Err(NC_E_ABI_VERSION));
+    }
 }
 
 /// Transform slices through a real vtable. A failed series of pushes must never

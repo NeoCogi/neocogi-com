@@ -740,11 +740,11 @@ fn type_signature(graph: &crate::ResolvedModules, ty: &IdlType) -> Result<Contra
                 IdlType::Borrowed(_) => b"borrow",
                 IdlType::BorrowedMut(_) => b"borrow_mut",
                 IdlType::Vector(_) => b"vector",
-                // An unsized argument can become a read-only buffer after
-                // substituting it into a template's shared borrow.
-                IdlType::UnsizedSlice(_) => b"unsized_slice:producer_valid_input",
+                // The same unsized argument can close a shared input borrow
+                // or a mutable output borrow. Both require a valid producer.
+                IdlType::UnsizedSlice(_) => b"unsized_slice:producer_valid_input_output",
                 IdlType::Slice(_) => b"producer_valid_input",
-                IdlType::OutputSlice(_) => b"output",
+                IdlType::OutputSlice(_) => b"producer_valid_output",
                 _ => b"array",
             };
             native.extend_from_slice(tag);
