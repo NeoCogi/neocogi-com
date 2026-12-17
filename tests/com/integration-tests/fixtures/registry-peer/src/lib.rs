@@ -16,15 +16,14 @@ const SAMPLE: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.examples.fa
 
 /// Acquiring B publishes a marker in the supplied host and acquires A through
 /// that same access. Returning A's owned root also exercises cross-DSO transfer.
+/// Registering the same descriptor reuses its entry. Other plugins may register
+/// concurrently, so only the controlled host checks the catalog size.
 #[cfg(not(feature = "private-persistence"))]
 #[neocogi_com_sdk::plugin(name = "nc.tests.registry-peer", dependencies = [SAMPLE])]
 fn acquire(runtime: RuntimeHandle) -> Result<ComArc<ExampleFactoryAbi>, NcStatus> {
-    let before = runtime.plugins()?.len();
-    let new_marker = usize::from(runtime.plugin_info(MARKER.plugin_id)?.is_none());
     // SAFETY: the host has pinned this DLL before calling its bootstrap. The
     // marker and every reachable field/function share that process-lived image.
     unsafe { runtime.register_plugin_descriptor(&MARKER) }?;
-    assert_eq!(runtime.plugins()?.len(), before + new_marker);
     runtime.find_plugin(SAMPLE).ok_or(NC_E_NOT_FOUND)?.acquire_root()
 }
 
