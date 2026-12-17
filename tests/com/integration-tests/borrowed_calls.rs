@@ -288,20 +288,88 @@ fn absent_shared_owner_still_publishes_both_valid_prefixes() {
 
 /// Separate generated storage lets the same read-only interface use both owning policies.
 #[neocogi_com_sdk::com_object(interfaces(IOwnerValue))]
-struct SharedValue(u32);
+struct SharedValue {
+    /// Observes final release even after both the source and its child are gone.
+    #[com_persist(skip)]
+    drops: Rc<Cell<u32>>,
+}
+
+impl Drop for SharedValue {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+    }
+}
 
 #[neocogi_com_sdk::com_object(interfaces(IOwnerValue), ownership = exclusive)]
 struct BoxedValue(u32);
 
 impl IOwnerValue for SharedValue {
     fn value(&self) -> u32 {
-        self.0
+        7
     }
 }
 
 impl IOwnerValue for BoxedValue {
     fn value(&self) -> u32 {
         self.0
+    }
+}
+
+/// Keeps one child alive for the full duration of every receiver borrow.
+#[neocogi_com_sdk::com_object(interfaces(IValueSource))]
+struct ValueSource {
+    /// Only the owning case clones this reference.
+    child: ComArc<IOwnerValueAbi>,
+}
+
+impl IValueSource for ValueSource {
+    fn access(&self, own: bool) -> ValueAccess<'_> {
+        if own {
+            ValueAccess::Own(self.child.clone())
+        } else {
+            ValueAccess::View(self.child.as_com_ref())
+        }
+    }
+}
+
+/// Probes the strong count without consuming any of the references under test.
+fn strong_count(owner: &ComArc<IOwnerValueAbi>) -> u32 {
+    // SAFETY: the clone transfers exactly one live shared reference to release.
+    unsafe { neocogi_com_sdk::testing::release_shared(owner.clone().into_raw()) }
+}
+
+/// The enum borrows the receiver, but an extracted owner can outlive it.
+#[test]
+fn mixed_result_transfers_one_strong_reference_only_for_the_owning_case() {
+    for own in [false, true] {
+        let drops = Rc::new(Cell::new(0));
+        let child = ComArc::<IOwnerValueAbi>::new(SharedValue { drops: drops.clone() });
+        let source = ComArc::<IValueSourceAbi>::new(ValueSource { child: child.clone() });
+        assert_eq!(strong_count(&child), 2);
+        let result = source.access(own);
+        assert_eq!(strong_count(&child), if own { 3 } else { 2 });
+        let extracted = match (own, result) {
+            (false, ValueAccess::View(view)) => {
+                assert_eq!(view.as_raw(), child.as_raw());
+                assert_eq!(view.value(), 7);
+                None
+            }
+            (true, ValueAccess::Own(owner)) => {
+                assert_eq!(owner.as_raw(), child.as_raw());
+                Some(owner)
+            }
+            _ => panic!("wrong case for own = {own}"),
+        };
+        drop(child);
+        assert_eq!(drops.get(), 0);
+        drop(source);
+        if let Some(owner) = extracted {
+            assert_eq!(drops.get(), 0);
+            assert_eq!(strong_count(&owner), 1);
+            assert_eq!(owner.value(), 7);
+            drop(owner);
+        }
+        assert_eq!(drops.get(), 1);
     }
 }
 
@@ -327,7 +395,7 @@ fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
     use neocogi_com_sdk::{BoxBorrow, ComBox, SharedBorrow, WeakBorrow, idl_metadata::MethodType};
 
     let probe = ComArc::<IOwnerBorrowProbeAbi>::new(OwnerBorrowProbe);
-    let shared = ComArc::<IOwnerValueAbi>::new(SharedValue(7));
+    let shared = ComArc::<IOwnerValueAbi>::new(SharedValue { drops: Rc::default() });
     let boxed = ComBox::<IOwnerValueAbi>::new(BoxedValue(11));
     assert_eq!(probe.share(SharedBorrow::from_arc(&shared)), ComResult::Ok(7));
     assert_eq!(probe.exclusive(BoxBorrow::from_box(&boxed)), ComResult::Ok(11));

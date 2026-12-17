@@ -17,6 +17,17 @@ interface IOwnerValue {
     fn value(&self) -> u32;
 }
 
+/// Only the owning case carries a strong reference.
+enum ValueAccess {
+    View(&IOwnerValue),
+    Own(ComArc<IOwnerValue>),
+}
+
+/// Exposes the same child through both cases of an ordinary result.
+interface IValueSource {
+    fn access(&self, own: bool) -> ValueAccess;
+}
+
 interface IOwnerBorrowProbe {
     fn share(&self, source: &ComArc<IOwnerValue>) -> ComResult<u32, Status>;
     fn expired(&self, source: &ComWeak<IOwnerValue>) -> ComResult<bool, Status>;
