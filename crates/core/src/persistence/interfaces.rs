@@ -281,7 +281,7 @@ pub struct IObjectReaderVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
-    ///The success payload is `self :: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire`, a signed tag and its active payload. An owning case transfers one shared credit.
+    ///The success payload is `self :: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire`. The signed ordinal tag selects the active enum case. An owning case transfers one strong reference to the caller.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -468,7 +468,7 @@ const _: () = {
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
-        ///Returns the active enum variant and takes ownership of its shared credit when present.
+        ///The signed ordinal tag selects the active enum case. An owning case transfers one strong reference to the caller.
         pub fn construction_context(
             &mut self,
         ) -> crate::ComResult<

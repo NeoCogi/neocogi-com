@@ -1586,8 +1586,7 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
 
 /// Tests the resolved enum's own cases without allocating field diagnostics.
 pub(crate) fn borrowed_enum(declaration: &Declaration) -> bool {
-    matches!(&declaration.kind, DeclarationKind::Enum(enumeration) if enumeration.variants.iter().any(|variant|
-        matches!(&variant.fields, VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::Borrowed(_) | IdlType::BorrowedMut(_)]))))
+    matches!(&declaration.kind, DeclarationKind::Enum(enumeration) if EnumCases::of(enumeration).borrow.is_some())
 }
 
 /// A value template can substitute a direct borrow for a parameter used as
@@ -2080,11 +2079,31 @@ pub(crate) fn scoped_result_shape_error(method: &Method, context: &str) -> Resol
 
 /// Capabilities selected by the enum's own cases, before method direction.
 #[derive(Clone, Copy, Default)]
-struct EnumCases {
-    /// A borrow case exists and at least one such case may need exclusive access.
-    borrow: Option<bool>,
+pub(crate) struct EnumCases {
+    /// Present for a borrowing enum and true if any case needs exclusive access.
+    pub(crate) borrow: Option<bool>,
     /// A case can transfer one independent strong owner.
-    shared_owner: bool,
+    pub(crate) shared_owner: bool,
+}
+
+impl EnumCases {
+    /// Collects both capabilities from the resolved variants. A borrow sets the
+    /// enum lifetime even when a different case can transfer an owner.
+    pub(crate) fn of(enumeration: &Enum) -> Self {
+        let mut cases = Self::default();
+        for variant in &enumeration.variants {
+            let VariantFields::Tuple(fields) = &variant.fields else { continue };
+            match fields.as_slice() {
+                [IdlType::BorrowedMut(_)] => cases.borrow = Some(true),
+                [IdlType::Borrowed(_)] => {
+                    cases.borrow.get_or_insert(false);
+                }
+                [IdlType::ComArc(_)] => cases.shared_owner = true,
+                _ => {}
+            }
+        }
+        cases
+    }
 }
 
 /// Classifies a bound enum once. Each variant can contain one direct
@@ -2155,15 +2174,7 @@ fn callable_enum_cases(
     *checked.entry((symbol.module, symbol.declaration)).or_insert_with(|| {
         let definition = &entries[symbol.module].module.declarations[symbol.declaration];
         let DeclarationKind::Enum(enumeration) = &definition.kind else { return EnumCases::default() };
-        let mut cases = EnumCases::default();
-        for variant in &enumeration.variants {
-            match &variant.fields {
-                VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::BorrowedMut(_)]) => cases.borrow = Some(true),
-                VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::Borrowed(_)]) => { cases.borrow.get_or_insert(false); }
-                VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::ComArc(_)]) => cases.shared_owner = true,
-                _ => {}
-            }
-        }
+        let cases = EnumCases::of(enumeration);
         if cases.borrow.is_some() || cases.shared_owner {
             for field in stored_fields(definition) {
                 // Storage validation already reports unsized text with the

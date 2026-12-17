@@ -115,21 +115,18 @@ pub enum AbiReturnKind {
     Void,
     /// ABI-safe value returned through an output pointer.
     Plain,
-    /// A tagged output with an owning case. The emitted wire defines raw
-    /// ownership and checked copied conversions for all other cases.
-    TaggedSharedOwner { wire: proc_macro2::TokenStream },
+    /// Ordinary enum result with at least one borrowed or owning case.
+    Tagged {
+        /// C tagged union and checked conversions, emitted once per enum.
+        wire: proc_macro2::TokenStream,
+        /// The receiver lifetime and ownership transfer can both apply.
+        cases: crate::resolve::EnumCases,
+    },
     /// Receiver-bound interface borrow issued without ownership transfer.
     BorrowedResult {
         /// Exact interface marker of the borrowed result.
         interface_ty: Box<Type>,
         /// Whether the borrow source supplies an exclusive reborrow.
-        mutable: bool,
-    },
-    /// Enum with a borrowed case and a receiver-bound lifetime.
-    TaggedBorrow {
-        /// C tagged union and checked conversions, emitted once per enum.
-        wire: proc_macro2::TokenStream,
-        /// At least one borrowed case requires exclusive access.
         mutable: bool,
     },
     /// Enum with a borrowed case delivered through a synchronous callback.

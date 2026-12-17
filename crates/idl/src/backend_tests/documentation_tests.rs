@@ -188,18 +188,32 @@ fn definition_docs(attributes: &[syn::Attribute]) -> String {
     docs.text.join("\n")
 }
 
-/// The public scoped caller helper documents the callback panic boundary.
-#[test]
-fn scoped_caller_documents_the_callback_panic_boundary() {
-    /// The printed helpers live inside a private binding scope.
-    #[derive(Default)]
-    struct Methods<'a>(Vec<&'a syn::ImplItemFn>);
-    impl<'a> Visit<'a> for Methods<'a> {
-        fn visit_impl_item_fn(&mut self, method: &'a syn::ImplItemFn) {
+/// Collects public wrapper methods and scoped helpers inside private binding scopes.
+#[derive(Default)]
+struct Methods<'a>(Vec<&'a syn::ImplItemFn>);
+impl<'a> Visit<'a> for Methods<'a> {
+    fn visit_impl_item_fn(&mut self, method: &'a syn::ImplItemFn) {
+        if matches!(method.vis, syn::Visibility::Public(_)) {
             self.0.push(method);
         }
     }
+}
 
+impl Methods<'_> {
+    /// Reads only the requested method's own attributes.
+    fn docs(&self, name: &str) -> String {
+        let method = self
+            .0
+            .iter()
+            .find(|method| method.sig.ident == name)
+            .unwrap_or_else(|| panic!("missing generated {name}"));
+        definition_docs(&method.attrs)
+    }
+}
+
+/// The public scoped caller helper documents the callback panic boundary.
+#[test]
+fn scoped_caller_documents_the_callback_panic_boundary() {
     let source = "interface Borrow {} interface Service {
         #[scoped] fn borrow(&self) -> ComOption<&Borrow>;
     }";
@@ -209,17 +223,82 @@ fn scoped_caller_documents_the_callback_panic_boundary() {
     let file = syn::parse_file(&generated).unwrap();
     let mut methods = Methods::default();
     methods.visit_file(&file);
-    let helper = "with_borrow";
-    let method = methods
-        .0
-        .iter()
-        .find(|method| method.sig.ident == helper)
-        .unwrap_or_else(|| panic!("missing generated {helper}"));
-    let docs = definition_docs(&method.attrs);
+    let docs = methods.docs("with_borrow");
     let lines = docs.lines().map(str::trim).collect::<Vec<_>>();
     assert!(lines.windows(3).any(|lines| lines == ["", "# Panics", ""]), "{docs}");
     assert!(docs.contains("An uncaught panic in the Rust callback terminates the process"), "{docs}");
     assert!(docs.contains("non-unwinding C callback boundary"), "{docs}");
+}
+
+/// Both ordinary surfaces describe each possible transfer, even when a second
+/// method reuses the first method's wire. Scoped delivery ends at the callback.
+#[test]
+fn tagged_result_docs_distinguish_receiver_lifetime_and_active_ownership() {
+    let source = r#"
+        interface Item {}
+        enum Access { View(&Item), Own(ComArc<Item>) }
+        enum Views { Read(&Item), Edit(&mut Item), Count(u32) }
+        interface Service {
+            fn access(&self) -> Access;
+            fn try_access(&self) -> ComResult<Access, Status>;
+            fn owned(&self) -> ComOption<ComArc<Item>>;
+            fn view(&self) -> ComOption<&Item>;
+            fn views(&mut self) -> Views;
+            #[scoped] fn visit(&self) -> ComOption<&Item>;
+        }
+    "#;
+    let module = crate::parse_module(Path::new("proof/results.ncidl"), source).unwrap();
+    let graph = crate::resolve_modules(vec![module]).unwrap();
+    let file = syn::parse_file(&crate::generate_rust(&graph, "proof.results").unwrap()).unwrap();
+    let table = file
+        .items
+        .iter()
+        .find_map(|item| match item {
+            syn::Item::Struct(item) if item.ident == "ServiceVTable" => Some(item),
+            _ => None,
+        })
+        .unwrap();
+    let slot_docs = |name: &str| {
+        let slot = table
+            .fields
+            .iter()
+            .find(|field| field.ident.as_ref().is_some_and(|ident| ident == name))
+            .unwrap();
+        definition_docs(&slot.attrs)
+    };
+    let mut methods = Methods::default();
+    methods.visit_file(&file);
+    for (name, borrows, owns) in [
+        ("access", true, true),
+        ("try_access", true, true),
+        ("owned", false, true),
+        ("view", true, false),
+        ("views", true, false),
+    ] {
+        for docs in [slot_docs(name), methods.docs(name)] {
+            assert_eq!(
+                docs.contains("receiver borrow bounds the lifetime of the entire enum"),
+                borrows,
+                "{name}: {docs}"
+            );
+            assert_eq!(docs.contains("without transferring ownership"), borrows, "{name}: {docs}");
+            assert_eq!(docs.contains("transfers one strong reference to the caller"), owns, "{name}: {docs}");
+            assert_eq!(docs.contains("can outlive the receiver"), owns && borrows, "{name}: {docs}");
+            assert_eq!(
+                docs.contains("mutable case requires exclusive target access"),
+                name == "views",
+                "{name}: {docs}"
+            );
+            assert!(!docs.contains("callback"), "{name}: {docs}");
+        }
+    }
+    let slot = slot_docs("visit");
+    let helper = methods.docs("with_visit");
+    assert!(slot.contains("until the callback returns"), "{slot}");
+    assert!(helper.contains("through the entire callback"), "{helper}");
+    for docs in [slot, helper] {
+        assert!(!docs.contains("receiver borrow") && !docs.contains("strong reference"), "{docs}");
+    }
 }
 
 /// The exact parsed ABI slot supplies expected physical types. Native-enum and
@@ -282,7 +361,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             "ExclusiveBorrowsVTable",
             "borrowed_mut",
             "exclusive target access across all projections for the call",
-            "for the lifetime of the receiver borrow",
+            "receiver borrow bounds the lifetime of the entire enum",
             "ordinal tag selects",
         ),
         (
@@ -356,7 +435,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
     }
     for (method, contract) in [
         ("shared", "one shared owner"),
-        ("optional_shared", "An owning case transfers one shared credit"),
+        ("optional_shared", "An owning case transfers one strong reference to the caller"),
         ("exclusive", "sole exclusive owner"),
         ("weak_shared", "shared weak control token"),
     ] {

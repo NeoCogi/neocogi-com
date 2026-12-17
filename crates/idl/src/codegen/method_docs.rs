@@ -22,11 +22,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::Plain
-        | AbiReturnKind::TaggedSharedOwner { .. }
-        | AbiReturnKind::TaggedBorrow { .. }
-        | AbiReturnKind::Owned(_)
-        | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
     };
@@ -39,11 +35,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
             #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the borrowed interface before returning and must never unwind."]
         },
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain
-        | AbiReturnKind::TaggedSharedOwner { .. }
-        | AbiReturnKind::TaggedBorrow { .. }
-        | AbiReturnKind::Owned(_)
-        | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
@@ -126,6 +118,27 @@ fn returned_ownership(owner: OwnerReturnKind) -> &'static str {
     }
 }
 
+/// Ordinary enum results share one contract across the native slot and Rust
+/// wrapper. The enum lifetime applies across cases, ownership only to the active one.
+fn tagged_result_docs(cases: crate::resolve::EnumCases) -> String {
+    let mut docs = String::from("The signed ordinal tag selects the active enum case.");
+    if let Some(mutable) = cases.borrow {
+        docs.push_str(" The receiver borrow bounds the lifetime of the entire enum.");
+        if mutable {
+            docs.push_str(" A borrowed case grants its declared access without transferring ownership. A mutable case requires exclusive target access.");
+        } else {
+            docs.push_str(" A borrowed case grants shared target access without transferring ownership.");
+        }
+    }
+    if cases.shared_owner {
+        docs.push_str(" An owning case transfers one strong reference to the caller.");
+        if cases.borrow.is_some() {
+            docs.push_str(" A `ComArc` moved out of that case can outlive the receiver.");
+        }
+    }
+    docs
+}
+
 /// Generates output-slot documentation for one lowered return value.
 fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
@@ -166,18 +179,8 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::TaggedBorrow { mutable, .. } => vec![literal_doc(
-            format!(
-                "The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.",
-                borrow_access(*mutable)
-            ),
-            ok.rust_ty.span(),
-        )],
-        AbiReturnKind::TaggedSharedOwner { .. } => vec![literal_doc(
-            format!(
-                "The success payload is `{}`, a signed tag and its active payload. An owning case transfers one shared credit.",
-                ok.abi_ty.to_token_stream(),
-            ),
+        AbiReturnKind::Tagged { cases, .. } => vec![literal_doc(
+            format!("The success payload is `{}`. {}", ok.abi_ty.to_token_stream(), tagged_result_docs(*cases)),
             ok.rust_ty.span(),
         )],
         AbiReturnKind::Owned(owner) => {
@@ -206,11 +209,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
         },
-        AbiReturnKind::Plain
-        | AbiReturnKind::TaggedSharedOwner { .. }
-        | AbiReturnKind::TaggedBorrow { .. }
-        | AbiReturnKind::Owned(_)
-        | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
         },
     };
@@ -325,17 +324,7 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::TaggedBorrow { mutable, .. } => vec![literal_doc(
-            format!(
-                "The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.",
-                borrow_access(*mutable)
-            ),
-            ok.rust_ty.span(),
-        )],
-        AbiReturnKind::TaggedSharedOwner { .. } => vec![literal_doc(
-            "Returns the active enum variant and takes ownership of its shared credit when present.".to_owned(),
-            ok.rust_ty.span(),
-        )],
+        AbiReturnKind::Tagged { cases, .. } => vec![literal_doc(tagged_result_docs(*cases), ok.rust_ty.span())],
         AbiReturnKind::Owned(owner) => {
             let rust_ty = &ok.rust_ty;
             let contract = returned_ownership(*owner);

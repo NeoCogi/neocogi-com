@@ -91,7 +91,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             (ty.clone(), syn::parse_quote!(<#ty as #nc::ComValue>::AbiRepr), AbiArgKind::Plain)
         }
         ParameterPassing::TaggedBorrow => {
-            let (rust_ty, abi_ty, wire) = tagged_enum(graph, module, ty)?;
+            let TaggedEnum { rust_ty, abi_ty, wire, .. } = tagged_enum(graph, module, ty)?;
             (rust_ty, abi_ty, AbiArgKind::TaggedBorrow { wire })
         }
         ParameterPassing::InputBuffer => buffer(rust_type(value_type(graph, module, ty)?)?, false, &graph.support),
@@ -197,11 +197,10 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             });
         }
         ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. } => {
-            let (rust_ty, abi_ty, wire) = tagged_enum(graph, module, ty)?;
+            let TaggedEnum { rust_ty, abi_ty, wire, cases } = tagged_enum(graph, module, ty)?;
             let kind = match passing {
                 ReturnPassing::TaggedBorrow { mutable, scoped: true } => AbiReturnKind::ScopedBorrow { wire, mutable, direct: false },
-                ReturnPassing::TaggedBorrow { mutable, scoped: false } => AbiReturnKind::TaggedBorrow { wire, mutable },
-                _ => AbiReturnKind::TaggedSharedOwner { wire },
+                _ => AbiReturnKind::Tagged { wire, cases },
             };
             return Ok(AbiReturn { rust_ty, abi_ty, kind });
         }
@@ -259,8 +258,20 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     })
 }
 
+/// A callable enum's types and case semantics are needed at every use.
+struct TaggedEnum {
+    /// Rust enum, including the lifetime when any variant borrows.
+    rust_ty: syn::Type,
+    /// Reference to the generated C record.
+    abi_ty: syn::Type,
+    /// Record and codec definitions, empty on subsequent uses.
+    wire: TokenStream,
+    /// Independent borrow and ownership facts for the ordinary result docs.
+    cases: crate::resolve::EnumCases,
+}
+
 /// Emits a tagged C record from the same cases as the Rust enum.
-fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType) -> Result<(syn::Type, syn::Type, TokenStream), GenerateError> {
+fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType) -> Result<TaggedEnum, GenerateError> {
     let IdlType::Named(name) = ty else {
         unreachable!("tagged callable type has an enum declaration")
     };
@@ -269,15 +280,20 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
         unreachable!("tagged callable type is an enum")
     };
     let enum_path = value_type(graph, module, ty)?;
-    let borrowed = borrowed_enum(definition.declaration);
+    let capabilities = crate::resolve::EnumCases::of(enumeration);
+    let borrowed = capabilities.borrow.is_some();
     let generic = borrowed.then(|| quote! { <'__nc_borrow> });
     let argument = borrowed.then(|| quote! { <'_> });
     let id = definition.identity.id;
     let wire_name = format_ident!("{}0_{}_wire", crate::metadata_names::DEFINITION_PREFIX, id.to_string().replace('-', ""));
-    let abi_ty = syn::parse_quote!(self::#wire_name);
-    let rust_slot = rust_type(quote! { #enum_path #argument })?;
+    let mut tagged = TaggedEnum {
+        rust_ty: rust_type(quote! { #enum_path #argument })?,
+        abi_ty: syn::parse_quote!(self::#wire_name),
+        wire: TokenStream::new(),
+        cases: capabilities,
+    };
     if !graph.enum_call_wires.insert(id.to_uuid_bytes()) {
-        return Ok((rust_slot, abi_ty, TokenStream::new()));
+        return Ok(tagged);
     }
     let union_name = format_ident!("{wire_name}_union");
     let nc = graph.support.clone();
@@ -394,7 +410,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
             }
         }
     });
-    let wire = quote! {
+    tagged.wire = quote! {
         #(#cases)*
         #[doc(hidden)] #[allow(non_camel_case_types)] #[repr(C)]
         /// Active fields selected by the signed enum tag.
@@ -432,5 +448,5 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
             }
         }
     };
-    Ok((rust_slot, abi_ty, wire))
+    Ok(tagged)
 }

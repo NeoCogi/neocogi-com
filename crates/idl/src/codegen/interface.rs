@@ -387,7 +387,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             AbiReturnKind::Plain if method.fallible => quote! { #nc::encode_inline(#value_local) },
             AbiReturnKind::Plain => quote! { #nc::encode_inline(&#value_local) },
             AbiReturnKind::ScopedBorrow { direct: true, .. } => quote! { #value_local.as_raw() },
-            AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::ScopedBorrow { .. } => {
+            AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { .. } => {
                 let wire = &method.ok.abi_ty;
                 quote! { #wire::__nc_encode(#value_local) }
             }
@@ -396,7 +396,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             AbiReturnKind::Owned(_) => quote! { #value_local },
         };
         let encode = match &method.ok.kind {
-            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => {
                 let error = if scoped {
                     quote! { return #scoped_call.finish(#status_local.normalize_error()) }
                 } else {
@@ -592,7 +592,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             _ => None,
         });
         let result = match &method.ok.kind {
-            AbiReturnKind::TaggedSharedOwner { wire } | AbiReturnKind::TaggedBorrow { wire, .. } | AbiReturnKind::ScopedBorrow { wire, .. } => Some(wire),
+            AbiReturnKind::Tagged { wire, .. } | AbiReturnKind::ScopedBorrow { wire, .. } => Some(wire),
             _ => None,
         };
         arguments.chain(result)
@@ -862,9 +862,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             let decode = |expression: TokenStream| quote! {{ let #result_local = #raw; #expression }};
             let success = match kind {
                 AbiReturnKind::Plain => decode(checked(nc, method, names, quote! { unsafe { #nc::decode_inline::<#rust_ret>(#result_local) } })),
-                AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } => {
-                    decode(checked(nc, method, names, quote! { unsafe { #result_local.__nc_decode() } }))
-                }
+                AbiReturnKind::Tagged { .. } => decode(checked(nc, method, names, quote! { unsafe { #result_local.__nc_decode() } })),
                 AbiReturnKind::Owned(OwnerReturnKind::Arc) if method.fallible => {
                     decode(checked(nc, method, names, quote! { unsafe { #nc::ComArc::try_from_raw(#result_local) } }))
                 }
