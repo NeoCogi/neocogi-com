@@ -179,6 +179,53 @@ fn qualify_peer(runtime: &RuntimeHandle) {
     );
     assert_eq!(runtime.plugins().unwrap(), state, "a conflict must preserve the shared catalog");
     drop(root);
+    qualify_concurrent_registration(runtime, &peer, marker);
+}
+
+/// Exercise B's nested registration and acquisition while the host publishes
+/// unrelated plugins. Check identities after the writer has finished.
+#[cfg(not(feature = "monolith"))]
+fn qualify_concurrent_registration(runtime: &RuntimeHandle, peer: &RegisteredPlugin, marker: neocogi_com_sdk::NcGuid) {
+    use neocogi_com_sdk::{NcPluginDescriptor, NcStaticUtf8};
+
+    /// Give each registration a distinct identity and a process-lived factory.
+    const fn descriptor(name: &'static str) -> NcPluginDescriptor {
+        NcPluginDescriptor {
+            plugin_id: guid_from_qualified_name(name),
+            qualified_name: NcStaticUtf8::from_static(name),
+            ..*neocogi_com_serialization::plugin_descriptor()
+        }
+    }
+    static UNRELATED: [NcPluginDescriptor; 4] = [
+        descriptor("nc.tests.concurrent.one"),
+        descriptor("nc.tests.concurrent.two"),
+        descriptor("nc.tests.concurrent.three"),
+        descriptor("nc.tests.concurrent.four"),
+    ];
+
+    let bound = peer.bind_root::<ExampleFactoryAbi>().unwrap();
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            start.wait();
+            for plugin in &UNRELATED {
+                // SAFETY: the static descriptors and their factory code are linked into this host.
+                unsafe { runtime.register_plugin_descriptor(plugin) }.unwrap();
+            }
+        });
+        start.wait();
+        for _ in 0..32 {
+            drop(bound.acquire().unwrap());
+        }
+    });
+
+    // The binding must still work after growth regardless of thread scheduling.
+    drop(bound.acquire().unwrap());
+    let plugins = runtime.plugins().unwrap();
+    assert_eq!(plugins.iter().filter(|plugin| plugin.plugin_id == marker).count(), 1);
+    for other in &UNRELATED {
+        assert!(plugins.iter().any(|plugin| plugin.plugin_id == other.plugin_id));
+    }
 }
 
 /// Static execution has no separately built peer or native loader requirement.
