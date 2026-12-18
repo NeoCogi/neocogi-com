@@ -2,6 +2,7 @@
 //! already finished. A constructor can consume only its own record in order.
 
 use super::*;
+use crate::persistence::checked_text;
 
 /// Keeps an assignment alive even when a field moves during construction.
 struct PendingWeak {
@@ -226,15 +227,6 @@ impl<'s> Reader<'_, 's, '_> {
     }
 }
 
-/// Names use full UTF-8 buffers. The selected codec has already resolved
-/// physical order to declaration order in the validated document.
-fn checked_name(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus> {
-    if value.offset() != 0 {
-        return Err(NC_E_INVALID_ARG);
-    }
-    core::str::from_utf8(value.as_slice()).map_err(|_| NC_E_INVALID_ARG)
-}
-
 /// Exact scalar matches avoid narrowing values or accepting a different width.
 macro_rules! scalar_reader {
     ($($method:ident -> $ty:ty = $case:ident),* $(,)?) => {$(
@@ -347,7 +339,7 @@ impl IDeserializer for Reader<'_, '_, '_> {
             let State::Record([field, rest @ ..]) = this.current().state else {
                 return Err(NC_E_INVALID_ARG);
             };
-            if field.name != checked_name(name)? {
+            if field.name != checked_text(name)? {
                 return Err(NC_E_INVALID_ARG);
             }
             this.current().state = State::Selected(rest);
@@ -372,7 +364,7 @@ impl IDeserializer for Reader<'_, '_, '_> {
             let Value::Variant { ordinal, name, payload } = this.unread()? else {
                 return Err(NC_E_INVALID_ARG);
             };
-            let case = checked_name(case)?;
+            let case = checked_text(case)?;
             if index != ordinal {
                 return Ok(false);
             }

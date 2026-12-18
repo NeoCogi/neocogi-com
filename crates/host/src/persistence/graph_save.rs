@@ -9,7 +9,7 @@ use neocogi_com_sdk::{
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
 use neocogi_com_sdk::serialization::{Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializer, ISerializerAbi, Serializer, scope::ScopedComObject};
 use super::{
-    ObjectId,
+    ObjectId, checked_text,
     constructor_registry::ConstructorRegistry,
     graph_limits::GraphBudget,
     graph_paths::{MAX_ACTIVE_DEPTH, OwningFrame, OwningPaths},
@@ -647,14 +647,6 @@ impl Writer<'_, '_, '_, '_> {
         Ok(())
     }
 
-    /// Validates a text argument. Only string values have a host byte bound.
-    fn checked_text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        if value.offset() != 0 {
-            return Err(NC_E_INVALID_ARG);
-        }
-        core::str::from_utf8(value.as_slice()).map(|_| ()).map_err(|_| NC_E_INVALID_ARG)
-    }
-
     fn reference(&mut self, index: u32, name: &str, id: ObjectId) -> Result<(), NcStatus> {
         self.save.relay(|codec| codec.write_variant(index, text(name), true).into_result())?;
         self.save.emit_guid(id)
@@ -688,14 +680,14 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
     fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
             this.save.budget.text(value.as_slice().len())?;
-            Self::checked_text(value)?;
+            checked_text(value)?;
             this.value(|this| this.save.relay(|codec| codec.serialize_string(value).into_result()))
         })
         .into()
     }
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
-            Self::checked_text(name)?;
+            checked_text(name)?;
             this.shape.field()?;
             this.save.relay(|codec| codec.field(name).into_result())
         })
@@ -738,7 +730,7 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
     }
     fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> ComResult<(), NcStatus> {
         self.attempt(|this| {
-            Self::checked_text(name)?;
+            checked_text(name)?;
             this.aggregate(Kind::Ordered, u64::from(has_payload), |this| {
                 this.save.relay(|codec| codec.write_variant(index, name, has_payload).into_result())
             })
