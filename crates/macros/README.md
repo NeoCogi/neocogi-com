@@ -148,9 +148,14 @@ External native adapters explicitly convert to a generated contract's wire.
 serialization format. Fields are visited in declaration order using their
 authored names. Enum cases supply names and ordinals. JSON uses names to look
 up fields. NCB uses declaration order and numeric case ordinals.
-`#[com_deserialize(default)]` keeps a Rust `Default` value for each field the
-format reports absent. JSON can omit an earlier field and supply a later one.
+To allow missing fields, put `#[com_deserialize(default)]` on a struct with
+named fields and implement or derive `Default`. The policy applies to the
+whole record. JSON can omit an earlier field and supply a later one.
 NCB can omit only a trailing suffix. Malformed present data is an error.
+Both derives reject the helper on fields and variants. They also reject
+`rename` and `rename_all`. A writer always emits every field, including
+any values the reader supplied from `Default`.
+
 Packed native records cannot derive field-borrowing serialization: implement an
 explicit codec that copies chosen fields into aligned local values instead.
 IDL emits the same codec machinery directly for eligible declaration graphs.
@@ -169,7 +174,7 @@ json = ["neocogi-com-serialization/json"]
 ```rust
 use neocogi_com_sdk::{ComDeserialize, ComSerialize, serialization::Limits};
 
-#[derive(Default, ComDeserialize)]
+#[derive(Default, ComSerialize, ComDeserialize)]
 #[com_deserialize(default)]
 struct Settings {
     first: bool,
@@ -193,6 +198,7 @@ fn verify_defaults() {
         let json = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
         let decoded: Settings = json.deserialize(br#"{"count":7}"#).unwrap();
         assert_eq!((decoded.first, decoded.count), (false, 7));
+        assert_eq!(json.serialize(&decoded).unwrap(), br#"{"count":7,"first":false}"#);
         assert!(json.deserialize::<Settings>(br#"{"first":7,"count":7}"#).is_err());
     }
 }

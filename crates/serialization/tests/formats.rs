@@ -303,6 +303,38 @@ struct Defaults {
     count: u32,
 }
 
+/// Only decoding requires Default. Both writers must include the default-valued field.
+#[test]
+fn record_defaults_preserve_declared_names_and_positional_bytes() {
+    #[derive(ComSerialize)]
+    #[com_deserialize(default)]
+    struct WriteOnly {
+        first: bool,
+        count: u32,
+    }
+
+    #[derive(Default, ComDeserialize)]
+    #[r#com_deserialize(default)]
+    struct ReadOnly {
+        first: bool,
+        count: u32,
+    }
+
+    for (name, format) in formats() {
+        let (partial, full): (&[u8], &[u8]) = match name {
+            "ncb" => (b"NCB\x01\x01\0\0\0\x01", b"NCB\x01\x02\0\0\0\x01\0\0\0\0"),
+            "json" => (br#"{"first":true}"#, br#"{"count":0,"first":true}"#),
+            _ => unreachable!(),
+        };
+        let value = format.deserialize::<Defaults>(partial).unwrap();
+        assert_eq!(value, Defaults { first: true, count: 0 });
+        let raw = format.deserialize::<ReadOnly>(partial).unwrap();
+        assert_eq!((raw.first, raw.count), (value.first, value.count));
+        assert_eq!(format.serialize(&value).unwrap(), full);
+        assert_eq!(format.serialize(&WriteOnly { first: true, count: 0 }).unwrap(), full);
+    }
+}
+
 /// Named formats accept authored field order independently of encoded order and
 /// reject duplicate/unknown fields, malformed syntax and extra documents.
 #[test]
