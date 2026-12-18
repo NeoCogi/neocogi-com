@@ -104,6 +104,9 @@ pub(super) fn supplied_enum_alias(
     let borrowed = borrowed_enum(declaration);
     let parameters = borrowed.then(|| quote! { <#lifetime> });
     let proof_parameters = borrowed.then(|| quote! { <'static> });
+    // Bind the arbitrary lifetime in the proof signature. Unit cases have
+    // no constructor argument from which to infer a borrow lifetime.
+    let proof_input = borrowed.then(|| quote! { _: &#name #parameters });
     let alias = supplied_enum_type(graph, module, declaration, supplied, &lifetime)?;
     let witness = syn::LitByteStr::new(supplied.witness, proc_macro2::Span::call_site());
     let mismatch = format!("IDL binding mismatch for supplied template {}", supplied.name);
@@ -131,7 +134,7 @@ pub(super) fn supplied_enum_alias(
         const _: () = {
             ::core::assert!(::core::matches!(<#name #proof_parameters>::__NC_IDL_TEMPLATE, #witness), #mismatch);
             #[allow(dead_code)]
-            fn assert_variants #parameters () {
+            fn assert_variants #parameters (#proof_input) {
                 #(#constructors)*
             }
         };

@@ -87,7 +87,7 @@ impl PluginLoadError {
 
     /// Preserves an explicit status or maps the loader phase to an ABI category.
     pub(crate) fn abi_status(&self) -> NcStatus {
-        self.status.unwrap_or_else(|| match self.kind {
+        self.status.unwrap_or(match self.kind {
             PluginLoadErrorKind::OpenLibrary | PluginLoadErrorKind::FindSymbol | PluginLoadErrorKind::Entrypoint | PluginLoadErrorKind::UnsupportedPlatform => {
                 NC_E_LOAD_FAILED
             }

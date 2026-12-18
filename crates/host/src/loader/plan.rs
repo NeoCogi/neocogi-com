@@ -111,9 +111,9 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
     let mut indegree = [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS];
     let mut edges = DependencyMatrix::new(plugins.len());
     let mut ready = ReadyPlugins::new();
-    for rank in 0..indices.len() {
-        indegree[rank] = record_dependencies(plugins, indices, rank, &mut edges)?;
-        if indegree[rank] == 0 {
+    for (rank, degree) in indegree[..indices.len()].iter_mut().enumerate() {
+        *degree = record_dependencies(plugins, indices, rank, &mut edges)?;
+        if *degree == 0 {
             ready.insert(rank);
         }
     }

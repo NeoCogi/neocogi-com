@@ -305,19 +305,39 @@ fn optional_copied_values_and_borrowed_owned_values_cross_com() {
     .unwrap();
     fs::write(project.path().join("src/contract.rs"), generated).unwrap();
     fs::write(project.path().join("src/lib.rs"), include_str!("fixtures/standard_library.rs")).unwrap();
-    let result = Command::new("cargo")
-        .args(["test", "--offline", "--manifest-path"])
-        .arg(project.path().join("Cargo.toml"))
-        .env(
-            "CARGO_TARGET_DIR",
-            std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| root.join("target").into_os_string()),
-        )
-        .output()
-        .unwrap();
+    let cargo = |command: &str| {
+        Command::new("cargo")
+            .args([command, "--offline", "--manifest-path"])
+            .arg(&manifest)
+            .env(
+                "CARGO_TARGET_DIR",
+                std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| root.join("target").into_os_string()),
+            )
+            .output()
+            .unwrap()
+    };
+    let result = cargo("test");
     assert!(
         result.status.success(),
         "{}\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
+
+    // Keep the template witness intact and give only the constructor proof
+    // a unit variant where it requires a function taking the declared payload.
+    for payload in ["u32", "&IToken"] {
+        let source = format!("interface IToken {{}} interface Reader {{ fn get(&self) -> ComOption<{payload}>; }}");
+        let bindings = neocogi_idl::generate_rust(&graph("options", &source), "proof.options").unwrap();
+        let (before, proof) = bindings.split_once("fn assert_variants").unwrap();
+        let (signature, rest) = proof.split_once("::Some;").unwrap();
+        let invalid = format!("{before}fn assert_variants{signature}::None;{rest}");
+        fs::write(project.path().join("src/lib.rs"), invalid).unwrap();
+        let result = cargo("check");
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && errors.contains("E0308") && errors.contains("::None"),
+            "{payload}: {errors}"
+        );
+    }
 }
