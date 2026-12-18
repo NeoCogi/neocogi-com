@@ -90,7 +90,7 @@ impl ExampleObject for DynamicExampleObject {
             let caption = Option::<ComRef<'_, INcStringAbi>>::from(caption)
                 .map(|text| text.to_string())
                 .transpose()?
-                .map(|text| NcString::from_utf8_str(&text));
+                .map(NcString::from_string);
             let old = std::mem::replace(&mut *self.caption.try_borrow_mut().map_err(|_| NC_E_BUSY)?, caption);
             drop(old);
             Ok(())

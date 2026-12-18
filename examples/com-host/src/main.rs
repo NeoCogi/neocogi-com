@@ -52,7 +52,8 @@ fn main(runtime: RuntimeHandle) {
         ComResult::Ok(())
     );
     let first = NcString::from_utf8_str("initial caption");
-    let second = NcString::from_utf8_str("replacement caption");
+    let replacement = "Café — 冬";
+    let second = NcString::from_utf8_str(replacement);
     object.set_caption(neocogi_com_sdk::ComOption::Some(first.as_com_ref())).into_result().unwrap();
     let alias = object.clone();
     let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
@@ -80,7 +81,7 @@ fn main(runtime: RuntimeHandle) {
     })
     .into_result()
     .unwrap();
-    assert_eq!(caption, "replacement caption");
+    assert_eq!(caption, replacement);
     alias.set_caption(neocogi_com_sdk::ComOption::None).into_result().unwrap();
     assert_eq!(
         ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))),
