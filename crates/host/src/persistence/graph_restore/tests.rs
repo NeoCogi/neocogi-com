@@ -795,6 +795,17 @@ mod class_catalog {
         let save = |registry| save_arc(&format, registry, &owner, GraphLimits::default());
         let bytes = save(&reordered).unwrap();
         assert_eq!(save(&stale), Err(NC_E_ABI_VERSION));
+        // Basic root limits precede even a stale catalog. The live catalog in
+        // turn precedes the capacity calculation for the class sequence.
+        for limits in [
+            GraphLimits { types: 0, ..GraphLimits::default() },
+            GraphLimits { objects: 0, ..GraphLimits::default() },
+        ] {
+            assert_eq!(save_arc(&format, &stale, &owner, limits), Err(NC_E_OUT_OF_RANGE));
+        }
+        let shallow = neocogi_com_serialization::ncb::format(Limits { depth: 3, ..Limits::default() });
+        assert_eq!(save_arc(&shallow, &stale, &owner, GraphLimits::default()), Err(NC_E_ABI_VERSION));
+        assert_eq!(save_arc(&shallow, &reordered, &owner, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
         // SAFETY: This thread holds the sole owner. The same checked save
         // borrow cannot run a writer or acquire a credit at the count limit.
         unsafe {
@@ -860,6 +871,119 @@ mod class_catalog {
             // SAFETY: The registered AliasRoot reader created this still-owned allocation.
             let restored = unsafe { AliasRoot::borrow_abi_ref(core::ptr::NonNull::new(owner.as_raw().object).unwrap()) }.unwrap();
             assert_eq!(restored.erased.as_raw().object, restored.typed.as_raw().object);
+        }
+    }
+
+    /// Save the same typed and erased views either as aliases or as two
+    /// distinct allocations of the same class. Only the former can share a check.
+    #[test]
+    fn shared_class_admission_follows_allocation_identity() {
+        use crate::persistence::graph_save::count_shared_validations;
+        let runtime = crate::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<AliasRoot>().unwrap();
+        registry.register_arc::<ArcWithFacet>().unwrap();
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory, Limits::default());
+            for distinct in [false, true] {
+                let typed = ComArc::<IWeakAssignmentAbi>::new(ArcWithFacet {});
+                let erased = if distinct {
+                    ComArc::new(ArcWithFacet {})
+                } else {
+                    typed.query::<IUnknown>().unwrap()
+                };
+                let root = ComArc::<IUnknown>::new(AliasRoot { erased, typed });
+                let save = || save_arc(&format, &registry, &root, GraphLimits::default()).unwrap();
+                let (bytes, checks) = count_shared_validations(save);
+                assert_eq!(checks, if distinct { 3 } else { 2 });
+                assert_eq!(save(), bytes);
+            }
+        }
+    }
+
+    /// An earlier provider of the same empty boxed schema. Its assignment
+    /// interface has the current IID but an incompatible signature.
+    struct PreviousBox;
+
+    impl IPersistable for PreviousBox {
+        fn write(&self, _: ComMut<'_, IObjectWriterAbi>) -> ComResult<(), NcStatus> {
+            // Reaching the substituted writer would hide the catalog error.
+            ComResult::Err(NC_E_CLOSED)
+        }
+    }
+
+    impl IWeakAssignment for PreviousBox {
+        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> ComResult<(), NcStatus> {
+            ComResult::Err(NC_E_CLOSED)
+        }
+    }
+
+    // SAFETY: The permanent class table describes the same empty schema.
+    // Both callable tables dispatch to this exact boxed allocation. Only
+    // the assignment identity differs from the registered provider's.
+    unsafe impl ComObject for PreviousBox {
+        const UNKNOWN_VTABLE: &'static neocogi_com::NcObjectUnknownVTable = BoxWithFacet::UNKNOWN_VTABLE;
+        const VTABLES: &'static [*const neocogi_com::IUnknownVTable] = {
+            use neocogi_com::{ComInterface, NcAbiDigest, NcInterfaceId};
+            use neocogi_com_sdk::persistence::{IPersistableVtblFor, IWeakAssignmentVTable};
+            static OLD: NcInterfaceId = NcInterfaceId::new(IWeakAssignmentAbi::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0; 32]));
+            const TABLE: &IWeakAssignmentVTable = &IWeakAssignmentVtblFor::<PreviousBox>::with_identity(&OLD);
+            &[
+                Self::UNKNOWN_VTABLE.as_unknown_ptr(),
+                ptr::from_ref(TABLE).cast(),
+                ptr::from_ref(&IPersistableVtblFor::<Self>::VTABLE).cast(),
+            ]
+        };
+
+        unsafe fn borrow_abi_ref<'a>(object: ptr::NonNull<core::ffi::c_void>) -> Result<&'a Self, NcStatus> {
+            // SAFETY: The caller holds a shared borrow of this exact box.
+            Ok(unsafe { __ComBoxedInner::<Self>::borrow_ref(object) })
+        }
+    }
+
+    // SAFETY: Only the sole owner can grant exclusive access to this box.
+    unsafe impl neocogi_com_sdk::ComExclusiveObject for PreviousBox {
+        unsafe fn borrow_abi_mut<'a>(object: ptr::NonNull<core::ffi::c_void>) -> Result<&'a mut Self, NcStatus> {
+            // SAFETY: The caller supplies exclusive access to this exact box.
+            Ok(unsafe { __ComBoxedInner::<Self>::borrow_mut(object) })
+        }
+    }
+
+    /// Switches the inline provider only after discovery has accepted it.
+    #[com_object(persist = "proof.BoxSubstitution")]
+    struct BoxSubstitution {
+        child: ComBox<IUnknown>,
+        #[com_persist(skip)]
+        emitted: Cell<bool>,
+    }
+
+    impl WriteFixture for BoxSubstitution {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            if !self.emitted.replace(true) {
+                return IPersistable::write(self, writer).into_result();
+            }
+            // SAFETY: PreviousBox supplies only tables for this exclusive storage.
+            let replacement = unsafe { __ComBoxedInner::into_exclusive::<IUnknown>(PreviousBox) };
+            let mut writer = ObjectWriter::new(writer);
+            writer.write_record(1)?;
+            writer.write_field("child", &replacement)
+        }
+    }
+
+    #[test]
+    fn emission_rejects_a_substituted_inline_box_with_a_stale_signature() {
+        let runtime = crate::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<ManualWriter<BoxSubstitution, false>>().unwrap();
+        registry.register_box::<BoxWithFacet>().unwrap();
+        assert_eq!(PreviousBox::com_typeid(), BoxWithFacet::com_typeid());
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory, Limits::default());
+            let root = ComArc::<IUnknown>::new(ManualWriter::<_, false>(BoxSubstitution {
+                child: ComBox::new(BoxWithFacet {}),
+                emitted: Cell::new(false),
+            }));
+            assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(neocogi_com::NC_E_ABI_VERSION));
         }
     }
 

@@ -1635,9 +1635,13 @@ returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
 
 Each registered reader agrees to supply the current class GUID and the exact
 set of signed interfaces in its admitted class table. Save checks the same
-catalog for each live class against its current reader. Restore checks the
-returned owner after checked raw adoption and before admitting it to the private
-graph. A load alias checks the reader's current class. Equivalent catalogs can
+catalog against the current reader once per distinct shared allocation.
+The retained owner keeps that immutable catalog live through emission.
+A class GUID alone cannot establish agreement for another allocation.
+Each inline box presented by a writer is checked on both passes.
+Restore checks the returned owner after checked raw adoption and before
+admitting it to the private graph. A load alias checks the reader's current
+class. Equivalent catalogs can
 use different table addresses and orders. An unexpected current class GUID
 returns `NC_E_INVALID_ARG`. The host checks required IID and digest pairs in
 registered order and returns `NC_E_NOINTERFACE` for a missing IID or

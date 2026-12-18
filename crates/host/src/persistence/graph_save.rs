@@ -322,8 +322,9 @@ impl Save<'_, '_> {
     }
 
     /// Keeps one strong credit for the allocation. The host calls its writer
-    /// later, after the scope that supplied this borrow has ended.
-    fn schedule_arc(&mut self, source: SharedBorrow<'_, IUnknown>) -> Result<Index, NcStatus> {
+    /// later, after the scope that supplied this borrow has ended. Only the
+    /// root has already passed class validation and admission before discovery.
+    fn schedule_arc(&mut self, source: SharedBorrow<'_, IUnknown>, root_class: Option<TypeId>) -> Result<Index, NcStatus> {
         let key = source.allocation_key();
         let graph = self.discovery_graph();
         let previous = graph.by_address.get(&key).copied();
@@ -338,7 +339,10 @@ impl Save<'_, '_> {
         self.budget.container(count, 0, 0)?;
         self.budget.object()?;
         self.charge_definition()?;
-        let class = self.class(source.type_info(), false)?;
+        let class = match root_class {
+            Some(class) => class,
+            None => self.class(source.type_info(), false)?,
+        };
         let owner = source.try_retain()?;
         let graph = self.discovery_graph();
         let entry = Entry::Queued(Retained { owner, class });
@@ -378,7 +382,7 @@ impl Save<'_, '_> {
 
     /// Completes the root and shared definitions in postorder without nesting
     /// independently owned provider calls. The stack contains only returned writers.
-    fn discover(&mut self, root: &SaveRoot<'_>) -> Result<RootPlan, NcStatus> {
+    fn discover(&mut self, root: &SaveRoot<'_>, root_class: TypeId) -> Result<RootPlan, NcStatus> {
         let limits = self.budget.paths();
         let mut stack = Vec::new();
         let frame = match root {
@@ -386,7 +390,7 @@ impl Save<'_, '_> {
                 self.budget.reference()?;
                 self.budget.value()?; // root variant
                 self.charge_guid(3, 1)?;
-                let index = self.schedule_arc(root.project()?)?;
+                let index = self.schedule_arc(root.project()?, Some(root_class))?;
                 stack.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
                 self.shared_frame(index, limits)?
             }
@@ -759,7 +763,7 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
                 let available = this.enclosing.for_child(aggregate_depth)?;
                 match &this.save.phase {
                     Phase::Discover { .. } => {
-                        let index = this.save.schedule_arc(source)?;
+                        let index = this.save.schedule_arc(source, None)?;
                         this.dependencies.arc(index, available)?;
                         this.reference(0, "ArcRef", index.id())
                     }
@@ -815,9 +819,27 @@ enum RootPlan {
     Box(Body),
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Isolates the observation from saves running on other test workers.
+    static SHARED_VALIDATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts class checks performed during one synchronous test save.
+#[cfg(test)]
+pub(super) fn count_shared_validations<T>(save: impl FnOnce() -> T) -> (T, usize) {
+    let before = SHARED_VALIDATIONS.get();
+    let result = save();
+    (result, SHARED_VALIDATIONS.get() - before)
+}
+
 /// Checks the reader for the class named by the live allocation's metadata.
 /// Callers obtain the metadata from a live admitted shared or boxed owning borrow.
 fn validate_class(registry: &ConstructorRegistry, info: &neocogi_com_sdk::lifetime::NcObjectTypeInfo, boxed: bool) -> Result<TypeId, NcStatus> {
+    #[cfg(test)]
+    if !boxed {
+        SHARED_VALIDATIONS.set(SHARED_VALIDATIONS.get() + 1);
+    }
     // SAFETY: The owning borrow keeps its extended class table and catalog live.
     let class = TypeId {
         guid: unsafe { info.class_table() }.type_id,
@@ -862,7 +884,7 @@ pub(crate) fn save(
         phase: Phase::Discover { graph: &mut graph, max_classes },
         budget: discovery_budget,
     }
-    .discover(&root)?;
+    .discover(&root, class)?;
     if graph.entries.len() != graph.order.len() {
         // Discovery has drained its stack. Any remaining slot is weak-only.
         return Err(NC_E_INVALID_ARG);
@@ -922,9 +944,8 @@ fn emit(
             unreachable!("postorder entry")
         };
         let source = SharedBorrow::from_arc(&retained.owner);
-        if emission.class(source.type_info(), false)? != retained.class {
-            return Err(NC_E_INVALID_ARG);
-        }
+        // The retained owner pins the same allocation and immutable catalog
+        // admitted during discovery. Its writer and references remain live inputs.
         emission.begin_definition(index, retained.class)?;
         let limits = emission.budget.paths();
         let mut dependencies = Dependencies {
