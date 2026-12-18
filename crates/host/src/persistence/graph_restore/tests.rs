@@ -166,6 +166,7 @@ enum Scenario {
     UnusedType,
     Alias { list_current: bool },
     ForwardArc,
+    EarlierRoot,
     MissingWeak,
     BoxedRootWithExtra,
 }
@@ -233,6 +234,8 @@ impl Document {
         }
         if matches!(self.scenario, Scenario::BoxedRootWithExtra) {
             inline_box(out, index(boxed), 42)
+        } else if matches!(self.scenario, Scenario::EarlierRoot) {
+            reference(out, 0, "ArcRef", LEAF_ID)
         } else {
             reference(out, 0, "ArcRef", ROOT_ID)
         }
@@ -405,6 +408,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         for (scenario, status, created) in [
             (Scenario::UnknownType, NC_E_NOT_FOUND, 0),
             (Scenario::ForwardArc, NC_E_INVALID_ARG, 0),
+            (Scenario::EarlierRoot, NC_E_INVALID_ARG, 0),
             (Scenario::MissingWeak, NC_E_INVALID_ARG, 0),
         ] {
             CONSTRUCTIONS.store(0, Ordering::Relaxed);
@@ -915,6 +919,149 @@ mod class_catalog {
         fn drop(&mut self) {
             // SAFETY: This context owns the live registry and has no active calls.
             unsafe { (self.0.destroy_context)(self.1) };
+        }
+    }
+
+    /// Both assignments target the last and only definition.
+    #[com_object(persist = "proof.SelfLinks")]
+    struct SelfLinks {
+        first: WeakSlot<IUnknown>,
+        last: WeakSlot<IUnknown>,
+    }
+
+    thread_local! {
+        /// Test-local outcome of the final assignment and its balanced retain probe.
+        static REFUSE_LAST: Cell<bool> = const { Cell::new(false) };
+        static REMAINING: Cell<u32> = const { Cell::new(0) };
+        /// Number of bound fields at destruction, including on private rollback.
+        static DROPPED_LINKS: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    impl Drop for SelfLinks {
+        fn drop(&mut self) {
+            DROPPED_LINKS.set(Some(usize::from(self.first.get().is_some()) + usize::from(self.last.get().is_some())));
+        }
+    }
+
+    /// Shares the final field with its constructor until weak binding finishes.
+    #[com_object(IWeakAssignment)]
+    struct LastAssignment {
+        slot: WeakSlot<IUnknown>,
+    }
+
+    impl IWeakAssignment for LastAssignment {
+        fn assign(&self, target: SharedBorrow<'_, IUnknown>) -> ComResult<(), NcStatus> {
+            ComResult::from_fn(|| {
+                let probe = target.try_retain()?;
+                // SAFETY: Release only the independent credit just acquired.
+                REMAINING.set(unsafe { neocogi_com_sdk::testing::release_shared(probe.into_raw()) });
+                if REFUSE_LAST.get() {
+                    return Err(NC_E_CLOSED);
+                }
+                self.slot.set_once(target.try_downgrade()?)
+            })
+        }
+    }
+
+    /// Installs an observable final assignment using the native reader contract.
+    unsafe extern "C" fn read_self_links(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
+        let read = || -> Result<ComArc<IUnknown>, NcStatus> {
+            // SAFETY: The host supplies an exclusive reader for this constructor call.
+            let mut reader = unsafe { ComMut::try_from_raw(source) }?;
+            let first = {
+                let mut fields = ObjectReader::new(reader.as_com_mut());
+                fields.read_record(2)?;
+                fields.read_field("first")?
+            };
+            if !reader.field(text("last")).into_result()? {
+                return Err(NC_E_INVALID_ARG);
+            }
+            let last = WeakSlot::try_new(None)?;
+            let assignment = ComArc::<IWeakAssignmentAbi>::try_new(LastAssignment { slot: last.try_clone()? })?;
+            reader.enter_value().into_result()?;
+            reader.read_weak_into(SharedBorrow::from_arc(&assignment)).into_result()?;
+            reader.leave_value().into_result()?;
+            ComArc::try_new(SelfLinks { first, last })
+        };
+        match read() {
+            Ok(owner) => {
+                // SAFETY: The host provides one writable result for the transferred owner.
+                unsafe { out.write(owner.into_raw()) };
+                NC_OK
+            }
+            Err(status) => status,
+        }
+    }
+
+    /// An isolated shared root has only its definition credit through the final
+    /// assignment. Publication waits for success, including for self-references.
+    #[test]
+    fn shared_root_moves_only_after_the_final_weak_assignment() {
+        let runtime = crate::initialize_runtime();
+        let mut source = ObjectFactoryRegistry::new(&runtime).unwrap();
+        source.register_arc::<SelfLinks>().unwrap();
+        let first = WeakSlot::try_new(None).unwrap();
+        let owner = ComArc::<IUnknown>::new(SelfLinks {
+            first: first.try_clone().unwrap(),
+            last: first.try_clone().unwrap(),
+        });
+        first.set_once(owner.try_downgrade().unwrap()).unwrap();
+        // SAFETY: The linked service table and its callbacks have process lifetime.
+        let api = unsafe { &*crate::initialize_process().persistence };
+        let mut context = NativeContext(api, ptr::null_mut());
+        let entry = NcArcReadEntry {
+            type_info: __ComSharedInner::<SelfLinks>::type_info(),
+            saved_alias: NcGuid::nil(),
+            input_schema: ptr::null(),
+            input_schema_len: 0,
+            read: Some(read_self_links),
+        };
+        // SAFETY: The context receives the exact reader for this permanent class.
+        unsafe {
+            assert_eq!((api.create_context)(&mut context.1), NC_OK);
+            assert_eq!((api.register_arc)(context.1, &entry), NC_OK);
+        }
+        let limits = NcPersistenceLimits::for_graph(Limits::default(), GraphLimits::default());
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory.try_clone().unwrap(), Limits::default());
+            let bytes = save_arc(&format, &source, &owner, GraphLimits::default()).unwrap();
+            for refuse in [false, true] {
+                REFUSE_LAST.set(refuse);
+                REMAINING.set(0);
+                DROPPED_LINKS.set(None);
+                let mut out = NcRawSharedOwner { view: owner.as_raw() };
+                // SAFETY: All inputs live through restore. The sentinel is a borrowed
+                // copy of a different live object and transfers no credit to the host.
+                let status = unsafe {
+                    (api.restore_arc)(
+                        context.1,
+                        factory.as_raw_shared_borrow(),
+                        NcRawSharedBorrow { view: ComRaw::null() },
+                        bytes.as_ptr(),
+                        bytes.len(),
+                        limits,
+                        &mut out,
+                    )
+                };
+                if refuse {
+                    assert_eq!(status, NC_E_CLOSED);
+                    assert_eq!(out.view, owner.as_raw());
+                    assert_eq!(DROPPED_LINKS.get(), Some(1));
+                } else {
+                    assert_eq!(status, NC_OK);
+                    // SAFETY: Success transferred one root constructed by read_self_links.
+                    let restored = unsafe { neocogi_com_sdk::testing::try_shared_from_raw(out) }.unwrap();
+                    assert_eq!(DROPPED_LINKS.get(), None);
+                    // SAFETY: The exact restored allocation stays live through both reads.
+                    let links = unsafe { SelfLinks::borrow_abi_ref(ptr::NonNull::new(restored.as_raw().object).unwrap()) }.unwrap();
+                    for slot in [&links.first, &links.last] {
+                        assert_eq!(slot.get().unwrap().upgrade().unwrap().unwrap().as_raw(), restored.as_raw());
+                    }
+                    drop(restored);
+                    assert_eq!(DROPPED_LINKS.get(), Some(2));
+                }
+                assert_eq!(REMAINING.get(), 1);
+            }
         }
     }
 

@@ -57,13 +57,13 @@ pub(super) fn rebuild(doc: &Validated<'_>, classes: &[RegisteredObjectType], con
     }
     drop(allocations);
 
-    let root = match doc.root {
-        Root::Arc(index) => RestoredRoot::Arc(graph.owners[index].try_clone()?),
+    let boxed_root = match doc.root {
+        Root::Arc => None,
         Root::Box(index) => {
             let Value::Box(class) = graph.nodes[index].value else {
                 return Err(NC_E_INVALID_ARG);
             };
-            graph.construct(class, index + 1)?
+            Some(graph.construct(class, index + 1)?)
         }
     };
     // Keep every shared target alive until the last assignment has succeeded.
@@ -71,7 +71,9 @@ pub(super) fn rebuild(doc: &Validated<'_>, classes: &[RegisteredObjectType], con
     for pending in graph.pending {
         pending.assignment.assign(SharedBorrow::from_arc(&graph.owners[pending.target])).into_result()?;
     }
-    Ok(root)
+    // A shared root is the final definition. Transfer its existing credit
+    // after the last assignment has finished using the indexed owners.
+    Ok(boxed_root.unwrap_or_else(|| RestoredRoot::Arc(graph.owners.pop().expect("validated shared root is the last definition"))))
 }
 
 impl Rebuild<'_, '_> {

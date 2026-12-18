@@ -31,8 +31,8 @@ pub(crate) enum RestoredRoot {
 /// Owners are addressed by definition number. Inline boxes stay at their field.
 #[derive(Clone, Copy)]
 enum Root {
-    /// The last shared definition.
-    Arc(usize),
+    /// Validation proved the final shared definition is the root.
+    Arc,
     /// Node containing the inline root and its record.
     Box(usize),
 }
@@ -106,7 +106,7 @@ struct Validated<'schema> {
     nodes: Vec<Node<'schema>>,
     /// Validated UTF-8 storage for all text nodes.
     text: Vec<u8>,
-    /// Index of the shared definition or inline node the caller requested.
+    /// The final shared definition or the node containing an inline boxed root.
     root: Root,
 }
 

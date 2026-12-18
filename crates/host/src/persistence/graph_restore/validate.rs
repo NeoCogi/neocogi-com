@@ -237,7 +237,7 @@ impl<'s> Graph<'_, '_, 's> {
                 return Err(NC_E_INVALID_ARG);
             }
             self.owners[index].used = true;
-            Root::Arc(index)
+            Root::Arc
         };
         self.input.leave()?;
         Ok(root)
