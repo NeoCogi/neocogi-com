@@ -86,7 +86,7 @@ cargo test -p xtask --locked
 cargo xtask workspace
 cargo xtask quality
 cargo test --workspace --all-features --locked
-cargo test -p neocogi-com-sdk -p neocogi-com-host --lib --release --locked
+cargo test -p neocogi-com -p neocogi-com-sdk -p neocogi-com-host --lib --release --locked -- --test-threads=1
 cargo xtask msrv
 cargo xtask packages
 cargo xtask compatibility --suite linked

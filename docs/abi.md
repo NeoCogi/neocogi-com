@@ -2028,7 +2028,13 @@ fails, unless the run is cancelled; each failure keeps the job unsuccessful.
 A platform job is not evidence until it actually runs successfully; local Linux
 validation does not imply macOS/Windows execution.
 
-The ordinary COM job also runs facade/runtime library tests in release mode.
+The Linux SDK job runs Core, SDK and host library tests in release mode.
+Select Core directly so Cargo runs its lifetime tests.
+
+```sh
+cargo test -p neocogi-com -p neocogi-com-sdk -p neocogi-com-host --lib --release --locked -- --test-threads=1
+```
+
 Optimized library tests exercise the actual shared count bounds, including the last
 available owner, capped diagnostics, non-unwinding exhaustion, and terminal
 promotion. Generated and native tests exercise explicit credits, exact interface
