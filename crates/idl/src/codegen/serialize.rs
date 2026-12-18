@@ -27,7 +27,7 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
         }
     }
     let name = &input.ident;
-    let options = crate::codegen::deserialize::parse_options(&input.attrs)?;
+    super::deserialize::parse_record_default(&input)?;
     let mut names = PrivateNames::new(quote! { #input #nc });
     let serializer = names.binding("__nc_serializer");
     let body = match &input.data {
@@ -48,9 +48,6 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
             fields(&data.fields, &values, &serializer)
         }
         Data::Enum(data) => {
-            if options.default {
-                return Err(syn::Error::new_spanned(name, "record policies cannot apply to an enum"));
-            }
             let mut arms = Vec::new();
             for (index, variant) in data.variants.iter().enumerate() {
                 let index = index as u32;

@@ -1,0 +1,101 @@
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+ --> integration-tests/ui/serialization_attribute_placement.rs:6:5
+  |
+6 |     #[com_deserialize(rename = "old_gain")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+ --> integration-tests/ui/serialization_attribute_placement.rs:8:5
+  |
+8 |     #[com_deserialize(default)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:13:18
+   |
+13 | struct WriteOnly(#[com_deserialize(default)] bool);
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:17:5
+   |
+17 |     #[r#com_deserialize(default)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:23:5
+   |
+23 |     #[com_deserialize(rename_all = "snake_case")]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:25:9
+   |
+25 |         #[com_deserialize(rename = "samples")]
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:32:5
+   |
+32 |     #[com_deserialize(default)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:34:10
+   |
+34 |     Fast(#[com_deserialize(default)] u8),
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:39:5
+   |
+39 |     #[com_deserialize(rename = "fast")]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only `#[com_deserialize(default)]` on a struct with named fields is supported
+  --> integration-tests/ui/serialization_attribute_placement.rs:40:10
+   |
+40 |     Fast(#[com_deserialize(default)] u8),
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: default requires a struct with named fields
+  --> integration-tests/ui/serialization_attribute_placement.rs:44:19
+   |
+44 | #[com_deserialize(default)]
+   |                   ^^^^^^^
+
+error: default requires a struct with named fields
+  --> integration-tests/ui/serialization_attribute_placement.rs:48:19
+   |
+48 | #[com_deserialize(default)]
+   |                   ^^^^^^^
+
+error: default requires a struct with named fields
+  --> integration-tests/ui/serialization_attribute_placement.rs:52:19
+   |
+52 | #[com_deserialize(default)]
+   |                   ^^^^^^^
+
+error: default requires a struct with named fields
+  --> integration-tests/ui/serialization_attribute_placement.rs:56:19
+   |
+56 | #[com_deserialize(default)]
+   |                   ^^^^^^^
+
+error: duplicate default
+  --> integration-tests/ui/serialization_attribute_placement.rs:63:21
+   |
+63 | #[r#com_deserialize(default)]
+   |                     ^^^^^^^
+
+error: expected `#[com_deserialize(default)]` on a struct with named fields
+  --> integration-tests/ui/serialization_attribute_placement.rs:69:1
+   |
+69 | #[com_deserialize()]
+   | ^^^^^^^^^^^^^^^^^^^^
+
+error: expected `#[com_deserialize(default)]` on a struct with named fields
+  --> integration-tests/ui/serialization_attribute_placement.rs:74:1
+   |
+74 | #[com_deserialize()]
+   | ^^^^^^^^^^^^^^^^^^^^

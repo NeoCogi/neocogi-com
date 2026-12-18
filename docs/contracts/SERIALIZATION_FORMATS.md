@@ -95,8 +95,18 @@ request declared field names using the selected format's
 [field-order rules](#record-field-order). A `false` result means the field is
 absent. Malformed or truncated input returns an error. Completion rejects unknown
 or unconsumed fields. Missing required fields fail construction.
-Explicit default-backed named records retain their `Default` members
-for missing fields; NCB can omit only a trailing suffix because it is positional.
+
+To allow missing fields in a Rust derive, place `#[com_deserialize(default)]`
+once on a struct with named fields. The decoder starts with
+`<Self as Default>::default()` and replaces each field present in the
+document. JSON may omit any field. Positional NCB can omit only a trailing
+suffix. The serializer still writes every field, including values equal to
+their defaults.
+
+Both `ComSerialize` and `ComDeserialize` check this placement independently.
+The helper is invalid on tuple structs, unit structs, enums, variants and
+individual fields, including variant payload fields. The derives reject
+`rename` and `rename_all`. Field and variant names follow their declarations.
 
 A reader selects a representation only inside an entered, unread value.
 Read-side NCB checks that state before advancing the byte cursor. A pending

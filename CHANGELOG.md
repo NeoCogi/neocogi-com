@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- `ComSerialize` and `ComDeserialize` now reject misplaced
+  `#[com_deserialize(...)]` attributes that previously compiled silently.
+  Use `#[com_deserialize(default)]` on a struct with named fields to supply
+  defaults for missing fields. The raw spelling `#[r#com_deserialize(default)]`
+  now applies the same policy. Field and variant names follow the declaration.
+
 - The built-in serialization plugin returns `NC_E_OUT_OF_MEMORY` when
   allocating its root or a selected format fails. Retry on the same binding
   or root. Direct Rust factory helpers keep their infallible allocation policy.

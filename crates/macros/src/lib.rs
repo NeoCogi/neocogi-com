@@ -14,6 +14,8 @@ use syn::{DeriveInput, ItemStruct, parse_macro_input};
 /// `#[com_deserialize(default)]` retains `Default` values for fields the format
 /// reports absent. JSON looks up named fields, while NCB can omit only a
 /// trailing suffix. Malformed present data is an error.
+/// Place the helper on the struct itself. Fields, variants and their payloads
+/// cannot specify defaults or override their declared names.
 /// IDL records receive their codecs directly from the resolved declaration.
 /// These derives apply to ordinary Rust persistence values.
 #[proc_macro_derive(ComDeserialize, attributes(com_deserialize))]
@@ -27,6 +29,8 @@ pub fn derive_com_deserialize(item: TokenStream) -> TokenStream {
 
 /// Derives field-by-field serialization for owned initialization records and enums.
 /// Supplies counted fields and named, ordinal cases to the selected format.
+/// Validates the same `#[com_deserialize(default)]` placement as `ComDeserialize`.
+/// Defaults affect reading only. Every declared field is written under its own name.
 #[proc_macro_derive(ComSerialize, attributes(com_deserialize))]
 pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
     let input = parse_macro_input!(item as DeriveInput);

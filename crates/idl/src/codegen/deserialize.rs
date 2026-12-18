@@ -11,22 +11,14 @@ use syn::{Attribute, Data, DeriveInput, Fields, Ident, Path, Result};
 
 use crate::codegen::util::{PrivateNames, push_error, validate_no_generics};
 
-/// The sole decoding policy beyond the declared value shape.
-#[derive(Default)]
-pub(crate) struct DeriveOptions {
-    /// Retains Default values for fields the selected format reports absent.
-    pub(crate) default: bool,
-}
-
 /// Expands a local value's format-neutral constructor; live ABI layout is handled separately.
 pub fn expand_derive(input: DeriveInput) -> Result<TokenStream> {
     validate_no_generics(&input.generics, "ComDeserialize derives")?;
-    let options = parse_options(&input.attrs)?;
+    let default = parse_record_default(&input)?;
     let nc = super::sdk_crate_path(None);
     match &input.data {
-        Data::Struct(record) => expand_struct(&input.ident, &record.fields, &nc, options.default),
-        Data::Enum(enumeration) if !options.default => expand_enum(&input.ident, enumeration, &nc),
-        Data::Enum(_) => Err(syn::Error::new_spanned(&input.ident, "default requires a named struct")),
+        Data::Struct(record) => expand_struct(&input.ident, &record.fields, &nc, default),
+        Data::Enum(enumeration) => expand_enum(&input.ident, enumeration, &nc),
         Data::Union(data) => Err(syn::Error::new_spanned(
             data.union_token,
             "ComDeserialize cannot derive safe construction for a union",
@@ -52,6 +44,7 @@ fn implementation(ident: &Ident, nc: &Path, reader: &Ident, names: &PrivateNames
 }
 
 /// Generates ordered construction for native derives and compiler-selected IDL fields.
+/// Both callers admit the default policy only for records with named fields.
 pub fn expand_struct(ident: &Ident, fields: &Fields, nc: &Path, default: bool) -> Result<TokenStream> {
     let mut names = PrivateNames::new(quote! { #ident #fields #nc });
     let reader = names.binding("__nc_reader");
@@ -84,11 +77,10 @@ pub fn expand_struct(ident: &Ident, fields: &Fields, nc: &Path, default: bool) -
             let construct = construction(fields, quote!(Self), &field_reader);
             quote! { #reader.record(#count, |#field_reader| ::core::result::Result::Ok(#construct)) }
         }
-        Fields::Unnamed(_) if !default => {
+        Fields::Unnamed(_) => {
             let construct = construction(fields, quote!(Self), &field_reader);
             quote! { #reader.sequence(|#field_reader| ::core::result::Result::Ok(#construct)) }
         }
-        Fields::Unnamed(_) => return Err(syn::Error::new_spanned(ident, "default requires a named struct")),
         Fields::Unit => return Err(syn::Error::new_spanned(ident, "ComDeserialize requires a named or tuple struct")),
     };
     Ok(implementation(ident, nc, &reader, &names, body))
@@ -173,29 +165,76 @@ pub fn expand_enum(ident: &Ident, data: &syn::DataEnum, nc: &Path) -> Result<Tok
     ))
 }
 
-/// Parses the explicit missing-field default policy for named records.
-/// Field and variant names follow declarations; unsupported renaming policies
-/// cannot silently claim a different persistent schema.
-pub(crate) fn parse_options(attrs: &[Attribute]) -> Result<DeriveOptions> {
-    let mut options = DeriveOptions::default();
+/// Select the same helper as rustc, including its raw identifier spelling.
+fn deserialize_attributes(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
+    attrs
+        .iter()
+        .filter(|attr| attr.path().get_ident().is_some_and(|name| name.unraw() == "com_deserialize"))
+}
+
+/// Both derives register the same helper, so each must validate the whole declaration.
+/// Only the decoder uses the resulting missing-field policy.
+pub(super) fn parse_record_default(input: &DeriveInput) -> Result<bool> {
+    let mut default = false;
     let mut errors = None;
-    for attr in attrs.iter().filter(|attr| attr.path().is_ident("com_deserialize")) {
+    for attr in deserialize_attributes(&input.attrs) {
+        // An empty list succeeds in syn without ever calling the option parser.
+        if matches!(&attr.meta, syn::Meta::List(list) if list.tokens.is_empty()) {
+            push_error(
+                &mut errors,
+                syn::Error::new_spanned(attr, "expected `#[com_deserialize(default)]` on a struct with named fields"),
+            );
+            continue;
+        }
         if let Err(error) = attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("default") {
-                if options.default {
-                    return Err(meta.error("duplicate default"));
-                }
-                options.default = true;
-                Ok(())
-            } else {
-                Err(meta.error("expected default; field names and variant cases follow their declarations"))
+            if !meta.path.is_ident("default") {
+                return Err(meta.error("expected default; field names and variant cases follow their declarations"));
             }
+            if !matches!(&input.data, Data::Struct(record) if matches!(record.fields, Fields::Named(_))) {
+                return Err(meta.error("default requires a struct with named fields"));
+            }
+            if default {
+                return Err(meta.error("duplicate default"));
+            }
+            default = true;
+            Ok(())
         }) {
             push_error(&mut errors, error);
         }
     }
+
+    // Inspect only members of this declaration. A field's type can contain
+    // independent declarations with their own derive attributes.
+    let mut reject_nested = |attrs: &[Attribute]| {
+        for attr in deserialize_attributes(attrs) {
+            push_error(
+                &mut errors,
+                syn::Error::new_spanned(attr, "only `#[com_deserialize(default)]` on a struct with named fields is supported"),
+            );
+        }
+    };
+    match &input.data {
+        Data::Struct(record) => {
+            for field in &record.fields {
+                reject_nested(&field.attrs);
+            }
+        }
+        Data::Enum(data) => {
+            for variant in &data.variants {
+                reject_nested(&variant.attrs);
+                for field in &variant.fields {
+                    reject_nested(&field.attrs);
+                }
+            }
+        }
+        Data::Union(data) => {
+            for field in &data.fields.named {
+                reject_nested(&field.attrs);
+            }
+        }
+    }
     match errors {
         Some(errors) => Err(errors),
-        None => Ok(options),
+        None => Ok(default),
     }
 }

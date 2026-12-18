@@ -23,6 +23,7 @@ fn ui_errors_are_stable() {
     t.pass("integration-tests/ui/interface_inherited_lookup.rs");
     t.compile_fail("integration-tests/ui/interface_wrapper_cannot_outlive_owner.rs");
     t.compile_fail("integration-tests/ui/persistence_retired_policies.rs");
+    t.compile_fail("integration-tests/ui/serialization_attribute_placement.rs");
     t.compile_fail("integration-tests/ui/persistence_packed_record.rs");
 }
 
