@@ -3,6 +3,7 @@
 use super::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use neocogi_com_sdk::{ComResult, ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputBuffer, __ComSharedInner, com_object, guid_from_qualified_name};
+use neocogi_com_sdk::{NcPersistenceApi, NcPersistenceContext};
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter, Persisted,
     WeakSlot, read_arc_for, restore_arc, restore_arc_with_context, restore_box, save_arc, save_box,
@@ -662,12 +663,146 @@ mod string_scratch {
     }
 }
 
+/// Keeps the raw native test context scoped even if an assertion fails.
+struct NativeContext<'a>(&'a NcPersistenceApi, *mut NcPersistenceContext);
+
+impl Drop for NativeContext<'_> {
+    fn drop(&mut self) {
+        // SAFETY: This context owns the live registry and has no active calls.
+        unsafe { (self.0.destroy_context)(self.1) };
+    }
+}
+
+mod failure_reports {
+    use super::*;
+    use std::{cell::Cell, ptr};
+    use neocogi_com_sdk::{NC_E_CLOSED, NC_OK, NcPersistenceLimits, NcRawSharedBorrow};
+
+    // The native constructor has no fixture instance. Its synchronous call and
+    // the writer on this test thread share the input and record the actual
+    // method replies so assertions run outside both native callbacks.
+    thread_local! {
+        static REPORT: Cell<(NcStatus, NcCopyFromBufferOffset<'static, u8>)> =
+            const { Cell::new((NC_OK, NcCopyFromBufferOffset::new(0, b""))) };
+        static REPLIES: Cell<Option<[Result<(), NcStatus>; 3]>> = const { Cell::new(None) };
+    }
+
+    /// The ordinary writer produces a valid empty record for the restore test.
+    #[com_object(persist = "proof.FailureReport")]
+    struct Reporting;
+
+    /// Follow the first report with malformed and valid text to check error precedence.
+    fn report(mut fail: impl FnMut(NcStatus, NcCopyFromBufferOffset<'static, u8>) -> ComResult<(), NcStatus>) {
+        let (status, message) = REPORT.get();
+        REPLIES.set(Some([
+            fail(status, message).into_result(),
+            fail(NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset::new(0, b"\xff")).into_result(),
+            fail(NC_E_NOT_FOUND, text("later")).into_result(),
+        ]));
+    }
+
+    impl WriteFixture for Reporting {
+        fn write_fixture(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            report(|status, message| writer.fail(status, message));
+            // The host must prefer the recorded failure over this provider result.
+            Err(NC_E_NOT_FOUND)
+        }
+    }
+
+    /// Reject construction with a different status after reporting through the reader.
+    ///
+    /// # Safety
+    /// The host lends a live exclusive object reader. Failure transfers no owner.
+    unsafe extern "C" fn read(source: ComRaw<IObjectReaderAbi>, _: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
+        // SAFETY: The registered callback borrows the exact reader for this call only.
+        let mut reader = match unsafe { ComMut::try_from_raw(source) } {
+            Ok(reader) => reader,
+            Err(status) => return status,
+        };
+        report(|status, message| reader.fail(status, message));
+        NC_E_NOT_FOUND
+    }
+
+    #[test]
+    fn scoped_failure_reports_validate_text_and_keep_the_first_status() {
+        let runtime = crate::initialize_runtime();
+        let mut source = ObjectFactoryRegistry::new(&runtime).unwrap();
+        source.register_arc::<Reporting>().unwrap();
+        let original = ComArc::<IUnknown>::new(Reporting);
+        let reporting = ComArc::<IUnknown>::new(ManualWriter(Reporting));
+
+        // SAFETY: The linked host retains its immutable service table for process life.
+        let api = unsafe { &*crate::initialize_process().persistence };
+        let mut context = NativeContext(api, ptr::null_mut());
+        let entry = NcArcReadEntry {
+            type_info: __ComSharedInner::<Reporting>::type_info(),
+            saved_alias: NcGuid::nil(),
+            input_schema: ptr::null(),
+            input_schema_len: 0,
+            read: Some(read),
+        };
+        // SAFETY: The context has a unique writable slot and the linked class
+        // and its reader live for the complete registration.
+        unsafe {
+            assert_eq!((api.create_context)(&mut context.1), NC_OK);
+            assert_eq!((api.register_arc)(context.1, &entry), NC_OK);
+        }
+        // The string payload budget excludes diagnostics.
+        let graph = GraphLimits {
+            decoded_text_bytes: 0,
+            ..GraphLimits::default()
+        };
+        let limits = NcPersistenceLimits::for_graph(Limits::default(), graph);
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory.try_clone().unwrap(), Limits::default());
+            let bytes = save_arc(&format, &source, &original, graph).unwrap();
+            let writer = format.serializer().unwrap();
+            let sentinel = writer.query_ref::<ISerializationOutputAbi>().unwrap().as_raw();
+            for (status, offset, data, expected) in [
+                (NC_E_CLOSED, 0, b"text".as_slice(), NC_E_CLOSED),
+                (NC_E_CLOSED, 0, "fermé".as_bytes(), NC_E_CLOSED),
+                (NC_E_CLOSED, 0, b"", NC_E_CLOSED),
+                (NC_E_CLOSED, 0, b"\xff", NC_E_INVALID_ARG),
+                (NC_E_CLOSED, 1, b"text", NC_E_INVALID_ARG),
+                (NC_E_CLOSED, 1, b"", NC_E_INVALID_ARG),
+                (NC_OK, 0, b"text", NC_E_INVALID_ARG),
+                (NcStatus::from_code(1), 0, b"text", NC_E_INVALID_ARG),
+            ] {
+                REPORT.set((status, NcCopyFromBufferOffset::new(offset, data)));
+                let mut output = sentinel;
+                let mut owner = NcRawSharedOwner { view: original.as_raw() };
+                // SAFETY: The registry, format and shared root live through save.
+                // Both output slots contain borrowed sentinels and transfer no credit.
+                let saved = unsafe { (api.save_arc)(context.1, factory.as_raw_shared_borrow(), reporting.as_raw_shared_borrow(), limits, &mut output) };
+                let writer_replies = REPLIES.take();
+                // SAFETY: The registry, format and complete input outlive restore.
+                // The optional construction context is absent.
+                let restored = unsafe {
+                    (api.restore_arc)(
+                        context.1,
+                        factory.as_raw_shared_borrow(),
+                        NcRawSharedBorrow::null(),
+                        bytes.as_ptr(),
+                        bytes.len(),
+                        limits,
+                        &mut owner,
+                    )
+                };
+                let reader_replies = REPLIES.take();
+                assert_eq!(output, sentinel);
+                assert_eq!(owner.view, original.as_raw());
+                assert_eq!((saved, restored), (expected, expected), "{status:?}, offset {offset}, bytes {data:?}");
+                assert_eq!(writer_replies, Some([Err(expected); 3]));
+                assert_eq!(reader_replies, Some([Err(expected); 3]));
+            }
+        }
+    }
+}
+
 mod class_catalog {
     use super::*;
     use std::{cell::Cell, ptr};
-    use neocogi_com_sdk::{
-        NC_E_CLOSED, NC_E_NOINTERFACE, NC_OK, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcRawSharedBorrow, __ComBoxedInner, __ComSharedInner,
-    };
+    use neocogi_com_sdk::{NC_E_CLOSED, NC_E_NOINTERFACE, NC_OK, NcPersistenceLimits, NcRawSharedBorrow, __ComBoxedInner, __ComSharedInner};
     use neocogi_com_sdk::persistence::{IWeakAssignment, IWeakAssignmentVtblFor};
 
     /// Native result offered by a reader with either a complete or failed body.
@@ -1033,16 +1168,6 @@ mod class_catalog {
                 NC_OK
             }
             Err(status) => status,
-        }
-    }
-
-    /// Keeps the raw native test context scoped even if an assertion fails.
-    struct NativeContext<'a>(&'a NcPersistenceApi, *mut NcPersistenceContext);
-
-    impl Drop for NativeContext<'_> {
-        fn drop(&mut self) {
-            // SAFETY: This context owns the live registry and has no active calls.
-            unsafe { (self.0.destroy_context)(self.1) };
         }
     }
 

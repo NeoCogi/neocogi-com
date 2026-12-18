@@ -305,6 +305,8 @@ keeps its negative status when it is the first failure. A nonnegative report nor
 returns its status. A failed session returns its first recorded status, and a
 finished session rejects a failure report with `NC_E_INVALID_ARG`. The active
 session records `NC_E_INVALID_ARG` for invalid UTF-8 or a nonzero text offset.
+The [scoped object writer and reader](../../crates/host/PERSISTENCE.md#reporting-a-failure)
+apply the same checks and retain only the first failure status.
 Raw buffer admission precedes implementation entry. Restore discards a failed source
 without requesting implementation diagnostics.
 

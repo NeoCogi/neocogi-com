@@ -388,8 +388,13 @@ impl IDeserializer for Reader<'_, '_, '_> {
         })
     }
 
-    fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
-        self.attempt(|_| Err(status)).into()
+    /// Validate the inherited diagnostic inside the active scope. Only the status survives.
+    fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> ComResult<(), NcStatus> {
+        self.attempt(|_| {
+            checked_text(message)?;
+            Err(status)
+        })
+        .into()
     }
 
     fn finish(&mut self) -> ComResult<(), NcStatus> {

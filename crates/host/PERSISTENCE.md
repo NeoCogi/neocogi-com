@@ -346,6 +346,21 @@ succeed. On failure, the host releases every owner acquired by the operation
 and returns the original error. A native output slot stays untouched on
 failure.
 
+## Reporting a failure
+
+`IObjectWriter` and `IObjectReader` inherit the [format failure
+rules](../../docs/contracts/SERIALIZATION_FORMATS.md#failure-diagnostics).
+Call `fail(status, message)` with a negative status and a complete UTF-8
+message at offset zero. An empty message is valid. On an active scope,
+invalid UTF-8, a nonzero offset or a nonnegative status causes the host to
+record and return `NC_E_INVALID_ARG`.
+
+The host validates the borrowed message without copying it or charging the
+graph's decoded text budget. It retains only the first failure status.
+Subsequent reports return that status even if their messages are malformed.
+For example, a valid `NC_E_CLOSED` report followed by invalid UTF-8 leaves
+the scope failed with `NC_E_CLOSED`.
+
 ## Resource limits
 
 The caller chooses codec limits for bytes, values, container counts and

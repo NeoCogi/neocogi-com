@@ -6,6 +6,10 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Graph writers and readers now return `NC_E_INVALID_ARG` when the first
+  `fail` report has invalid UTF-8 or a nonzero message offset. Later
+  reports preserve the first error, as in standalone format sessions.
+
 - **ABI v4 WIP** removes `json-graph` and the optional
   `ISerializationSequenceAssembly` vtable. Use `json` or `json::factory()`
   for both values and object graphs. Graph saves already write counted
