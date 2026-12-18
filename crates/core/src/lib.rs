@@ -96,8 +96,8 @@ extern crate std;
 
 pub use abi::{AbiPlainValue, AbiType};
 pub use value::{
-    encode_inline, decode_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption, ValueOptionPayload, ValueResult,
-    ValueResultPayload, ValueSlice, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
+    encode_inline, decode_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption,
+    ValueOptionPayload, ValueResult, ValueResultPayload, ValueSlice, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]
 pub use value::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_buffer};
@@ -157,6 +157,4 @@ pub use plugin_descriptor::{
 pub use value_buffer::{EncodedInput, DecodedInput};
 
 #[doc(hidden)]
-pub use scoped_result::{
-    NcScopedCallback, __NcScopedCall, __NcScopedCallbackState, __NcScopedCompletion, __nc_run_scoped_callback, __nc_scoped_implementation,
-};
+pub use scoped_result::{NcScopedCallback, __NcScopedCall, __NcScopedCallbackState, __NcScopedCompletion, __nc_run_scoped_callback, __nc_scoped_implementation};

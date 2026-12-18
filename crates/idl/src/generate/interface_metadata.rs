@@ -17,7 +17,11 @@ pub(super) struct InterfaceName<'a> {
 
 impl<'a> From<&'a DeclarationIdentity> for InterfaceName<'a> {
     fn from(value: &'a DeclarationIdentity) -> Self {
-        Self { iid: value.id, signature: &value.abi_signature, qualified_name: &value.qualified_name }
+        Self {
+            iid: value.id,
+            signature: &value.abi_signature,
+            qualified_name: &value.qualified_name,
+        }
     }
 }
 
@@ -35,7 +39,11 @@ pub(super) fn intrinsic(name: &NamedType) -> Option<InterfaceName<'static>> {
     let (qualified_name, identity) = crate::resolve::builtin_object_metadata(name)?;
     // SAFETY: The three intrinsic signatures are complete static core constants.
     let signature = unsafe { identity.abi_signature.as_digest() }.expect("complete intrinsic interface signature");
-    Some(InterfaceName { iid: identity.iid, signature, qualified_name })
+    Some(InterfaceName {
+        iid: identity.iid,
+        signature,
+        qualified_name,
+    })
 }
 
 /// Selects the callable identity of an already bound interface payload.

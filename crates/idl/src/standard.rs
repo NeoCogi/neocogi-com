@@ -70,7 +70,11 @@ pub(crate) fn is_reserved_module(name: &str) -> bool {
 
 /// Reports an authored claim on a compiler-owned module.
 pub(crate) fn reserved_owner_diagnostic(module: &str) -> crate::Diagnostic {
-    let owner = if module == BUILTINS_MODULE { "compiler's interface bounds" } else { "bundled IDL library" };
+    let owner = if module == BUILTINS_MODULE {
+        "compiler's interface bounds"
+    } else {
+        "bundled IDL library"
+    };
     crate::Diagnostic::new("EIDL067", format!("{module} is reserved for the {owner}"))
 }
 

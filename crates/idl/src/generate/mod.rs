@@ -498,7 +498,11 @@ fn generate_interface_metadata<'a>(
     let identity = interface_metadata::identity(nc, declaration_identity);
     let chain = ancestry.iter().map(|row| interface_metadata::identity(nc, row.identity));
     let rust_abi = Literal::string(&public_rust_path(graph, module, &abi_name)?);
-    let root = ResolvedDeclaration { module, declaration, identity: declaration_identity };
+    let root = ResolvedDeclaration {
+        module,
+        declaration,
+        identity: declaration_identity,
+    };
     let mut methods = Vec::new();
     for owner in method_metadata::declaring_interfaces(graph, root)? {
         let DeclarationKind::Interface(interface) = &owner.declaration.kind else {

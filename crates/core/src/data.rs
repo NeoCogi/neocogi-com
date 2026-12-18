@@ -66,8 +66,10 @@ pub struct INcBytesVTable {
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcBytesAbi {
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
-    const INTERFACE_ID: NcInterfaceId =
-        NcInterfaceId::new(guid_from_qualified_name(QUALIFIED_NAME_INC_BYTES), NcAbiDigest::from_static(&INC_BYTES_SIGNATURE_BYTES));
+    const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
+        guid_from_qualified_name(QUALIFIED_NAME_INC_BYTES),
+        NcAbiDigest::from_static(&INC_BYTES_SIGNATURE_BYTES),
+    );
 
     type VTable = INcBytesVTable;
 }
@@ -126,8 +128,10 @@ pub struct INcStringVTable {
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcStringAbi {
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
-    const INTERFACE_ID: NcInterfaceId =
-        NcInterfaceId::new(guid_from_qualified_name(QUALIFIED_NAME_INC_STRING), NcAbiDigest::from_static(&INC_STRING_SIGNATURE_BYTES));
+    const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
+        guid_from_qualified_name(QUALIFIED_NAME_INC_STRING),
+        NcAbiDigest::from_static(&INC_STRING_SIGNATURE_BYTES),
+    );
 
     type VTable = INcStringVTable;
 }

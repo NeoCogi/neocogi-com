@@ -38,7 +38,18 @@ impl ScalarType {
     /// Recognizes an exact, case-sensitive built-in NCIDL scalar name.
     pub fn from_name(name: &str) -> Option<Self> {
         [
-            Self::Bool, Self::I8, Self::I16, Self::I32, Self::I64, Self::U8, Self::U16, Self::U32, Self::U64, Self::F32, Self::F64, Self::Guid,
+            Self::Bool,
+            Self::I8,
+            Self::I16,
+            Self::I32,
+            Self::I64,
+            Self::U8,
+            Self::U16,
+            Self::U32,
+            Self::U64,
+            Self::F32,
+            Self::F64,
+            Self::Guid,
             Self::Status,
         ]
         .into_iter()

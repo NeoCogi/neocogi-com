@@ -424,10 +424,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             if method == "borrow_optional" {
                 let syn::Type::Path(path) = &ty else { panic!("tagged input struct") };
                 let ident = &path.path.segments.last().unwrap().ident;
-                let carrier = file.items.iter().find_map(|item| match item {
-                    syn::Item::Struct(value) if value.ident == *ident => Some(value),
-                    _ => None,
-                }).expect("generated tagged carrier");
+                let carrier = file
+                    .items
+                    .iter()
+                    .find_map(|item| match item {
+                        syn::Item::Struct(value) if value.ident == *ident => Some(value),
+                        _ => None,
+                    })
+                    .expect("generated tagged carrier");
                 assert_eq!(carrier.fields.iter().next().unwrap().ty, syn::parse_quote!(::core::primitive::i64));
                 assert!(docs.contains("variant tag and its initialized fields"));
             }
@@ -458,10 +462,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         if method == "optional_shared" {
             let syn::Type::Path(path) = &*out.elem else { panic!("tagged output struct") };
             let ident = &path.path.segments.last().unwrap().ident;
-            let carrier = file.items.iter().find_map(|item| match item {
-                syn::Item::Struct(value) if value.ident == *ident => Some(value),
-                _ => None,
-            }).expect("generated tagged carrier");
+            let carrier = file
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    syn::Item::Struct(value) if value.ident == *ident => Some(value),
+                    _ => None,
+                })
+                .expect("generated tagged carrier");
             assert_eq!(carrier.fields.iter().next().unwrap().ty, syn::parse_quote!(::core::primitive::i64));
         }
         if method == "weak_shared" {

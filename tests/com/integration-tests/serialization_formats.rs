@@ -299,7 +299,11 @@ impl ISerializer for JsonWriter {
             self.state = if fields == 0 {
                 JsonWrite::Complete(Value::Object(serde_json::Map::new()))
             } else {
-                JsonWrite::Record { expected: fields, fields: BTreeMap::new(), selected: None }
+                JsonWrite::Record {
+                    expected: fields,
+                    fields: BTreeMap::new(),
+                    selected: None,
+                }
             };
             ComResult::Ok(())
         } else {

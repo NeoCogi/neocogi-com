@@ -132,7 +132,12 @@ fn unused_scoped_templates_reject_impossible_result_shapes() {
         assert_eq!(diagnostic.code, "EIDL062", "{error}");
         assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 4);
-        assert!(error.to_string().contains("IUnused::get result: #[scoped] requires an enum with a borrowed interface case"), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("IUnused::get result: #[scoped] requires an enum with a borrowed interface case"),
+            "{error}"
+        );
     }
 }
 
@@ -225,38 +230,26 @@ fn standard_optional_root_uses_directional_passing() {
         ]
     );
     assert!(matches!(receive.parameters[2].payload(), IdlType::Named(_)));
-    assert_eq!(
-        receive.return_passing().unwrap(),
-        ReturnPassing::Unit
-    );
+    assert_eq!(receive.return_passing().unwrap(), ReturnPassing::Unit);
     assert_eq!(echo.parameters[0].passing().unwrap(), ParameterPassing::Copied);
     assert_eq!(echo.return_passing().unwrap(), ReturnPassing::Copied);
-    assert_eq!(
-        child.return_passing().unwrap(),
-        ReturnPassing::TaggedSharedOwner
-    );
+    assert_eq!(child.return_passing().unwrap(), ReturnPassing::TaggedSharedOwner);
     assert_eq!(
         borrowed.return_passing().unwrap(),
         ReturnPassing::TaggedBorrow { mutable: false, scoped: false }
     );
-    assert_eq!(
-        required.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: false }
-    );
-    assert_eq!(
-        required_edit.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: true }
-    );
+    assert_eq!(required.return_passing().unwrap(), ReturnPassing::BorrowedResult { mutable: false });
+    assert_eq!(required_edit.return_passing().unwrap(), ReturnPassing::BorrowedResult { mutable: true });
     assert_eq!(
         optional_edit.return_passing().unwrap(),
         ReturnPassing::TaggedBorrow { mutable: true, scoped: false }
     );
     assert_eq!(visit.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: false, scoped: true });
-    assert_eq!(visit_edit.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: true, scoped: true });
     assert_eq!(
-        cursor.return_passing().unwrap(),
-        ReturnPassing::Copied
+        visit_edit.return_passing().unwrap(),
+        ReturnPassing::TaggedBorrow { mutable: true, scoped: true }
     );
+    assert_eq!(cursor.return_passing().unwrap(), ReturnPassing::Copied);
     assert_eq!(
         graph
             .module("proof.borrows")
@@ -400,7 +393,10 @@ fn wrapped_generic_borrows_require_owned_value_fields() {
         let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
             panic!("expected an ownership diagnostic: {source}");
         };
-        let diagnostic = error.diagnostics.iter().find(|diagnostic| diagnostic.message.contains("requires an owned field"))
+        let diagnostic = error
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.message.contains("requires an owned field"))
             .unwrap_or_else(|| panic!("{source}: {error}"));
         assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 5);
@@ -414,7 +410,12 @@ fn wrapped_generic_borrows_require_owned_value_fields() {
         "interface IBorrow {} enum Borrow<T> { Present(&IBorrow) }
          interface IUse { fn get(&self) -> Borrow<&IBorrow>; }",
     ] {
-        assert!(resolve(callable_phantom).unwrap_err().to_string().contains("requires an owned field type argument"));
+        assert!(
+            resolve(callable_phantom)
+                .unwrap_err()
+                .to_string()
+                .contains("requires an owned field type argument")
+        );
     }
     let boxed = "interface IBorrow {} struct Phantom<T> { n: u32 }
         struct Use { field: Phantom<ComOption<ComBox<IBorrow>>> }";
@@ -427,7 +428,9 @@ fn wrapped_generic_borrows_require_owned_value_fields() {
 fn tagged_owner_field_errors_do_not_hide_other_invalid_methods() {
     let source = "interface IItem {} enum Mixed { Owner(ComArc<IItem>), Text(String) }
         interface IService { fn get(&self) -> Mixed; fn again(&self) -> Mixed; fn other(&self) -> String; }";
-    let ModuleGraphError::Resolution(error) = resolve(source).unwrap_err() else { panic!("expected slot errors") };
+    let ModuleGraphError::Resolution(error) = resolve(source).unwrap_err() else {
+        panic!("expected slot errors")
+    };
     assert_eq!(error.diagnostics.len(), 2, "{error}");
     assert!(error.to_string().contains("has no copied ABI lowering"), "{error}");
     assert!(error.to_string().contains("return ComArc<INcString>"), "{error}");
@@ -437,11 +440,18 @@ fn tagged_owner_field_errors_do_not_hide_other_invalid_methods() {
 #[test]
 fn invalid_tagged_enum_case_preserves_specialization_provenance() {
     for payload in ["&IItem", "ComArc<IItem>"] {
-        let source = format!("interface IItem {{}}
-interface IService {{ fn read(&self) -> ComResult<{payload}, String>; }}");
-        let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else { panic!("invalid enum case") };
+        let source = format!(
+            "interface IItem {{}}
+interface IService {{ fn read(&self) -> ComResult<{payload}, String>; }}"
+        );
+        let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
+            panic!("invalid enum case")
+        };
         let [diagnostic] = error.diagnostics.as_slice() else { panic!("{error}") };
-        assert!(diagnostic.message.contains("ComResult<") && diagnostic.message.contains("has no copied ABI lowering"), "{error}");
+        assert!(
+            diagnostic.message.contains("ComResult<") && diagnostic.message.contains("has no copied ABI lowering"),
+            "{error}"
+        );
         assert!(!diagnostic.message.contains("ComResultInstance"), "{error}");
         assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 2);
@@ -480,10 +490,7 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
         .unwrap();
     let method = &methods(&graph, &instance.name)[0];
     assert_eq!(method.parameters[0].passing().unwrap(), ParameterPassing::TaggedBorrow);
-    assert_eq!(
-        method.return_passing().unwrap(),
-        ReturnPassing::TaggedBorrow { mutable: true, scoped: false }
-    );
+    assert_eq!(method.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: true, scoped: false });
 }
 
 /// Every inherited guarantee survives and each mode has a distinct native digest.
@@ -566,7 +573,8 @@ fn direct_and_tagged_contracts_change_with_imported_threading() {
         resolve_modules(vec![
             parse_module(Path::new("proof/permissions.ncidl"), &borrow).unwrap(),
             parse_module(Path::new("proof/consumer.ncidl"), consumer).unwrap(),
-        ]).unwrap()
+        ])
+        .unwrap()
     };
     let local = graph("");
     let sync = graph(": builtins::Sync");
@@ -611,13 +619,15 @@ fn interface_borrow_cases_follow_their_declared_positions() {
     let declarations = "interface IRead {} interface IEdit {}
         enum View { Read(&IRead), Edit(&mut IEdit), Count(u32) }
         enum WithOwner { View(&IRead), Own(ComArc<IRead>) }";
-    let valid = format!("{declarations}
+    let valid = format!(
+        "{declarations}
         interface IService {{
             fn read(&self, item: View);
             fn result(&mut self) -> View;
             fn result_or_owner(&self) -> WithOwner;
             #[scoped] fn visit(&self) -> View;
-        }}");
+        }}"
+    );
     resolve(&valid).unwrap();
     for invalid in [
         "enum Borrow<T> { View(&str) }",
@@ -632,8 +642,10 @@ fn interface_borrow_cases_follow_their_declared_positions() {
         "interface IService { fn input(&self, input: &[View]); }",
         "struct Data { nested: ComResult<View, u32> }",
     ] {
-        let source = format!("{declarations}
-{invalid}");
+        let source = format!(
+            "{declarations}
+{invalid}"
+        );
         assert!(resolve(&source).is_err(), "{source}");
     }
 }
@@ -667,10 +679,7 @@ fn native_identity_distinguishes_slots_and_enum_data() {
         identities("fn get(&self) -> ComOption<ComArc<INcString>>;"),
         identities("fn get(&self) -> neocogi::lang::ComOption<ComArc<INcString>>;")
     );
-    assert_ne!(
-        identities("fn get(&self) -> u32;").1,
-        identities("fn get(&self) -> ComResult<u32, Status>;").1
-    );
+    assert_ne!(identities("fn get(&self) -> u32;").1, identities("fn get(&self) -> ComResult<u32, Status>;").1);
     let differing = [
         identities("fn get(&self, value: ComBox<INcString>);"),
         identities("fn get(&self, value: &INcString);"),
@@ -694,5 +703,4 @@ fn native_identity_distinguishes_slots_and_enum_data() {
             assert_ne!(differing[first].1, differing[second].1);
         }
     }
-
 }

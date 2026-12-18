@@ -80,8 +80,10 @@ struct EquivalentDerived(core::convert::Infallible, core::marker::PhantomData<*m
 unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for EquivalentDerived {}
 // SAFETY: identity contents, physical table and threading exactly match IDerived.
 unsafe impl neocogi_com_sdk::ComInterface for EquivalentDerived {
-    const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
-        neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(&EQUIVALENT_DERIVED_DIGEST));
+    const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId = neocogi_com_sdk::NcInterfaceId::new(
+        IDerivedAbi::INTERFACE_ID.iid,
+        neocogi_com_sdk::NcAbiDigest::from_static(&EQUIVALENT_DERIVED_DIGEST),
+    );
     type VTable = IDerivedVTable;
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }

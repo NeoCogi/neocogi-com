@@ -180,9 +180,8 @@ fn authored_slice_template_copy_uses_raw_descent() {
         };
         // The parser folds this spelling early. Exercise the internal
         // normalization path by restoring the admitted small raw shape.
-        buffer.methods[0].parameters[0].ty = crate::IdlType::Borrowed(Box::new(
-            crate::IdlType::UnsizedSlice(Box::new(crate::IdlType::Scalar(crate::ScalarType::U8))),
-        ));
+        buffer.methods[0].parameters[0].ty =
+            crate::IdlType::Borrowed(Box::new(crate::IdlType::UnsizedSlice(Box::new(crate::IdlType::Scalar(crate::ScalarType::U8)))));
         let resolve = |descent| crate::resolve::resolve_with_limits(vec![module.clone()], Limits { descent, ..Limits::default() });
         let error = resolve(4).unwrap_err();
         assert!(error.to_string().contains("compiler nesting limit"), "{error}");
@@ -208,7 +207,11 @@ fn reparsing_directory_module_preserves_specializations_and_optional_results() {
     let part = &original.sources()[0];
     assert_eq!(part.module(), "proof.service");
     assert_eq!(part.path(), path.to_str().unwrap());
-    let second = crate::resolve_modules(vec![parse(Path::new(part.path()), part.text()), source("proof/alpha.ncidl", "interface Alpha {}")]).unwrap();
+    let second = crate::resolve_modules(vec![
+        parse(Path::new(part.path()), part.text()),
+        source("proof/alpha.ncidl", "interface Alpha {}"),
+    ])
+    .unwrap();
     let reparsed = second.module("proof.service").unwrap();
     assert_eq!(reparsed.abi_fingerprint, original.abi_fingerprint);
     assert_eq!(reparsed.declaration_identities(), original.declaration_identities());

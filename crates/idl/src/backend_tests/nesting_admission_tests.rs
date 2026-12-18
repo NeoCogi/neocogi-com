@@ -71,13 +71,16 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
     let second = crate::resolve_modules(vec![
         crate::parse_module(Path::new(part.path()), part.text()).unwrap(),
         crate::parse_module(Path::new("proof/alpha.ncidl"), "interface Alpha {}").unwrap(),
-    ]).unwrap();
+    ])
+    .unwrap();
     let consumer = Consumer::new("reparsed-owner");
     let root = consumer.directory.path();
     for (name, graph) in [("provider", first), ("caller", second)] {
         fs::write(root.join(format!("src/{name}.rs")), crate::generate_rust(&graph, "proof.store").unwrap()).unwrap();
     }
-    fs::write(root.join("src/lib.rs"), r#"
+    fs::write(
+        root.join("src/lib.rs"),
+        r#"
         mod provider;
         mod caller;
         use neocogi_com_sdk::{ComArc, ComInterface, ComOption, IUnknown, NcStatus};
@@ -98,9 +101,20 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
             let caller = owner.query::<caller::StoreAbi>().unwrap();
             assert!(matches!(caller.get(), ComOption::None));
         }
-    "#).unwrap();
-    let output = Command::new("cargo").args(["test", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml")).output().unwrap();
-    assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    "#,
+    )
+    .unwrap();
+    let output = Command::new("cargo")
+        .args(["test", "--offline", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(String::from_utf8_lossy(&output.stdout).contains("test optional_call ... ok"));
 }
 
@@ -111,7 +125,11 @@ fn tagged_result_value_and_call_status_round_trip_independently() {
     let parsed = crate::parse_module(Path::new("proof/result_wire.ncidl"), source).unwrap();
     let graph = crate::resolve_modules(vec![parsed]).unwrap();
     let module = graph.module("proof.result_wire").unwrap();
-    let result = module.declarations().iter().find(|declaration| declaration.name.starts_with("ResultInstance")).unwrap();
+    let result = module
+        .declarations()
+        .iter()
+        .find(|declaration| declaration.name.starts_with("ResultInstance"))
+        .unwrap();
     let consumer = Consumer::new("result-value-status");
     let root = consumer.directory.path();
     fs::write(root.join("src/bindings.rs"), crate::generate_rust(&graph, "proof.result_wire").unwrap()).unwrap();
@@ -137,8 +155,17 @@ fn tagged_result_value_and_call_status_round_trip_independently() {
         }
     "#;
     fs::write(root.join("src/lib.rs"), fixture.replace("RESULT_VALUE", &result.name)).unwrap();
-    let output = Command::new("cargo").args(["test", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml")).output().unwrap();
-    assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let output = Command::new("cargo")
+        .args(["test", "--offline", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// Flat field breadth must stay flat in the emitted borrowed-layout proof. Two

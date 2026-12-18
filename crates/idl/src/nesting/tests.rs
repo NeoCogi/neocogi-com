@@ -23,10 +23,7 @@ fn normalized_type_height_preserves_boundaries_for_slices() {
     parse_module(Path::new("proof/limits.ncidl"), &vector(super::TYPE_HEIGHT - 1)).unwrap();
     assert_eq!(source_error(&vector(super::TYPE_HEIGHT)).code, "EIDL068");
     let element = format!("{}u8{}", "Vec<".repeat(super::TYPE_HEIGHT - 2), ">".repeat(super::TYPE_HEIGHT - 2));
-    for wrapper in [
-        format!("&[{element}]"),
-        format!("&mut [{element}]"),
-    ] {
+    for wrapper in [format!("&[{element}]"), format!("&mut [{element}]")] {
         let text = format!("interface Probe {{ fn put(&self, value: {wrapper}); }}");
         parse_module(Path::new("proof/limits.ncidl"), &text).unwrap();
     }

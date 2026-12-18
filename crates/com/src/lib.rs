@@ -189,8 +189,8 @@ mod readme_examples {}
 
 // Recursive value transport is independent of whether a value is used as a message.
 pub use neocogi_com::{
-    ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueCost, ValueArray, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload, ValueSlice,
-    encode_inline, decode_inline, check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
+    ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueCost, ValueArray, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload,
+    ValueSlice, encode_inline, decode_inline, check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]
 pub use neocogi_com::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_buffer};
@@ -202,9 +202,7 @@ pub use neocogi_com::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
 pub use neocogi_com::NcOutputBuffer;
 
 #[doc(hidden)]
-pub use neocogi_com::{
-    NcScopedCallback, __NcScopedCall, __NcScopedCallbackState, __NcScopedCompletion, __nc_run_scoped_callback, __nc_scoped_implementation,
-};
+pub use neocogi_com::{NcScopedCallback, __NcScopedCall, __NcScopedCallbackState, __NcScopedCompletion, __nc_run_scoped_callback, __nc_scoped_implementation};
 
 /// Compile-time physical-prefix witnesses for generated scoped getter helpers.
 #[doc(hidden)]

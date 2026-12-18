@@ -287,8 +287,12 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
             .name
     };
     let probe = closed("Probe");
-    let crate::DeclarationKind::Interface(contract) = &module.declaration_model(probe).unwrap().kind else { panic!("probe interface") };
-    let crate::IdlType::Named(option) = &contract.methods[0].parameters[0].ty else { panic!("copied enum") };
+    let crate::DeclarationKind::Interface(contract) = &module.declaration_model(probe).unwrap().kind else {
+        panic!("probe interface")
+    };
+    let crate::IdlType::Named(option) = &contract.methods[0].parameters[0].ty else {
+        panic!("copied enum")
+    };
     let option = &option.segments[0];
     let fixture = Fixture::new("binding-generic-option", value, value);
     fixture.select("");
@@ -726,10 +730,7 @@ fn imported_declaration_checks_cover_each_lowering_route() {
             "borrowed value",
             "use proof.value::Value; interface Service { fn value(&self, value: &Value); }",
         ),
-        (
-            "read buffer",
-            "use proof.value::Value; interface Service { fn value(&self, value: &[Value]); }",
-        ),
+        ("read buffer", "use proof.value::Value; interface Service { fn value(&self, value: &[Value]); }"),
         (
             "output buffer",
             "use proof.value::Value; interface Service { fn value(&self, value: &mut [Value]); }",

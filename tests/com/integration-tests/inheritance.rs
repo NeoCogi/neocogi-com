@@ -152,7 +152,9 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
 
     // The authored projections follow IUnknown, then the generated persistence facet.
     let (tables, persistence_tables) = <Toggle as ComObject>::VTABLES[1..].split_at(IToggleAbi::INTERFACE_CHAIN.len());
-    let &[persistence_table] = persistence_tables else { panic!("expected one generated persistence table") };
+    let &[persistence_table] = persistence_tables else {
+        panic!("expected one generated persistence table")
+    };
     // SAFETY: The generated catalog entry has a live vtable with a signed identity.
     assert_eq!(unsafe { *(*persistence_table).interface_id }, IPersistableAbi::INTERFACE_ID);
 

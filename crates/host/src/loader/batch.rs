@@ -6,8 +6,8 @@ use std::io::Write;
 use std::path::Path;
 
 use neocogi_com::{
-    NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_DEBUG_TYPE_PLUGIN, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcGuid,
-    NcPluginInfo, NcStatus,
+    NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_DEBUG_TYPE_PLUGIN, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcGuid, NcPluginInfo,
+    NcStatus,
 };
 
 use crate::api::emit_error;
@@ -54,7 +54,9 @@ where
     }
     for input in &inputs {
         let path = input.as_ref();
-        let text = path.to_str().unwrap_or_else(|| abort_load(format_args!("path is not valid UTF-8: {}", path.display())));
+        let text = path
+            .to_str()
+            .unwrap_or_else(|| abort_load(format_args!("path is not valid UTF-8: {}", path.display())));
         if text.is_empty() {
             abort_load(NC_E_INVALID_ARG);
         }

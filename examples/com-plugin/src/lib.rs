@@ -12,13 +12,10 @@ use neocogi_com_sdk::{
     ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef, NcRawSharedOwner, NcStatus,
     SharedBorrow, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
 };
-use neocogi_com_sdk::persistence::{
-    IObjectReaderAbi, NcArcReadEntry, NcPersistenceConstructors, ObjectReader,
-};
+use neocogi_com_sdk::persistence::{IObjectReaderAbi, NcArcReadEntry, NcPersistenceConstructors, ObjectReader};
 use crate::contracts::{
     ExampleFactory, ExampleObject, ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, ExtentReport, ICompositionFactory, IEditableWidget,
-    IEditableWidgetAbi, IExtentObserverAbi, IMeasured,
-    IMountedComposition, IMountedCompositionAbi,
+    IEditableWidgetAbi, IExtentObserverAbi, IMeasured, IMountedComposition, IMountedCompositionAbi,
 };
 
 /// Private mutable object constructed only through `ExampleFactory`.
@@ -40,7 +37,12 @@ struct DynamicExampleObject {
 impl DynamicExampleObject {
     /// Initializes an ordinary object with the same transient defaults as the generated reader.
     fn new(extent: Extent, observer: Option<ComArc<IExtentObserverAbi>>) -> Self {
-        Self { extent: Cell::new(extent), observer, source: OnceCell::new(), caption: RefCell::new(None) }
+        Self {
+            extent: Cell::new(extent),
+            observer,
+            source: OnceCell::new(),
+            caption: RefCell::new(None),
+        }
     }
 
     /// Completes the weak notification source before transferring an owner.

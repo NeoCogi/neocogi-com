@@ -47,13 +47,7 @@ fn vector_fields_own_values_and_slice_fields_are_rejected() {
 /// Intrinsic counts are fixed compile-time integers, with no implicit evaluator.
 #[test]
 fn arrays_reject_nonliteral_or_out_of_range_lengths() {
-    for ty in [
-        "[u8;]",
-        "[u8; u32]",
-        "[u8; -1]",
-        "[u8; 4294967296]",
-        "[u8; {1 + 1}]",
-    ] {
+    for ty in ["[u8;]", "[u8; u32]", "[u8; -1]", "[u8; 4294967296]", "[u8; {1 + 1}]"] {
         let source = format!("struct Data {{ items: {ty} }}");
         assert!(parse_module(Path::new("proof/invalid.ncidl"), &source).is_err(), "{ty}");
     }
@@ -74,7 +68,8 @@ fn intrinsic_arity_is_checked_after_parsing() {
     let parsed = parse_module(
         Path::new("proof/invalid.ncidl"),
         "struct Alpha { item: Missing } interface Item {} interface Invalid: ComArc<Item> {}",
-    ).unwrap();
+    )
+    .unwrap();
     let error = resolve_modules(vec![parsed]).unwrap_err().to_string();
     assert!(error.contains("unknown IDL type \"Missing\""), "{error}");
     assert!(error.contains("interface base must resolve to a named interface"), "{error}");

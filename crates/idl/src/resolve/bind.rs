@@ -34,12 +34,15 @@ fn bind_type(index: usize, parameters: &[String], ty: &mut IdlType, interface_ba
                     bind_type(index, parameters, argument, false, entries, diagnostics);
                 }
                 if interface_base {
-                    diagnostics.extend(source_error(
-                        "EIDL060",
-                        &name.span,
-                        "an interface base must resolve to a named interface",
-                        "a type constructor cannot supply an interface base",
-                    ).diagnostics);
+                    diagnostics.extend(
+                        source_error(
+                            "EIDL060",
+                            &name.span,
+                            "an interface base must resolve to a named interface",
+                            "a type constructor cannot supply an interface base",
+                        )
+                        .diagnostics,
+                    );
                 } else if name.arguments.len() == 1 {
                     let argument = name.arguments.pop().expect("checked intrinsic arity");
                     *ty = constructor(Box::new(argument));

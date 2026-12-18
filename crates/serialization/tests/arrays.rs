@@ -143,10 +143,7 @@ fn implementation_record_completion_precedes_the_facade_count_check() {
         enabled: bool,
     }
     let prefix = ncb::to_vec(&Prefix { enabled: true }).unwrap();
-    assert_eq!(
-        ncb::from_slice::<Settings>(&prefix).unwrap(),
-        Settings { enabled: true, count: 0 }
-    );
+    assert_eq!(ncb::from_slice::<Settings>(&prefix).unwrap(), Settings { enabled: true, count: 0 });
 
     let (result, source) = decode::<Settings>(bytes.clone(), Stage::RecordLeaveFailure);
     assert_eq!(result, Err(Stage::RecordLeaveFailure.status()));

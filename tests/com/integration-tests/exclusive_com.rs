@@ -698,7 +698,10 @@ fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
     let metadata = ISharedParentAbi::IDL_INTERFACE;
     assert_eq!(metadata.methods[0].parameters[0].ty, MethodType::ExclusiveObject(IValueAbi::INTERFACE_ID.iid));
     assert_eq!(metadata.methods[0].returns, MethodType::ExclusiveObject(IValueAbi::INTERFACE_ID.iid));
-    assert_eq!(metadata.names.interface(IValueAbi::INTERFACE_ID.iid).unwrap().0, IValueAbi::IDL_INTERFACE.identity);
+    assert_eq!(
+        metadata.names.interface(IValueAbi::INTERFACE_ID.iid).unwrap().0,
+        IValueAbi::IDL_INTERFACE.identity
+    );
 
     let old_state = value();
     let old_drops = old_state.drops.clone();
@@ -1277,7 +1280,9 @@ fn scoped_argument_and_nested_ordinary_getter_use_their_actual_borrows() {
     });
     assert_eq!(answer, 42);
     assert_eq!(
-        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), ComOption::Some(input.as_com_mut()), |view| rust_option(view).unwrap().value()),
+        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), ComOption::Some(input.as_com_mut()), |view| rust_option(view)
+            .unwrap()
+            .value()),
         42
     );
 

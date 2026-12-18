@@ -25,7 +25,11 @@ pub(crate) const RUNTIME_TESTS: &[(&str, &str, &str)] = &[
         "../../support/factory_plugin_runtime_cases.rs",
         "generated_contract_factory_acquires_without_a_class_table",
     ),
-    ("object_persistence", "../../object_persistence.rs", "registries_keep_constructor_admission_local"),
+    (
+        "object_persistence",
+        "../../object_persistence.rs",
+        "registries_keep_constructor_admission_local",
+    ),
 ];
 /// Native rejection and successful acquisition required by qualification gates.
 pub(crate) const ABI_ADMISSION_SENTINEL: &str = "incompatible_header_is_rejected_before_acquisition";

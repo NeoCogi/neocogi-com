@@ -117,7 +117,10 @@ unsafe fn prepare_plugin_library(path: &Path) -> Result<RegisteredPlugin, Plugin
     // SAFETY: Both lookups use the same selected image, which remains pinned.
     let descriptor = unsafe { module.descriptor(path) }?;
     let constructors = unsafe { module.persistence_constructors() };
-    Ok(RegisteredPlugin { descriptor, origin: PluginOrigin::Dynamic { path: path.to_path_buf(), constructors } })
+    Ok(RegisteredPlugin {
+        descriptor,
+        origin: PluginOrigin::Dynamic { path: path.to_path_buf(), constructors },
+    })
 }
 
 /// Invokes the getter and admits its result before exposing any metadata.

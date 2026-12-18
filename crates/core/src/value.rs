@@ -6,7 +6,10 @@
 //! the boundary, and no erased allocation registry participates in conversion.
 
 use core::{marker::PhantomData, mem::MaybeUninit};
-use crate::{ComOption, ComResult, ValueCost, NcStatus, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, NC_E_POINTER, lang::{ComOptionTag, ComResultTag}};
+use crate::{
+    ComOption, ComResult, ValueCost, NcStatus, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, NC_E_POINTER,
+    lang::{ComOptionTag, ComResultTag},
+};
 #[cfg(feature = "alloc")]
 use alloc::{string::String, vec::Vec};
 #[cfg(feature = "alloc")]
@@ -443,8 +446,14 @@ impl<W: Copy> ValueOption<W> {
     /// Encodes absence or moves the initialized child into the present arm.
     pub fn from_option(value: Option<W>) -> Self {
         match value {
-            None => Self { tag: OPTION_NONE_TAG, payload: ValueOptionPayload { none: 0 } },
-            Some(some) => Self { tag: OPTION_SOME_TAG, payload: ValueOptionPayload { some } },
+            None => Self {
+                tag: OPTION_NONE_TAG,
+                payload: ValueOptionPayload { none: 0 },
+            },
+            Some(some) => Self {
+                tag: OPTION_SOME_TAG,
+                payload: ValueOptionPayload { some },
+            },
         }
     }
 
@@ -476,8 +485,7 @@ unsafe impl<T: ComValue> ComValue for ComOption<T> {
     // the total sizes differ, so prove the closed stride and payload offset.
     const BORROW_MATCHED_ABI_REPR: bool = T::BORROW_MATCHED_ABI_REPR
         && same_size_and_alignment::<Self, Self::AbiRepr>()
-        && core::mem::offset_of!(ValueOption<T::AbiRepr>, payload)
-            == core::mem::size_of::<i64>().next_multiple_of(core::mem::align_of::<T>());
+        && core::mem::offset_of!(ValueOption<T::AbiRepr>, payload) == core::mem::size_of::<i64>().next_multiple_of(core::mem::align_of::<T>());
     const MAX_COST: Option<ValueCost> = ValueCost::aggregate(&[T::MAX_COST]);
     type AbiRepr = ValueOption<T::AbiRepr>;
     type KeepAlive = Option<T::KeepAlive>;
@@ -582,17 +590,10 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
         T::BORROW_MATCHED_ABI_REPR
             && E::BORROW_MATCHED_ABI_REPR
             && same_size_and_alignment::<Self, Self::AbiRepr>()
-            && core::mem::offset_of!(ValueResult<T::AbiRepr, E::AbiRepr>, payload)
-                == core::mem::size_of::<i64>().next_multiple_of(payload_alignment)
+            && core::mem::offset_of!(ValueResult<T::AbiRepr, E::AbiRepr>, payload) == core::mem::size_of::<i64>().next_multiple_of(payload_alignment)
     };
-    const FIXED_COST: Option<ValueCost> = ValueCost::alternatives(&[
-        ValueCost::aggregate(&[T::FIXED_COST]),
-        ValueCost::aggregate(&[E::FIXED_COST]),
-    ]);
-    const MAX_COST: Option<ValueCost> = ValueCost::maximum(&[
-        ValueCost::aggregate(&[T::MAX_COST]),
-        ValueCost::aggregate(&[E::MAX_COST]),
-    ]);
+    const FIXED_COST: Option<ValueCost> = ValueCost::alternatives(&[ValueCost::aggregate(&[T::FIXED_COST]), ValueCost::aggregate(&[E::FIXED_COST])]);
+    const MAX_COST: Option<ValueCost> = ValueCost::maximum(&[ValueCost::aggregate(&[T::MAX_COST]), ValueCost::aggregate(&[E::MAX_COST])]);
     type AbiRepr = ValueResult<T::AbiRepr, E::AbiRepr>;
     type KeepAlive = Result<T::KeepAlive, E::KeepAlive>;
 
@@ -600,11 +601,23 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
         budget.value(|budget| match self {
             Self::Ok(value) => {
                 let (ok, storage) = value.encode_value(budget)?;
-                Ok((ValueResult { tag: RESULT_OK_TAG, payload: ValueResultPayload { ok } }, Ok(storage)))
+                Ok((
+                    ValueResult {
+                        tag: RESULT_OK_TAG,
+                        payload: ValueResultPayload { ok },
+                    },
+                    Ok(storage),
+                ))
             }
             Self::Err(error) => {
                 let (err, storage) = error.encode_value(budget)?;
-                Ok((ValueResult { tag: RESULT_ERR_TAG, payload: ValueResultPayload { err } }, Err(storage)))
+                Ok((
+                    ValueResult {
+                        tag: RESULT_ERR_TAG,
+                        payload: ValueResultPayload { err },
+                    },
+                    Err(storage),
+                ))
             }
         })
     }
@@ -624,12 +637,24 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
             Self::Ok(value) => {
                 // SAFETY: the enclosing bound includes this payload's maximum cost.
                 let (ok, storage) = unsafe { value.encode_prechecked() }?;
-                Ok((ValueResult { tag: RESULT_OK_TAG, payload: ValueResultPayload { ok } }, Ok(storage)))
+                Ok((
+                    ValueResult {
+                        tag: RESULT_OK_TAG,
+                        payload: ValueResultPayload { ok },
+                    },
+                    Ok(storage),
+                ))
             }
             Self::Err(error) => {
                 // SAFETY: the enclosing bound includes this payload's maximum cost.
                 let (err, storage) = unsafe { error.encode_prechecked() }?;
-                Ok((ValueResult { tag: RESULT_ERR_TAG, payload: ValueResultPayload { err } }, Err(storage)))
+                Ok((
+                    ValueResult {
+                        tag: RESULT_ERR_TAG,
+                        payload: ValueResultPayload { err },
+                    },
+                    Err(storage),
+                ))
             }
         }
     }

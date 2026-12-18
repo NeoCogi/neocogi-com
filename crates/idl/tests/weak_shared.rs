@@ -12,10 +12,7 @@ fn graph(source: &str) -> Result<neocogi_idl::ResolvedModules, neocogi_idl::Modu
 fn weak_shared_identity_and_capabilities_are_distinct() {
     let mut fingerprints = std::collections::BTreeSet::new();
     for wrapper in ["ComArc", "ComWeak", "ComBox"] {
-        let g = graph(&format!(
-            "interface IValue {{}} interface Source {{ fn get(&self) -> {wrapper}<IValue>; }}"
-        ))
-        .unwrap();
+        let g = graph(&format!("interface IValue {{}} interface Source {{ fn get(&self) -> {wrapper}<IValue>; }}")).unwrap();
         assert!(fingerprints.insert(g.module("proof.weak").unwrap().abi_fingerprint));
     }
     let g = graph(
@@ -118,11 +115,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     assert!(!rust.contains("__NcWeakField for SharedReferences"));
     assert!(!rust.contains("Persisted for SharedTree"));
     assert!(!rust.contains("__NcWeakField for SharedTree"));
-    fs::write(
-        project.path().join("src/lib.rs"),
-        rust + include_str!("fixtures/weak_shared.rs"),
-    )
-    .unwrap();
+    fs::write(project.path().join("src/lib.rs"), rust + include_str!("fixtures/weak_shared.rs")).unwrap();
     let result = Command::new("cargo")
         .args(["test", "--offline", "--manifest-path"])
         .arg(project.path().join("Cargo.toml"))

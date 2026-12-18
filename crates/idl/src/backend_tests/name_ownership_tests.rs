@@ -654,9 +654,7 @@ impl ValueFamily {
         } else {
             format!("struct Record {{ value: u32{retained} }}")
         };
-        contract(&format!(
-            "{declaration} interface IValue {{ fn observe(&self, value: &Record) -> u32; }}"
-        ))
+        contract(&format!("{declaration} interface IValue {{ fn observe(&self, value: &Record) -> u32; }}"))
     }
 
     /// Constructs the selected native shape with an independently chosen sentinel.

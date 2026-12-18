@@ -88,7 +88,6 @@ impl<F, R> __NcScopedCallbackState<F, R> {
         // SAFETY: The native call supplies a live exclusive target borrow.
         unsafe { state.deliver(ComMut::<'_, I>::try_from_tagged(raw)) };
     }
-
 }
 
 /// One valid thread-local scoped table. The borrow source supplies a live stack object.

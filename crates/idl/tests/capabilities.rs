@@ -263,7 +263,11 @@ fn generated_input_buffers_execute_without_allocation_features() {
         ),
     )
     .unwrap();
-    fs::write(project.path().join("src/contract.rs"), neocogi_idl::generate_rust(&graph, "proof.buffers").unwrap()).unwrap();
+    fs::write(
+        project.path().join("src/contract.rs"),
+        neocogi_idl::generate_rust(&graph, "proof.buffers").unwrap(),
+    )
+    .unwrap();
     fs::write(project.path().join("src/lib.rs"), include_str!("fixtures/noalloc_input.rs")).unwrap();
     let output = Command::new("cargo")
         .args(["test", "--offline", "--manifest-path"])
@@ -282,5 +286,8 @@ fn generated_input_buffers_execute_without_allocation_features() {
     );
     let executed = String::from_utf8_lossy(&output.stdout);
     assert!(executed.contains("tests::generated_wrapper_borrows_without_alloc ... ok"), "{executed}");
-    assert!(executed.contains("tests::explicit_raw_import_keeps_checked_conversion_without_alloc ... ok"), "{executed}");
+    assert!(
+        executed.contains("tests::explicit_raw_import_keeps_checked_conversion_without_alloc ... ok"),
+        "{executed}"
+    );
 }

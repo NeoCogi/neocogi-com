@@ -3,8 +3,8 @@
 use core::{mem, ptr};
 
 use neocogi_com::{
-    IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi,
-    NcPluginDescriptor, NcPluginInfo, NcStaticUtf8, guid_from_qualified_name, validate_host_api,
+    IUNKNOWN_INTERFACE_ID, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcFactoryResult,
+    NcHostApi, NcPluginDescriptor, NcPluginInfo, NcStaticUtf8, guid_from_qualified_name, validate_host_api,
 };
 
 use super::HOST_API;
@@ -116,7 +116,10 @@ fn host_admission_reads_only_available_child_prefixes() {
 #[test]
 fn host_admission_rejects_larger_plugin_table() {
     let prior_size = mem::size_of::<neocogi_com::NcPluginApi>() + mem::size_of::<unsafe extern "C" fn()>();
-    let host = NcHostApi { runtime: ptr::from_ref(&prior_size).cast(), ..HOST_API };
+    let host = NcHostApi {
+        runtime: ptr::from_ref(&prior_size).cast(),
+        ..HOST_API
+    };
     // SAFETY: Only the child size prefix is readable and admission rejects it.
     assert_eq!(unsafe { validate_host_api(&host) }, NC_E_ABI_VERSION);
 }

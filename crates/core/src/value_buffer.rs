@@ -202,11 +202,19 @@ mod tests {
         use crate::{NC_E_INVALID_ARG, NC_E_INVALID_TAG, ValueOption, ValueOptionPayload};
 
         let raw_bool = [2u8];
-        let raw_tag = [ValueOption { tag: 2, payload: ValueOptionPayload { inactive: core::mem::MaybeUninit::uninit() } }];
+        let raw_tag = [ValueOption {
+            tag: 2,
+            payload: ValueOptionPayload {
+                inactive: core::mem::MaybeUninit::uninit(),
+            },
+        }];
         // SAFETY: both arrays hold live raw storage. Invalid tag and Boolean
         // values are passed only to the checked import, before any typed borrow.
         assert!(matches!(unsafe { DecodedInput::<bool>::from_raw(raw_bool.as_ptr(), 1) }, Err(NC_E_INVALID_ARG)));
-        assert!(matches!(unsafe { DecodedInput::<ComOption<u32>>::from_raw(raw_tag.as_ptr(), 1) }, Err(NC_E_INVALID_TAG)));
+        assert!(matches!(
+            unsafe { DecodedInput::<ComOption<u32>>::from_raw(raw_tag.as_ptr(), 1) },
+            Err(NC_E_INVALID_TAG)
+        ));
 
         let absent = [ComOption::<u32>::None];
         let input = EncodedInput::new(NcCopyFromBufferOffset::new(0, &absent)).unwrap();

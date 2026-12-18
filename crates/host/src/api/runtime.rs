@@ -52,7 +52,9 @@ pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_l
         Err(status) => return status,
     };
     // SAFETY: The validated path selects trusted code under the caller's contract.
-    let info = unsafe { load_required_plugin_libraries(&[path]) }.pop().expect("one path yields one registration");
+    let info = unsafe { load_required_plugin_libraries(&[path]) }
+        .pop()
+        .expect("one path yields one registration");
     // SAFETY: The caller supplies one aligned, writable, disjoint output record.
     unsafe { out.write(info) };
     NC_OK

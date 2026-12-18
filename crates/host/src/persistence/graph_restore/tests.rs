@@ -4,9 +4,9 @@ use super::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use neocogi_com_sdk::{ComResult, ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputBuffer, __ComSharedInner, com_object, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{
-    GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter,
-    Persisted, WeakSlot, read_arc_for, restore_arc,
-    restore_arc_with_context, restore_box, save_arc, save_box, test_support::{ManualWriter, WriteFixture},
+    GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter, Persisted,
+    WeakSlot, read_arc_for, restore_arc, restore_arc_with_context, restore_box, save_arc, save_box,
+    test_support::{ManualWriter, WriteFixture},
 };
 use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializationOutputAbi, ISerializerAbi, Limits, Serializer};
 
@@ -182,7 +182,11 @@ impl Document {
 
     fn write(&self, out: &mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus> {
         let current_leaf = Leaf::com_typeid().guid;
-        let leaf = if matches!(self.scenario, Scenario::Alias { .. }) { LEAF_ALIAS } else { current_leaf };
+        let leaf = if matches!(self.scenario, Scenario::Alias { .. }) {
+            LEAF_ALIAS
+        } else {
+            current_leaf
+        };
         let root = Root::com_typeid().guid;
         let boxed = Boxed::com_typeid().guid;
         let mut types = vec![leaf, root, boxed];
@@ -276,10 +280,7 @@ fn boxed_document(format: &Format) -> Result<Vec<u8>, NcStatus> {
 }
 
 /// Finishes the independent raw format stream and reads its published bytes.
-fn encode_document(
-    format: &Format,
-    write: impl FnOnce(&mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus>,
-) -> Result<Vec<u8>, NcStatus> {
+fn encode_document(format: &Format, write: impl FnOnce(&mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus>) -> Result<Vec<u8>, NcStatus> {
     let mut codec = format.serializer()?;
     write(&mut codec.as_com_mut())?;
     codec.as_com_mut().finish().into_result()?;
@@ -422,7 +423,11 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             restore_arc::<IUnknown>(&codec, &registry, &unused, GraphLimits::default()).err(),
             Some(NC_E_NOT_FOUND)
         );
-        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0, "the entire table must be admitted before construction");
+        assert_eq!(
+            CONSTRUCTIONS.load(Ordering::Relaxed),
+            0,
+            "the entire table must be admitted before construction"
+        );
         assert_eq!(DROPS.load(Ordering::Relaxed), 0);
 
         assert_eq!(
@@ -433,9 +438,17 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         assert_eq!(DROPS.load(Ordering::Relaxed), 0, "no application owner was built");
         assert_eq!(BOUND_WEAKS_AT_DROP.load(Ordering::Relaxed), 0, "rejection precedes weak assignment");
 
-        let alias = Document { scenario: Scenario::Alias { list_current: false } }.encode(&codec).unwrap();
+        let alias = Document {
+            scenario: Scenario::Alias { list_current: false },
+        }
+        .encode(&codec)
+        .unwrap();
         restore_arc::<IUnknown>(&codec, &extended, &alias, GraphLimits::default()).unwrap();
-        let surplus = Document { scenario: Scenario::Alias { list_current: true } }.encode(&codec).unwrap();
+        let surplus = Document {
+            scenario: Scenario::Alias { list_current: true },
+        }
+        .encode(&codec)
+        .unwrap();
         assert_eq!(
             restore_arc::<IUnknown>(&codec, &extended, &surplus, GraphLimits::default()).err(),
             Some(NC_E_INVALID_ARG),
@@ -524,7 +537,8 @@ fn fixed_array_checks_host_limit_before_typed_length() {
                     out.serialize_u8(0).into_result()?;
                 }
                 Ok(())
-            }).unwrap();
+            })
+            .unwrap();
             assert_eq!(restore_box::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).err(), error);
         }
     }
@@ -610,7 +624,8 @@ mod string_scratch {
                     input_schema_len: 0,
                     read: Some(constructor),
                 })
-            }.unwrap();
+            }
+            .unwrap();
             registry
         };
         let enough = registry(read::<SCRATCH>);
@@ -634,7 +649,11 @@ mod string_scratch {
             assert_eq!(restore_with(&enough, bytes.len() - 1).err(), Some(NC_E_OUT_OF_RANGE));
             EARLY_OWNER_DROPS.store(0, Ordering::Relaxed);
             assert_eq!(restore_with(&incomplete, bytes.len()).err(), Some(NC_E_INVALID_ARG));
-            assert_eq!(EARLY_OWNER_DROPS.load(Ordering::Relaxed), 1, "the unread body must release the unpublished owner");
+            assert_eq!(
+                EARLY_OWNER_DROPS.load(Ordering::Relaxed),
+                1,
+                "the unread body must release the unpublished owner"
+            );
         }
     }
 }
@@ -716,8 +735,7 @@ mod class_catalog {
         const ORIGINAL: &NcObjectTypeInfo = __ComSharedInner::<ArcWithFacet>::type_info();
         // SAFETY: The generated permanent catalog contains the standalone
         // class, IWeakAssignment and IPersistable. Preserve the complete root.
-        const TABLES: &[*const IUnknownVTable] =
-            unsafe { core::slice::from_raw_parts(ORIGINAL.interfaces, ORIGINAL.interface_count) };
+        const TABLES: &[*const IUnknownVTable] = unsafe { core::slice::from_raw_parts(ORIGINAL.interfaces, ORIGINAL.interface_count) };
         /// Keep the original class and cleanup functions, replacing only its signed catalog.
         const fn proposal(tables: &'static [*const IUnknownVTable; 3]) -> NcObjectTypeInfo {
             NcObjectTypeInfo {
@@ -729,12 +747,8 @@ mod class_catalog {
         }
         const REVERSED: &[*const IUnknownVTable; 3] = &[TABLES[0], TABLES[2], TABLES[1]];
         static REORDERED: NcObjectTypeInfo = proposal(REVERSED);
-        static OLD: NcInterfaceId = NcInterfaceId::new(
-            IWeakAssignmentAbi::INTERFACE_ID.iid,
-            NcAbiDigest::from_static(&[0; 32]),
-        );
-        const STALE_TABLE: &neocogi_com_sdk::persistence::IWeakAssignmentVTable =
-            &IWeakAssignmentVtblFor::<ArcWithFacet>::with_identity(&OLD);
+        static OLD: NcInterfaceId = NcInterfaceId::new(IWeakAssignmentAbi::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0; 32]));
+        const STALE_TABLE: &neocogi_com_sdk::persistence::IWeakAssignmentVTable = &IWeakAssignmentVtblFor::<ArcWithFacet>::with_identity(&OLD);
         const OLD_TABLES: &[*const IUnknownVTable; 3] = &[
             TABLES[0],
             ptr::from_ref(&IPersistableVtblFor::<ArcWithFacet>::VTABLE).cast(),
@@ -744,10 +758,7 @@ mod class_catalog {
 
         // A historical provider that cannot construct the requested class
         // never transfers an incompatible owner. Saving may not invoke it.
-        unsafe extern "C" fn reject(
-            _: ComRaw<IObjectReaderAbi>,
-            _: *mut NcRawSharedOwner<IUnknown>,
-        ) -> NcStatus {
+        unsafe extern "C" fn reject(_: ComRaw<IObjectReaderAbi>, _: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
             NC_E_CLOSED
         }
         let runtime = crate::initialize_runtime();
@@ -804,18 +815,8 @@ mod class_catalog {
         small.register_arc::<ArcWithoutFacet>().unwrap();
         let format = neocogi_com_serialization::ncb::format(Limits::default());
         for (owner, matched, different, error) in [
-            (
-                ComArc::<IUnknown>::new(ArcWithFacet {}),
-                &full,
-                &small,
-                NC_E_INVALID_ARG,
-            ),
-            (
-                ComArc::<IUnknown>::new(ArcWithoutFacet {}),
-                &small,
-                &full,
-                NC_E_NOINTERFACE,
-            ),
+            (ComArc::<IUnknown>::new(ArcWithFacet {}), &full, &small, NC_E_INVALID_ARG),
+            (ComArc::<IUnknown>::new(ArcWithoutFacet {}), &small, &full, NC_E_NOINTERFACE),
         ] {
             let save = |registry| save_arc(&format, registry, &owner, GraphLimits::default());
             assert_eq!(save(different), Err(error));
@@ -935,23 +936,29 @@ mod class_catalog {
         // SAFETY: These callbacks and descriptors are linked for the context's lifetime.
         unsafe {
             assert_eq!(
-                (api.register_arc)(context.1, &neocogi_com_sdk::persistence::NcArcReadEntry {
-                    type_info: __ComSharedInner::<ArcWithFacet>::type_info(),
-                    saved_alias: NcGuid::nil(),
-                    input_schema: ptr::null(),
-                    input_schema_len: 0,
-                    read: Some(read_arc_fixture),
-                }),
+                (api.register_arc)(
+                    context.1,
+                    &neocogi_com_sdk::persistence::NcArcReadEntry {
+                        type_info: __ComSharedInner::<ArcWithFacet>::type_info(),
+                        saved_alias: NcGuid::nil(),
+                        input_schema: ptr::null(),
+                        input_schema_len: 0,
+                        read: Some(read_arc_fixture),
+                    }
+                ),
                 NC_OK
             );
             assert_eq!(
-                (api.register_box)(context.1, &neocogi_com_sdk::persistence::NcBoxReadEntry {
-                    type_info: __ComBoxedInner::<BoxWithFacet>::type_info(),
-                    saved_alias: NcGuid::nil(),
-                    input_schema: ptr::null(),
-                    input_schema_len: 0,
-                    read: Some(read_box_fixture),
-                }),
+                (api.register_box)(
+                    context.1,
+                    &neocogi_com_sdk::persistence::NcBoxReadEntry {
+                        type_info: __ComBoxedInner::<BoxWithFacet>::type_info(),
+                        saved_alias: NcGuid::nil(),
+                        input_schema: ptr::null(),
+                        input_schema_len: 0,
+                        read: Some(read_box_fixture),
+                    }
+                ),
                 NC_OK
             );
         }

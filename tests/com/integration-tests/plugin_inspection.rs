@@ -205,7 +205,8 @@ fn imports_constructors_only_from_the_registered_native_source() {
                     assert_eq!(status, NC_OK);
                     Ok(())
                 })
-            }.unwrap();
+            }
+            .unwrap();
         }
         // SAFETY: the parent compiled and staged immutable trusted fixtures.
         let plugin = unsafe { neocogi_com_host::load_plugin_libraries([&path]) }[0];
@@ -252,7 +253,12 @@ fn imports_constructors_only_from_the_registered_native_source() {
             .env(PATH, path)
             .output()
             .unwrap();
-        assert!(output.status.success(), "{mode}: {}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{mode}: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     };
     for mode in ["absent", "valid", "mismatch", "short", "static-first"] {
         let directory = tempfile::tempdir().unwrap();
@@ -322,9 +328,7 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
             assert_eq!(owned.abi_version, NC_COM_ABI_VERSION);
             assert_eq!(owned.plugin_id, description.plugin_id);
             // SAFETY: the fixture's text is immutable static storage for the advertised counts.
-            let (name, version) = unsafe {
-                (description.qualified_name.as_str().unwrap(), description.plugin_version.as_str().unwrap())
-            };
+            let (name, version) = unsafe { (description.qualified_name.as_str().unwrap(), description.plugin_version.as_str().unwrap()) };
             assert_eq!(owned.qualified_name, name);
             assert_eq!(owned.plugin_version, version);
             assert_eq!(owned.factory.root_factory_signature, descriptors::SIGNATURE);

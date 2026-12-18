@@ -149,7 +149,16 @@ mod tests {
         assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, Ok(first));
         // The first static origin also survives a later dynamic encounter of
         // the same descriptor without using another slot.
-        let repeat = unsafe { prepare_factory_plugin(&PLUGIN, PluginOrigin::Dynamic { path: "later-dynamic-path".into(), constructors: Ok(None) }) }.unwrap();
+        let repeat = unsafe {
+            prepare_factory_plugin(
+                &PLUGIN,
+                PluginOrigin::Dynamic {
+                    path: "later-dynamic-path".into(),
+                    constructors: Ok(None),
+                },
+            )
+        }
+        .unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         let catalog = runtime.read_catalog();
         assert!(catalog.contains_plugin(PLUGIN.plugin_id));
@@ -198,7 +207,16 @@ mod tests {
         // SAFETY: each fixture descriptor references immutable static UTF-8.
         let name = unsafe { description.qualified_name.as_str() }.unwrap();
         // SAFETY: The complete graph is immutable static metadata and code.
-        unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: std::path::PathBuf::from(name), constructors: Ok(None) }) }.unwrap()
+        unsafe {
+            prepare_factory_plugin(
+                description,
+                PluginOrigin::Dynamic {
+                    path: std::path::PathBuf::from(name),
+                    constructors: Ok(None),
+                },
+            )
+        }
+        .unwrap()
     }
 
     /// Static and dynamic registrations share the catalog limit. Repeats
@@ -223,7 +241,16 @@ mod tests {
         }
         let id = descriptions[0].plugin_id;
         // SAFETY: The fixture uses immutable static metadata.
-        let repeat = unsafe { prepare_factory_plugin(&descriptions[0], PluginOrigin::Dynamic { path: "alternate-path".into(), constructors: Ok(None) }) }.unwrap();
+        let repeat = unsafe {
+            prepare_factory_plugin(
+                &descriptions[0],
+                PluginOrigin::Dynamic {
+                    path: "alternate-path".into(),
+                    constructors: Ok(None),
+                },
+            )
+        }
+        .unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         // SAFETY: all fixture descriptors and their backing remain process-lived.
         assert_eq!(unsafe { runtime.register_plugin_descriptor(&descriptions[1]) }, Ok(first_static));

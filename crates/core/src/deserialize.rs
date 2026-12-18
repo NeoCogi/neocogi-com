@@ -6,7 +6,11 @@
 
 #[cfg(feature = "alloc")]
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
-use crate::{ComOption, ComResult, NcStatus, lang::{ComOptionTag, ComResultTag}, serialization::Deserializer};
+use crate::{
+    ComOption, ComResult, NcStatus,
+    lang::{ComOptionTag, ComResultTag},
+    serialization::Deserializer,
+};
 
 /// Constructs a concrete value from its selected format representation.
 ///

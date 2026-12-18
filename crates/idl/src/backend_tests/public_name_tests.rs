@@ -323,8 +323,7 @@ fn accepted_wrapper_and_prelude_controls_compile_without_std_or_alloc() {
     let consumer = super::test_consumer::Consumer::new("public-name-no-std-controls");
     let manifest = consumer.directory.path().join("Cargo.toml");
     fs::write(&manifest, format!("[package]\nname='public-name-no-std-controls'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={:?},default-features=false}}\n", consumer.facade)).unwrap();
-    let bindings =
-        super::name_ownership_tests::contract("interface Root { fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> u32; }");
+    let bindings = super::name_ownership_tests::contract("interface Root { fn base(&self, into: u32, try_into: u32, to_owned: u32, clone_into: u32) -> u32; }");
     fs::write(
         consumer.directory.path().join("src/lib.rs"),
         format!(

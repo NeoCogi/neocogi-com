@@ -522,8 +522,19 @@ macro_rules! scalar_codes {
 }
 
 scalar_codes!(
-    Bool = 0, I8 = 1, I16 = 2, I32 = 3, I64 = 4, U8 = 5, U16 = 6, U32 = 7, U64 = 8,
-    F32 = 9, F64 = 10, Guid = 11, Status = 12,
+    Bool = 0,
+    I8 = 1,
+    I16 = 2,
+    I32 = 3,
+    I64 = 4,
+    U8 = 5,
+    U16 = 6,
+    U32 = 7,
+    U64 = 8,
+    F32 = 9,
+    F64 = 10,
+    Guid = 11,
+    Status = 12,
 );
 
 const fn guid_cmp(left: NcGuid, right: NcGuid) -> i8 {

@@ -209,7 +209,10 @@ impl ResolvedModules {
     /// Returns one module by its exact dotted logical name.
     pub fn module(&self, name: &str) -> Option<&ResolvedModule> {
         // Graph admission sorts unique logical names by their segments.
-        let index = self.modules.binary_search_by(|module| module.name.segments().iter().map(String::as_str).cmp(name.split('.'))).ok()?;
+        let index = self
+            .modules
+            .binary_search_by(|module| module.name.segments().iter().map(String::as_str).cmp(name.split('.')))
+            .ok()?;
         self.modules.get(index)
     }
 
@@ -388,13 +391,17 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
                         collect_diagnostics(&mut diagnostics, validate_field_form(leaf, ValueUse::Stored, &field.context, field.span));
                     }
                 } else if !declaration.parameters.is_empty() {
-                    let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else { unreachable!() };
+                    let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else {
+                        unreachable!()
+                    };
                     let possible = matches!(&**target, IdlType::Named(name)
                         if matches!(name.binding, Binding::Parameter { .. }) || builtin_object(name).is_some()
                             || name.binding.declaration().is_some_and(|key| authored[key.module].local_symbols.get(&key.name).is_some_and(|symbol| symbol.is_interface())));
                     if !possible {
-                        diagnostics.push(Diagnostic::new("EIDL060", format!("{} requires an interface borrow", field.context))
-                            .primary(field.span, "invalid interface target"));
+                        diagnostics.push(
+                            Diagnostic::new("EIDL060", format!("{} requires an interface borrow", field.context))
+                                .primary(field.span, "invalid interface target"),
+                        );
                     }
                 }
             }
@@ -874,7 +881,9 @@ fn validate_module(
         for field in stored_fields(declaration) {
             let span = declaration.specialization.as_ref().map_or(field.span, |_| &declaration.span);
             let validation = if field.interface_borrow {
-                let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else { unreachable!() };
+                let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else {
+                    unreachable!()
+                };
                 validate_object_target(target, entries, &field.context, span)
             } else if reaches_interface_borrow(field.ty, entries, borrow_values) {
                 Err(source_error(
@@ -939,12 +948,7 @@ fn validate_module(
 
 /// Reports the specialized type at its request while retaining the original
 /// field location. Generated Rust declaration names stay out of diagnostics.
-fn collect_field_diagnostics(
-    diagnostics: &mut Vec<Diagnostic>,
-    validation: Result<(), ResolutionError>,
-    declaration: &Declaration,
-    field: &SourceSpan,
-) {
+fn collect_field_diagnostics(diagnostics: &mut Vec<Diagnostic>, validation: Result<(), ResolutionError>, declaration: &Declaration, field: &SourceSpan) {
     if let Err(error) = validation {
         diagnostics.extend(error.diagnostics.into_iter().map(|mut diagnostic| {
             if let Some(instance) = &declaration.specialization {
@@ -1591,12 +1595,7 @@ pub(crate) fn borrowed_enum(declaration: &Declaration) -> bool {
 
 /// A value template can substitute a direct borrow for a parameter used as
 /// the sole tuple field of a variant. A nested borrow is never a value argument.
-fn is_direct_borrow_argument(
-    specialization: &crate::Specialization,
-    index: usize,
-    argument: &IdlType,
-    entries: &[ModuleEntry],
-) -> bool {
+fn is_direct_borrow_argument(specialization: &crate::Specialization, index: usize, argument: &IdlType, entries: &[ModuleEntry]) -> bool {
     if !matches!(argument, IdlType::Borrowed(_) | IdlType::BorrowedMut(_)) {
         return false;
     }
@@ -2005,18 +2004,21 @@ fn validate_parameter(
     let span = type_span(ty).unwrap_or(&parameter.span);
     match parameter.passing() {
         Some(ParameterPassing::TaggedBorrow) => Ok(()),
-        Some(
-            ParameterPassing::MutableBorrow
-            | ParameterPassing::OwnerBorrow(_)
-            | ParameterPassing::ConsumingBox,
-        ) => validate_object_target(payload, entries, context, span),
+        Some(ParameterPassing::MutableBorrow | ParameterPassing::OwnerBorrow(_) | ParameterPassing::ConsumingBox) => {
+            validate_object_target(payload, entries, context, span)
+        }
         Some(ParameterPassing::SharedBorrow | ParameterPassing::BorrowedText) => Ok(()),
         Some(ParameterPassing::BorrowedValue) => {
             if let IdlType::Named(name) = payload {
                 if let Ok(symbol) = resolve_named(name, entries) {
                     let declaration = &entries[symbol.module].module.declarations[symbol.declaration];
                     if borrowed_enum(declaration) {
-                        return Err(source_error("EIDL061", span, format!("{context} must pass an enum with an interface borrow by value"), "extra reference to a borrowed enum"));
+                        return Err(source_error(
+                            "EIDL061",
+                            span,
+                            format!("{context} must pass an enum with an interface borrow by value"),
+                            "extra reference to a borrowed enum",
+                        ));
                     }
                 }
             }
@@ -2117,7 +2119,9 @@ fn classify_callable_enums(
     let mut checked = HashMap::new();
     for module in 0..entries.len() {
         for declaration in 0..entries[module].module.declarations.len() {
-            let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else { continue };
+            let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
+                continue;
+            };
             for method in 0..interface.methods.len() {
                 let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
                     unreachable!()
@@ -2144,7 +2148,9 @@ fn classify_callable_enums(
                         result = Some(ReturnPassing::TaggedSharedOwner);
                     }
                 }
-                let DeclarationKind::Interface(interface) = &mut entries[module].module.declarations[declaration].kind else { unreachable!() };
+                let DeclarationKind::Interface(interface) = &mut entries[module].module.declarations[declaration].kind else {
+                    unreachable!()
+                };
                 let signature = &mut interface.methods[method];
                 for index in inputs {
                     signature.parameters[index].passing = Some(ParameterPassing::TaggedBorrow);
@@ -2170,10 +2176,14 @@ fn callable_enum_cases(
     if name.binding.projection().is_none() {
         return EnumCases::default();
     }
-    let Ok(symbol) = resolve_named(name, entries) else { return EnumCases::default() };
+    let Ok(symbol) = resolve_named(name, entries) else {
+        return EnumCases::default();
+    };
     *checked.entry((symbol.module, symbol.declaration)).or_insert_with(|| {
         let definition = &entries[symbol.module].module.declarations[symbol.declaration];
-        let DeclarationKind::Enum(enumeration) = &definition.kind else { return EnumCases::default() };
+        let DeclarationKind::Enum(enumeration) = &definition.kind else {
+            return EnumCases::default();
+        };
         let cases = EnumCases::of(enumeration);
         if cases.borrow.is_some() || cases.shared_owner {
             for field in stored_fields(definition) {
@@ -2229,12 +2239,9 @@ fn validate_result(
         )),
         Some(ReturnPassing::Copied) => validate_value_type(ty, entries, values, values_with_empty_arrays, context, span),
         Some(ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. }) => Ok(()),
-        Some(
-            ReturnPassing::SharedOwner
-            | ReturnPassing::BoxOwner
-            | ReturnPassing::SharedObserver
-            | ReturnPassing::BorrowedResult { .. },
-        ) => validate_object_target(method.return_payload(), entries, context, span),
+        Some(ReturnPassing::SharedOwner | ReturnPassing::BoxOwner | ReturnPassing::SharedObserver | ReturnPassing::BorrowedResult { .. }) => {
+            validate_object_target(method.return_payload(), entries, context, span)
+        }
         None => {
             let (message, label) = match ty {
                 IdlType::String => (
@@ -2916,10 +2923,7 @@ fn symbol_kind(kind: &DeclarationKind) -> SymbolKind {
 pub(crate) fn is_reserved_name(name: &str) -> bool {
     crate::ScalarType::from_name(name).is_some()
         || bind::unary_constructor(name).is_some()
-        || matches!(
-            name,
-            "IUnknown" | "INcBytes" | "INcString" | "str" | "String"
-        )
+        || matches!(name, "IUnknown" | "INcBytes" | "INcString" | "str" | "String")
 }
 
 /// Converts a host length to the fixed ABI count type.

@@ -77,7 +77,9 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
 /// Substitutes the callback's bound lifetime into the closed enum type.
 fn scoped_type(ty: &syn::Type, lifetime: &syn::Lifetime) -> syn::Type {
     let mut ty = ty.clone();
-    let syn::Type::Path(path) = &mut ty else { unreachable!("scoped result is a named enum") };
+    let syn::Type::Path(path) = &mut ty else {
+        unreachable!("scoped result is a named enum")
+    };
     let syn::PathArguments::AngleBracketed(args) = &mut path.path.segments.last_mut().expect("named borrow path").arguments else {
         unreachable!("borrowed types carry a lifetime")
     };

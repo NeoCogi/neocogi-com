@@ -172,7 +172,9 @@ fn enum_field_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &Idl
         IdlType::BorrowedMut(_) => quote! { ComMut },
         _ => return owned_type(graph, module, ty),
     };
-    let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = ty else { unreachable!() };
+    let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = ty else {
+        unreachable!()
+    };
     let interface = lower::object(graph, module, target)?;
     let nc = &graph.support;
     Ok(quote! { #nc::#handle<#lifetime, #interface> })
@@ -185,7 +187,9 @@ pub(super) fn generate_borrowed_enum(
     declaration: &Declaration,
     identity: &crate::DeclarationIdentity,
 ) -> Result<String, GenerateError> {
-    let DeclarationKind::Enum(enumeration) = &declaration.kind else { unreachable!() };
+    let DeclarationKind::Enum(enumeration) = &declaration.kind else {
+        unreachable!()
+    };
     let nc = graph.support.clone();
     let lifetime = syn::Lifetime::new("'__nc_borrow", proc_macro2::Span::call_site());
     let name = rust_ident(&declaration.name)?;
@@ -197,7 +201,10 @@ pub(super) fn generate_borrowed_enum(
         let fields = match &variant.fields {
             VariantFields::Unit => TokenStream::new(),
             VariantFields::Tuple(types) => {
-                let fields = types.iter().map(|ty| enum_field_type(graph, module, ty, &lifetime)).collect::<Result<Vec<_>, _>>()?;
+                let fields = types
+                    .iter()
+                    .map(|ty| enum_field_type(graph, module, ty, &lifetime))
+                    .collect::<Result<Vec<_>, _>>()?;
                 quote! { (#(#fields),*) }
             }
             VariantFields::Named(fields) => {

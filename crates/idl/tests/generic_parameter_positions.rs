@@ -164,8 +164,16 @@ fn parameter_positions_remain_significant_with_identical_concrete_arguments() {
                     .is_some_and(|origin| matches!(origin.template.segments.last().map(String::as_str), Some("Pair" | "Choice" | "IValue")))
             })
             .unwrap();
-        assert_eq!(first.declaration_identities()[index].id, changed.declaration_identities()[index].id, "nominal type is unchanged");
-        assert_ne!(first.declaration_identities()[index].abi_signature, changed.declaration_identities()[index].abi_signature, "{before}");
+        assert_eq!(
+            first.declaration_identities()[index].id,
+            changed.declaration_identities()[index].id,
+            "nominal type is unchanged"
+        );
+        assert_ne!(
+            first.declaration_identities()[index].abi_signature,
+            changed.declaration_identities()[index].abi_signature,
+            "{before}"
+        );
     }
 }
 

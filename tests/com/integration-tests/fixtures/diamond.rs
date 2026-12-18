@@ -142,9 +142,15 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
                 assert_eq!(unknown, object.as_raw());
             }
             // Failure must transfer no reference and must clear its output.
-            let incompatible = NcInterfaceId::new(IA0Abi::INTERFACE_ID.iid, neocogi_com_sdk::NcAbiDigest::from_static(b"99999999999999999999999999999999"));
+            let incompatible = NcInterfaceId::new(
+                IA0Abi::INTERFACE_ID.iid,
+                neocogi_com_sdk::NcAbiDigest::from_static(b"99999999999999999999999999999999"),
+            );
             assert_eq!(select(source, &incompatible), Err(NC_E_ABI_VERSION));
-            let absent = NcInterfaceId::new(neocogi_com_sdk::guid_from_qualified_name("test.diamond.Absent:v1"), IA0Abi::INTERFACE_ID.abi_signature);
+            let absent = NcInterfaceId::new(
+                neocogi_com_sdk::guid_from_qualified_name("test.diamond.Absent:v1"),
+                IA0Abi::INTERFACE_ID.abi_signature,
+            );
             assert_eq!(select(source, &absent), Err(NC_E_NOINTERFACE));
         }
     }

@@ -189,16 +189,15 @@ impl<'a> Serializer<'a> {
     /// Starts one child within this typed scope before relaying its first operation.
     fn claim(&mut self) -> Result<(), NcStatus> {
         self.require_active()?;
-        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| self.reject(NC_E_INVALID_ARG, "unexpected child value"))?;
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| self.reject(NC_E_INVALID_ARG, "unexpected child value"))?;
         Ok(())
     }
 
     /// Reborrows the same codec under a local bound, isolating this body from its parent.
-    fn children(
-        &mut self,
-        count: usize,
-        write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
-    ) -> Result<(), NcStatus> {
+    fn children(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let parent = core::mem::replace(&mut self.remaining, count);
         let parent_body = core::mem::replace(&mut self.in_body, true);
         let result = write(self);
@@ -259,13 +258,7 @@ impl<'a> Serializer<'a> {
     }
 
     /// Writes one enum tag and, when declared, exactly one typed payload.
-    pub fn variant(
-        &mut self,
-        index: u32,
-        name: &str,
-        has_payload: bool,
-        write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
-    ) -> Result<(), NcStatus> {
+    pub fn variant(&mut self, index: u32, name: &str, has_payload: bool, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         self.claim()?;
         self.call_writer(|writer| writer.write_variant(index, text(name), has_payload))?;
         self.children(usize::from(has_payload), write)
@@ -275,10 +268,7 @@ impl<'a> Serializer<'a> {
 /// Writes and finishes an owned session with explicit diagnostic reporting only.
 /// Failure drops the writer. Success transfers the finished writer to the SDK.
 #[doc(hidden)]
-pub fn serialize_owned_status<T: ComSerialize + ?Sized>(
-    mut writer: ComBox<ISerializerAbi>,
-    value: &T,
-) -> Result<ComBox<ISerializerAbi>, NcStatus> {
+pub fn serialize_owned_status<T: ComSerialize + ?Sized>(mut writer: ComBox<ISerializerAbi>, value: &T) -> Result<ComBox<ISerializerAbi>, NcStatus> {
     let mut serializer = Serializer::new(writer.as_com_mut());
     serializer.report_automatic_failures = false;
     serializer.serialize(value)?;

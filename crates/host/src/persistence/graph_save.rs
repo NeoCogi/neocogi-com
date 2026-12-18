@@ -7,10 +7,7 @@ use neocogi_com_sdk::{
     NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
 };
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
-use neocogi_com_sdk::serialization::{
-    Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializer, ISerializerAbi, Serializer,
-    scope::ScopedComObject,
-};
+use neocogi_com_sdk::serialization::{Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializer, ISerializerAbi, Serializer, scope::ScopedComObject};
 use super::{
     ObjectId,
     constructor_registry::ConstructorRegistry,
@@ -610,12 +607,7 @@ impl Writer<'_, '_, '_, '_> {
     }
 
     /// Opens a body or nested aggregate, then closes it immediately if empty.
-    fn aggregate(
-        &mut self,
-        kind: Kind,
-        count: u64,
-        write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
-    ) -> Result<(), NcStatus> {
+    fn aggregate(&mut self, kind: Kind, count: u64, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         // The first record is the object's body. A nested value reserves a
         // parent slot, and the parent stays open during the child operation.
         if self.shape.depth != 0 || self.shape.finished || kind != Kind::Record {
@@ -827,7 +819,9 @@ enum RootPlan {
 /// Callers obtain the metadata from a live admitted shared or boxed owning borrow.
 fn validate_class(registry: &ConstructorRegistry, info: &neocogi_com_sdk::lifetime::NcObjectTypeInfo, boxed: bool) -> Result<TypeId, NcStatus> {
     // SAFETY: The owning borrow keeps its extended class table and catalog live.
-    let class = TypeId { guid: unsafe { info.class_table() }.type_id };
+    let class = TypeId {
+        guid: unsafe { info.class_table() }.type_id,
+    };
     let entry = registry.current(class, boxed)?;
     // SAFETY: The same borrow retains every immutable table for comparison.
     unsafe { entry.verify_class(info) }?;
@@ -865,10 +859,7 @@ pub(crate) fn save(
     discovery_budget.enter_write_envelope(1)?;
     let plan = Save {
         registry,
-        phase: Phase::Discover {
-            graph: &mut graph,
-            max_classes,
-        },
+        phase: Phase::Discover { graph: &mut graph, max_classes },
         budget: discovery_budget,
     }
     .discover(&root)?;
@@ -1009,7 +1000,10 @@ mod tests {
     fn emission_consumes_the_exact_ordered_reference_list() {
         let start = OwningPaths { objects: 3, release: 5 };
         let references = [Reference::Weak(Index(0)), Reference::Weak(Index(1))];
-        let check = || Dependencies { start, references: References::Check(&references) };
+        let check = || Dependencies {
+            start,
+            references: References::Check(&references),
+        };
         assert_eq!(check().push(Reference::Weak(Index(1))), Err(NC_E_INVALID_ARG));
         let mut omitted = check();
         omitted.push(references[0]).unwrap();

@@ -417,7 +417,6 @@ pub enum ReturnPassing {
         /// Delivery holds the source borrow through a synchronous callback.
         scoped: bool,
     },
-
 }
 
 /// One path naming an IDL declaration or built-in type.

@@ -155,10 +155,7 @@ fn status_to_result(status: NcStatus) -> Result<(), NcStatus> {
 ///
 /// Append-only registry growth is retried only while the required capacity
 /// grows strictly and remains within the facade's resource policy.
-fn read_plugin_infos(
-    count: impl FnOnce() -> usize,
-    fill: impl Fn(*mut NcPluginInfo, usize, *mut usize) -> NcStatus,
-) -> Result<Vec<NcPluginInfo>, NcStatus> {
+fn read_plugin_infos(count: impl FnOnce() -> usize, fill: impl Fn(*mut NcPluginInfo, usize, *mut usize) -> NcStatus) -> Result<Vec<NcPluginInfo>, NcStatus> {
     // Registry state is append-only and may grow after `count`. Retry only when
     // the required capacity makes strict progress, and never expose partially
     // initialized vectors.
@@ -234,8 +231,14 @@ fn read_utf8_view(view: NcUtf8View) -> Result<String, NcStatus> {
 mod tests {
     use std::cell::Cell;
 
-    use super::{NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES, read_utf8_view, read_plugin_infos};
-    use crate::{IUNKNOWN_INTERFACE_ID, NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE, NC_OK, NcFactoryInfo, NcGuid, NcPluginInfo, NcPluginRegistration, NcStatus, NcUtf8View};
+    use super::{
+        NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES, read_utf8_view,
+        read_plugin_infos,
+    };
+    use crate::{
+        IUNKNOWN_INTERFACE_ID, NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE, NC_OK, NcFactoryInfo, NcGuid, NcPluginInfo, NcPluginRegistration, NcStatus,
+        NcUtf8View,
+    };
 
     fn plugin_info(index: usize) -> NcPluginInfo {
         let empty = NcUtf8View { data: core::ptr::null(), len: 0 };
@@ -370,7 +373,8 @@ mod tests {
                     }
                     NC_OK
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_eq!(result.len(), expected);
             assert!(result.iter().enumerate().all(|(index, row)| row.registration.index() == index));
         }
@@ -378,16 +382,16 @@ mod tests {
 
     #[test]
     fn plugin_snapshot_checks_the_length_on_short_and_successful_fills() {
-        for (status, expected) in [
-            (NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE),
-            (NC_OK, NC_E_INSUFFICIENT_BUFFER),
-        ] {
-            let result = read_plugin_infos(|| 0, |_, capacity, out_len| {
-                assert_eq!(capacity, 0);
-                // SAFETY: the helper supplies one writable length slot.
-                unsafe { *out_len = NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS + 1 };
-                status
-            });
+        for (status, expected) in [(NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE), (NC_OK, NC_E_INSUFFICIENT_BUFFER)] {
+            let result = read_plugin_infos(
+                || 0,
+                |_, capacity, out_len| {
+                    assert_eq!(capacity, 0);
+                    // SAFETY: the helper supplies one writable length slot.
+                    unsafe { *out_len = NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS + 1 };
+                    status
+                },
+            );
             assert_eq!(result.unwrap_err(), expected);
         }
     }

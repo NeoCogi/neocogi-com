@@ -4,7 +4,10 @@
 //! object memory, pointer fields, or ABI padding. Counted operations let the
 //! writer complete nested values without an erased intermediate tree.
 
-use crate::{ComOption, ComResult, lang::{ComOptionTag, ComResultTag}};
+use crate::{
+    ComOption, ComResult,
+    lang::{ComOptionTag, ComResultTag},
+};
 #[cfg(feature = "alloc")]
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 

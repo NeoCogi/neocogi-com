@@ -80,8 +80,7 @@ impl DynamicLibrary {
         if RTLD_FIRST.is_none() {
             return Err(SymbolError::Invalid("cannot verify selected module exports on this Unix loader".to_string()));
         }
-        let symbol = CString::new(symbol)
-            .map_err(|_| SymbolError::Invalid("symbol name contains an interior NUL byte".to_string()))?;
+        let symbol = CString::new(symbol).map_err(|_| SymbolError::Invalid("symbol name contains an interior NUL byte".to_string()))?;
         // SAFETY: `self.handle` is live and `symbol` is NUL-terminated. Clear
         // the thread's stale error before distinguishing a failed lookup from
         // an export whose address evaluates to null.

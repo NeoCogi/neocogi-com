@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use neocogi_com::{
-    ComOption, ComResult, ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload, ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG,
-    NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
+    ComOption, ComResult, ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload,
+    ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
 };
 
 /// A finite application tree with an explicitly indirect recursive edge.
@@ -96,15 +96,21 @@ fn optional_tag_selects_whether_payload_may_be_read() {
         tag: 9,
         payload: ValueOptionPayload { none: 0 },
     };
-    let present = ValueOption { tag: 1, payload: ValueOptionPayload { some: 1 } };
-    assert_eq!(
-        core::mem::size_of::<ValueOption<()>>(),
-        core::mem::size_of::<CUnitOption>()
-    );
+    let present = ValueOption {
+        tag: 1,
+        payload: ValueOptionPayload { some: 1 },
+    };
+    assert_eq!(core::mem::size_of::<ValueOption<()>>(), core::mem::size_of::<CUnitOption>());
     // SAFETY: the active field of the present arm is an initialized wire bool.
-    assert_eq!(unsafe { ComOption::<bool>::decode_value(&present, &mut ValueBudget::default()) }, Ok(ComOption::Some(true)));
+    assert_eq!(
+        unsafe { ComOption::<bool>::decode_value(&present, &mut ValueBudget::default()) },
+        Ok(ComOption::Some(true))
+    );
     // SAFETY: only the unit byte is initialized. Neither tag selects the wider payload.
-    assert_eq!(unsafe { ComOption::<u64>::decode_value(&absent, &mut ValueBudget::default()) }, Ok(ComOption::None));
+    assert_eq!(
+        unsafe { ComOption::<u64>::decode_value(&absent, &mut ValueBudget::default()) },
+        Ok(ComOption::None)
+    );
     assert_eq!(
         unsafe { ComOption::<u64>::decode_value(&invalid, &mut ValueBudget::default()) },
         Err(NC_E_INVALID_TAG)
@@ -124,10 +130,16 @@ fn result_uses_the_declared_arm_for_inline_and_checked_values() {
     }
 
     // A malformed active bool is checked even after admitting a fixed cost.
-    let malformed = ValueResult { tag: 1, payload: ValueResultPayload { err: 7 } };
+    let malformed = ValueResult {
+        tag: 1,
+        payload: ValueResultPayload { err: 7 },
+    };
     assert_eq!(unsafe { decode_inline::<Outcome>(&malformed) }, Err(NC_E_INVALID_ARG));
 
-    let invalid = ValueResult { tag: 9, payload: ValueResultPayload { ok: 0 } };
+    let invalid = ValueResult {
+        tag: 9,
+        payload: ValueResultPayload { ok: 0 },
+    };
     assert_eq!(unsafe { decode_inline::<Outcome>(&invalid) }, Err(NC_E_INVALID_TAG));
 
     let text = ComResult::<u64, String>::Err(String::from("owned payload"));

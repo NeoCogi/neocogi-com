@@ -128,11 +128,18 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
     }
     let path = head(input)?;
     if matches!(path.builtin_bound_name(), Some("Send" | "Sync")) {
-        return Err(syn::Error::new(path.span, "built-in threading bounds are only accepted in an interface bound list"));
+        return Err(syn::Error::new(
+            path.span,
+            "built-in threading bounds are only accepted in an interface bound list",
+        ));
     }
     let name = path.segments[0].as_str();
     if path.segments.len() == 1 {
-        let builtin = if name == "String" { Some(IdlType::String) } else { crate::ScalarType::from_name(name).map(IdlType::Scalar) };
+        let builtin = if name == "String" {
+            Some(IdlType::String)
+        } else {
+            crate::ScalarType::from_name(name).map(IdlType::Scalar)
+        };
         if let Some(builtin) = builtin {
             if input.peek(Token![<]) {
                 return Err(input.error("scalar IDL types do not accept generic arguments"));

@@ -217,7 +217,10 @@ unsafe extern "C" fn foreign_produce(
 #[test]
 fn raw_adapter_rejects_incompatible_borrows_and_releases_rejected_owners() {
     // Genuine dependency revisions change the complete surrounding contract.
-    assert_ne!(consumer::IExchangeAbi::INTERFACE_ID.abi_signature, producer::IExchangeAbi::INTERFACE_ID.abi_signature);
+    assert_ne!(
+        consumer::IExchangeAbi::INTERFACE_ID.abi_signature,
+        producer::IExchangeAbi::INTERFACE_ID.abi_signature
+    );
     assert_ne!(consumer::IValueAbi::INTERFACE_ID.abi_signature, producer::IValueAbi::INTERFACE_ID.abi_signature);
     let calls = Rc::new(Cell::new(0));
     let drops = Rc::new(Cell::new(0));

@@ -156,9 +156,7 @@ pub unsafe fn validate_plugin_descriptor(plugin: *const NcPluginDescriptor) -> N
     }
     // SAFETY: The supported version grants the complete record and valid backing.
     let plugin = unsafe { &*plugin };
-    if plugin.qualified_name.len() > NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN as u32
-        || plugin.plugin_version.len() > NC_DESCRIPTOR_VERSION_MAX_LEN as u32
-    {
+    if plugin.qualified_name.len() > NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN as u32 || plugin.plugin_version.len() > NC_DESCRIPTOR_VERSION_MAX_LEN as u32 {
         return NC_E_INVALID_ARG;
     }
     // SAFETY: The caller guarantees both static text views remain readable.
@@ -251,8 +249,7 @@ const fn sift_dependency_index(
     let key = dependency_key(dependencies[saved as usize].plugin_id);
     while 2 * parent + 1 < end {
         let mut child = 2 * parent + 1;
-        if child + 1 < end
-            && dependency_key(dependencies[order[child] as usize].plugin_id) < dependency_key(dependencies[order[child + 1] as usize].plugin_id)
+        if child + 1 < end && dependency_key(dependencies[order[child] as usize].plugin_id) < dependency_key(dependencies[order[child + 1] as usize].plugin_id)
         {
             child += 1;
         }
@@ -375,9 +372,15 @@ mod tests {
         let second = row(NcGuid::from_fields(2, 0, 0, [0; 8]));
         let nil = row(NcGuid::nil());
         let own = row(plugin);
-        assert!(matches!(dependency_error(plugin, &[first, second, first, nil]), Some(DependencyError::Duplicate)));
+        assert!(matches!(
+            dependency_error(plugin, &[first, second, first, nil]),
+            Some(DependencyError::Duplicate)
+        ));
         assert!(matches!(dependency_error(plugin, &[first, nil, first, own]), Some(DependencyError::Nil)));
-        assert!(matches!(dependency_error(plugin, &[first, own, first, nil]), Some(DependencyError::SelfReference)));
+        assert!(matches!(
+            dependency_error(plugin, &[first, own, first, nil]),
+            Some(DependencyError::SelfReference)
+        ));
     }
 
     /// Confirms valid metadata publishes the exact immutable description.

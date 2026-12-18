@@ -225,7 +225,14 @@ fn native_path(root: &Path, name: &str) -> PathBuf {
 fn build_native(root: &Path, name: &str, define: Option<&str>, forward: bool) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("integration-tests/fixtures/plugin-inspection/native_origin.c");
     let library = native_path(root, name);
-    let dependency = native_path(root, if forward || define == Some("NC_ORIGIN_CONSTRUCTOR_IMPORT") { FORWARD_TARGET } else { "nc_origin_dependency" });
+    let dependency = native_path(
+        root,
+        if forward || define == Some("NC_ORIGIN_CONSTRUCTOR_IMPORT") {
+            FORWARD_TARGET
+        } else {
+            "nc_origin_dependency"
+        },
+    );
     let is_dependency = define == Some("NC_ORIGIN_DEPENDENCY");
     let compiler = cc::Build::new()
         .target(env!("NC_COM_TEST_TARGET"))

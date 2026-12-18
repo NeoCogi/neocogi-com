@@ -6,12 +6,13 @@ extern crate neocogi_com_host as _;
 mod allocation_probe;
 
 use neocogi_com_sdk::{
-    ComArc, ComBox, ComMut, ComOption, ComRaw, ComResult, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcRawSharedOwner, NcStatus,
-    __ComSharedInner, com_object, guid_from_qualified_name,
+    ComArc, ComBox, ComMut, ComOption, ComRaw, ComResult, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcRawSharedOwner,
+    NcStatus, __ComSharedInner, com_object, guid_from_qualified_name,
 };
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectReaderAbi, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader,
-    ObjectWriter, WeakSlot, read_arc_for, restore_arc, save_arc, test_support::{ManualWriter, WriteFixture},
+    ObjectWriter, WeakSlot, read_arc_for, restore_arc, save_arc,
+    test_support::{ManualWriter, WriteFixture},
 };
 use neocogi_com_sdk::serialization::Limits;
 use std::{cell::Cell, rc::Rc};
@@ -45,7 +46,9 @@ fn result_fields_round_trip_in_canonical_graph_formats() {
         let mut documents = Vec::new();
         for result in [Ok(Some(19)), Ok(None), Err(true)] {
             let original = ComArc::<IUnknown>::new(Outcome { result });
-            let alternate = ComArc::<IUnknown>::new(ComOutcome { result: result.map(ComOption::from).into() });
+            let alternate = ComArc::<IUnknown>::new(ComOutcome {
+                result: result.map(ComOption::from).into(),
+            });
             assert_eq!(original.com_typeid(), alternate.com_typeid());
             let bytes = save_arc(&format, &registry, &original, limits).unwrap();
             assert_eq!(save_arc(&format, &com_registry, &alternate, limits).unwrap(), bytes);
@@ -118,10 +121,12 @@ mod graph_option_codec {
         ] {
             let format = Format::new(factory, Limits::default());
             for option in [None, Some(None), Some(Some(17))] {
-                let prepare = |sequence| (
-                    ComArc::<IUnknown>::new(Generated { option, sequence }),
-                    ComArc::<IUnknown>::new(ManualWriter(Independent { option, sequence })),
-                );
+                let prepare = |sequence| {
+                    (
+                        ComArc::<IUnknown>::new(Generated { option, sequence }),
+                        ComArc::<IUnknown>::new(ManualWriter(Independent { option, sequence })),
+                    )
+                };
                 let (source, other) = prepare([3, 8]);
                 let canonical = save_arc(&format, &generated, &source, graph).unwrap();
                 assert_eq!(save_arc(&format, &independent, &other, graph).unwrap(), canonical);
@@ -231,7 +236,10 @@ mod encoded_names {
                 } else {
                     assert!(label.len() > expected.len(), "{label}");
                 }
-                let exact = Limits { bytes: expected.len(), ..Limits::default() };
+                let exact = Limits {
+                    bytes: expected.len(),
+                    ..Limits::default()
+                };
                 let format = Format::new(factory.try_clone().unwrap(), exact);
                 assert_eq!(save_arc(&format, &registry, owner, graph).unwrap(), expected);
                 let restored = restore_arc::<IUnknown>(&format, &registry, &expected, graph).unwrap();
@@ -598,7 +606,11 @@ mod graph_entry_limits {
         assert_eq!(opens.writers.get(), 0);
 
         // Apply the same host caps before converting codec limits to u32.
-        let permissive = format(Limits { depth: usize::MAX, elements: usize::MAX, ..codec });
+        let permissive = format(Limits {
+            depth: usize::MAX,
+            elements: usize::MAX,
+            ..codec
+        });
         assert_eq!(save_arc(&permissive, &registry, &shared, graph), Err(NC_E_CLOSED));
         assert_eq!(opens.writers.get(), 1);
 
@@ -1096,10 +1108,7 @@ mod shared_traversal {
             assert_eq!(save_arc(&format, &extended, &root, limits).unwrap(), expected);
             restore_arc::<IUnknown>(&format, &required, &expected, limits).unwrap();
             restore_arc::<IUnknown>(&format, &extended, &expected, limits).unwrap();
-            assert_eq!(
-                save_arc(&format, &extended, &root, GraphLimits { types: 2, ..limits }),
-                Err(NC_E_OUT_OF_RANGE)
-            );
+            assert_eq!(save_arc(&format, &extended, &root, GraphLimits { types: 2, ..limits }), Err(NC_E_OUT_OF_RANGE));
         }
     }
 

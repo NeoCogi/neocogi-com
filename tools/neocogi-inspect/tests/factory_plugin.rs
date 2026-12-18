@@ -778,7 +778,11 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     let schema = root.join("schemas/tutorial/calculator.ncidl");
     let old = std::fs::read_to_string(&schema).unwrap();
     assert!(old.contains("interface Calculator"));
-    std::fs::write(&schema, old.replace("interface Calculator", "interface Calculator: builtins::Send + builtins::Sync")).unwrap();
+    std::fs::write(
+        &schema,
+        old.replace("interface Calculator", "interface Calculator: builtins::Send + builtins::Sync"),
+    )
+    .unwrap();
     let old = std::fs::read_to_string(&implementation).unwrap();
     assert!(old.contains("ComArc<contracts::CalculatorAbi>"));
     assert!(old.contains("labeled: Cell<bool>"));

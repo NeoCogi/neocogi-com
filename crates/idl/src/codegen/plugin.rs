@@ -105,7 +105,10 @@ fn parse_path_list(input: ParseStream<'_>) -> Result<Vec<Path>> {
     bracketed!(content in input);
     let paths = content.parse_terminated(Path::parse_mod_style, Token![,])?;
     if let Some(extra) = paths.iter().nth(NC_COM_MAX_PLUGIN_DEPENDENCIES) {
-        return Err(syn::Error::new(extra.span(), format!("at most {NC_COM_MAX_PLUGIN_DEPENDENCIES} plugin dependencies are allowed")));
+        return Err(syn::Error::new(
+            extra.span(),
+            format!("at most {NC_COM_MAX_PLUGIN_DEPENDENCIES} plugin dependencies are allowed"),
+        ));
     }
     Ok(paths.into_iter().collect())
 }
@@ -305,7 +308,10 @@ mod tests {
         };
         assert_eq!(args(NC_COM_MAX_PLUGIN_DEPENDENCIES).unwrap().dependencies.len(), NC_COM_MAX_PLUGIN_DEPENDENCIES);
         let error = args(NC_COM_MAX_PLUGIN_DEPENDENCIES + 1).err().expect("excess dependency must fail");
-        assert_eq!(error.to_string(), format!("at most {NC_COM_MAX_PLUGIN_DEPENDENCIES} plugin dependencies are allowed"));
+        assert_eq!(
+            error.to_string(),
+            format!("at most {NC_COM_MAX_PLUGIN_DEPENDENCIES} plugin dependencies are allowed")
+        );
     }
 }
 

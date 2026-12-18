@@ -1,7 +1,9 @@
 //! Strict custom JSON grammar, Unicode, numeric precision and error coordinates.
 #![cfg(feature = "json")]
 use neocogi_com_sdk::{ComBox, NcCopyFromBufferOffset, NcOutputBuffer, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
-use neocogi_com_sdk::serialization::{Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializationSequenceAssemblyAbi, ISerializerAbi};
+use neocogi_com_sdk::serialization::{
+    Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializationSequenceAssemblyAbi, ISerializerAbi,
+};
 
 #[path = "support/json_numbers.rs"]
 mod json_numbers;
@@ -441,7 +443,10 @@ fn counted_children_complete_each_ordinary_parent() {
     writer.write_variant(1, utf8("Payload"), true).into_result().unwrap();
     writer.write_option(true).into_result().unwrap();
     writer.serialize_u32(9).into_result().unwrap();
-    assert_eq!(finish(writer), br#"[[],{"empty":{"$map":[]}},null,{"$case":"Unit"},{"$case":"Payload","$value":{"$some":9}}]"#);
+    assert_eq!(
+        finish(writer),
+        br#"[[],{"empty":{"$map":[]}},null,{"$case":"Unit"},{"$case":"Payload","$value":{"$some":9}}]"#
+    );
 }
 
 #[test]
@@ -501,10 +506,7 @@ fn selected_record_fields_and_pending_strings_require_consumption() {
 #[test]
 fn matching_cases_require_the_declared_payload_arity() {
     let format = format();
-    for (input, has_payload) in [
-        (&br#"{"$case":"Case"}"#[..], true),
-        (&br#"{"$case":"Case","$value":null}"#[..], false),
-    ] {
+    for (input, has_payload) in [(&br#"{"$case":"Case"}"#[..], true), (&br#"{"$case":"Case","$value":null}"#[..], false)] {
         let mut reader = format.deserializer(input).unwrap();
         reader.enter_value().into_result().unwrap();
         assert_eq!(
@@ -544,7 +546,10 @@ fn only_accepted_graph_assembly_rotates_the_pristine_document_sequence() {
         }
         writer.write_sequence(3).into_result().unwrap();
         assert_eq!(
-            writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(trailing_first, last_first),
+            writer
+                .query_mut::<ISerializationSequenceAssemblyAbi>()
+                .unwrap()
+                .begin_sequence_assembly(trailing_first, last_first),
             neocogi_com_sdk::ComResult::Ok(true)
         );
         if trailing_first {
@@ -581,7 +586,10 @@ fn last_first_assembly_requires_an_unstarted_three_member_document() {
             writer.serialize_unit().into_result().unwrap();
         }
         assert_eq!(
-            writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false, true),
+            writer
+                .query_mut::<ISerializationSequenceAssemblyAbi>()
+                .unwrap()
+                .begin_sequence_assembly(false, true),
             neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
         );
         assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));

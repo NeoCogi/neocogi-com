@@ -76,7 +76,10 @@ fn interface_threading_bounds_reuse_the_existing_contract() {
             panic!("expected an interface");
         };
         assert_eq!(interface.threading, expected);
-        assert_eq!(interface.bases.iter().map(|base| base.segments.last().unwrap().as_str()).collect::<Vec<_>>(), ["Send", "Sync"]);
+        assert_eq!(
+            interface.bases.iter().map(|base| base.segments.last().unwrap().as_str()).collect::<Vec<_>>(),
+            ["Send", "Sync"]
+        );
         assert!(!generate_rust(&graph, "proof.bounds").unwrap().contains("builtins"));
     }
 }
@@ -97,7 +100,10 @@ fn rejects_invalid_threading_bound_syntax() {
         ("interface Case: builtins::Send + {}", "expected identifier"),
         ("interface Case<T>: Base<builtins::Send> {}", "only accepted in an interface bound list"),
         ("struct Case { field: builtins::Send }", "only accepted in an interface bound list"),
-        ("interface Case { fn get(&self) -> ComArc<builtins::Sync>; }", "only accepted in an interface bound list"),
+        (
+            "interface Case { fn get(&self) -> ComArc<builtins::Sync>; }",
+            "only accepted in an interface bound list",
+        ),
         ("#[threading(shared)] interface Case {}", "declare threading with `builtins::Send`"),
     ] {
         let error = parse_module(path, source).unwrap_err().to_string();
@@ -127,10 +133,14 @@ fn rejects_invalid_threading_bound_syntax() {
 fn threading_builtin_module_reservation_is_exact() {
     let source = "interface Send {}";
     let single = parse_module(Path::new("builtins.ncidl"), source).unwrap();
-    let parts = parse_module_parts(Path::new("builtins"), &[ModuleSource {
-        path: Path::new("builtins/part.ncidl"),
-        text: source,
-    }]).unwrap();
+    let parts = parse_module_parts(
+        Path::new("builtins"),
+        &[ModuleSource {
+            path: Path::new("builtins/part.ncidl"),
+            text: source,
+        }],
+    )
+    .unwrap();
     for module in [single, parts] {
         let error = resolve_modules(vec![module]).unwrap_err().to_string();
         assert!(error.contains("EIDL067") && error.contains("builtins is reserved"), "{error}");
@@ -142,7 +152,8 @@ fn threading_builtin_module_reservation_is_exact() {
         Path::new("proof/consumer.ncidl"),
         "extern builtins.other; extern vendor.builtins; \
          interface Case: builtins::other::Send + builtins::Send + vendor::builtins::Sync {}",
-    ).unwrap();
+    )
+    .unwrap();
     let graph = resolve_modules(vec![child, nested, consumer]).unwrap();
     assert_eq!(graph.modules().len(), 3);
     assert!(generate_rust(&graph, "proof.consumer").is_ok());
@@ -590,11 +601,7 @@ fn receiver_lifetime_diagnostics_preserve_source_parts() {
 #[test]
 fn ordinary_receivers_keep_their_semantic_modes() {
     let path = Path::new("proof/receivers.ncidl");
-    let module = parse_module(
-        path,
-        "interface Probe { fn read(&self) -> u32; fn write(&mut self, value: u32); }",
-    )
-    .unwrap();
+    let module = parse_module(path, "interface Probe { fn read(&self) -> u32; fn write(&mut self, value: u32); }").unwrap();
     let DeclarationKind::Interface(probe) = &module.declaration("Probe").unwrap().kind else {
         panic!("expected interface");
     };
@@ -1123,14 +1130,8 @@ fn reports_original_locations_for_all_duplicate_member_kinds() {
     let cases = [
         ("enum State { Ready, Ready }", "duplicate enum variant \"Ready\""),
         ("bitenum Flags: u8 { ENABLED = 1, ENABLED = 2 }", "duplicate bit enum flag \"ENABLED\""),
-        (
-            "interface IService { fn load(&self); fn load(&self); }",
-            "duplicate method or port \"load\"",
-        ),
-        (
-            "interface IService { fn load(&self, key: u32, key: u64); }",
-            "duplicate parameter \"key\"",
-        ),
+        ("interface IService { fn load(&self); fn load(&self); }", "duplicate method or port \"load\""),
+        ("interface IService { fn load(&self, key: u32, key: u64); }", "duplicate parameter \"key\""),
         ("enum Event { Resize { width: u32, width: u64 } }", "duplicate variant field \"width\""),
         (
             "use example.types::{Value, Value}; struct Local { value: u32 }",

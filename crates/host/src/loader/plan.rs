@@ -154,7 +154,10 @@ fn record_dependencies(
     for &dependency_id in &plugin.dependencies {
         let dependency_rank = indices
             .binary_search_by_key(&guid_key(dependency_id), |&index| guid_key(plugins[index].plugin_id))
-            .map_err(|_| PluginDependencyPlanError::MissingDependency { plugin_id: plugin.plugin_id, dependency_id })?;
+            .map_err(|_| PluginDependencyPlanError::MissingDependency {
+                plugin_id: plugin.plugin_id,
+                dependency_id,
+            })?;
         if edges.insert(dependency_rank, rank) {
             count += 1;
         }

@@ -10,12 +10,7 @@ fn graph(source: &str) -> Result<neocogi_idl::ResolvedModules, neocogi_idl::Modu
 /// Ownership is part of the canonical signature, not the nominal declaration identity.
 #[test]
 fn ownership_modes_have_distinct_revision_signatures() {
-    let make = |owner: &str| {
-        graph(&format!(
-            "interface IValue {{}} interface Factory {{ fn create(&self) -> {owner}<IValue>; }}"
-        ))
-        .unwrap()
-    };
+    let make = |owner: &str| graph(&format!("interface IValue {{}} interface Factory {{ fn create(&self) -> {owner}<IValue>; }}")).unwrap();
     let shared = make("ComArc");
     let exclusive = make("ComBox");
     let borrowed = graph("interface IValue {} interface Factory { fn create(&self) -> &IValue; }").unwrap();

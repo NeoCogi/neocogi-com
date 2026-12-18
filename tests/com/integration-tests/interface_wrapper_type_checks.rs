@@ -137,7 +137,10 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let error = String::from_utf8_lossy(&overridden.stderr);
     assert!(!overridden.status.success(), "{error}");
     for constant in ["IID", "ABI_SIGNATURE"] {
-        assert!(error.contains(&format!("error[E0438]: const `{constant}` is not a member of trait `ComInterface`")), "{error}");
+        assert!(
+            error.contains(&format!("error[E0438]: const `{constant}` is not a member of trait `ComInterface`")),
+            "{error}"
+        );
     }
 
     // Both calls release their reservation at return. Only the explicit reborrow preserves the named ComMut.

@@ -14,7 +14,9 @@ use neocogi_example_com_host::contracts::{ExampleFactoryAbi, ExampleObjectAbi, E
 fn main(runtime: RuntimeHandle) {
     // SAFETY: The descriptor and all its code are linked for process lifetime.
     let formats = unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }
-        .expect("static serialization registration").acquire_root::<ISerializationPluginAbi>().unwrap();
+        .expect("static serialization registration")
+        .acquire_root::<ISerializationPluginAbi>()
+        .unwrap();
     let plugin = register_plugin(&runtime);
     assert_eq!(plugin.plugin_id(), guid_from_qualified_name("nc.examples.factory_plugin_component"));
     qualify_peer(&runtime);
@@ -61,7 +63,10 @@ fn main(runtime: RuntimeHandle) {
             ComResult::Err(NC_E_BUSY)
         );
         assert_eq!(alias.extent(), Extent { width: 20, height: 10 });
-        Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption).unwrap().to_string().unwrap()
+        Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption)
+            .unwrap()
+            .to_string()
+            .unwrap()
     })
     .into_result()
     .unwrap();

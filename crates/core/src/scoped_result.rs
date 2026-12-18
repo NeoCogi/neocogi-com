@@ -64,7 +64,11 @@ pub unsafe fn __nc_run_scoped_callback<W, F, R>(
     invoke: impl FnOnce(*mut c_void, NcScopedCallback<W>) -> NcStatus,
 ) -> Result<R, NcStatus> {
     let status = invoke(ptr::from_mut(&mut state).cast(), abi_callback);
-    if status.is_err() { Err(status) } else { state.result.unwrap_or(Err(crate::NC_E_INVALID_ARG)) }
+    if status.is_err() {
+        Err(status)
+    } else {
+        state.result.unwrap_or(Err(crate::NC_E_INVALID_ARG))
+    }
 }
 
 /// Both Rust types stay in this caller's stack frame. Each valid delivery

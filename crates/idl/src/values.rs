@@ -167,7 +167,13 @@ impl ValueGraph {
                     ValueType::Array(_, 0) => break Requirement::Local(false),
                     ValueType::Array(child, _) | ValueType::Sequence(child) => ty = child,
                     ValueType::Named(name) => break Requirement::Named(name),
-                    ValueType::Unit | ValueType::Scalar(_) | ValueType::Text | ValueType::Object(_) | ValueType::WeakObject(_) | ValueType::BoxedObject(_) | ValueType::BorrowedObject => {
+                    ValueType::Unit
+                    | ValueType::Scalar(_)
+                    | ValueType::Text
+                    | ValueType::Object(_)
+                    | ValueType::WeakObject(_)
+                    | ValueType::BoxedObject(_)
+                    | ValueType::BorrowedObject => {
                         break Requirement::Local(true);
                     }
                 }
@@ -202,7 +208,11 @@ impl ValueGraph {
             #[cfg(test)]
             None,
         );
-        self.definitions.keys().zip(reached).filter_map(|(name, reached)| reached.then_some(name.as_str())).collect()
+        self.definitions
+            .keys()
+            .zip(reached)
+            .filter_map(|(name, reached)| reached.then_some(name.as_str()))
+            .collect()
     }
 
     /// Propagates the selected requirement through canonical definitions.

@@ -16,8 +16,18 @@ fn option_metadata_follows_the_bound_template() {
     .unwrap();
     let graph = resolve_modules(vec![authored]).unwrap();
     let generated = neocogi_idl::generate_rust_with_source_map(&graph, "neocogi.lang.OptionInstanceTools").unwrap();
-    let wrapper_at = generated.source.find("qualified_name: \"neocogi.lang.OptionInstanceTools.WrapperInstance").unwrap();
-    assert!(generated.source[wrapper_at..].split_once("inline_schema:").unwrap().1.trim_start().starts_with("::core::option::Option::None"));
+    let wrapper_at = generated
+        .source
+        .find("qualified_name: \"neocogi.lang.OptionInstanceTools.WrapperInstance")
+        .unwrap();
+    assert!(
+        generated.source[wrapper_at..]
+            .split_once("inline_schema:")
+            .unwrap()
+            .1
+            .trim_start()
+            .starts_with("::core::option::Option::None")
+    );
     assert_eq!(generated.source.matches("inline_schema: ::core::option::Option::Some(").count(), 1);
 }
 
@@ -78,12 +88,20 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         let closed = methods(module.declaration_model("ICatalog").unwrap());
         assert_eq!(closed.iter().map(Method::return_passing).collect::<Vec<_>>(), expected.map(Some));
         assert!(closed[4].is_scoped());
-        let IdlType::Named(output) = &closed[1].output else { panic!("optional result must keep its bound enum") };
+        let IdlType::Named(output) = &closed[1].output else {
+            panic!("optional result must keep its bound enum")
+        };
         let bound = module.declaration_model(output.segments.last().unwrap()).unwrap();
-        let DeclarationKind::Enum(enumeration) = &bound.kind else { panic!("resolved enum") };
-        let neocogi_idl::VariantFields::Tuple(fields) = &enumeration.variants[1].fields else { panic!("present case") };
+        let DeclarationKind::Enum(enumeration) = &bound.kind else {
+            panic!("resolved enum")
+        };
+        let neocogi_idl::VariantFields::Tuple(fields) = &enumeration.variants[1].fields else {
+            panic!("present case")
+        };
         assert!(matches!(fields.as_slice(), [IdlType::Borrowed(_)]));
-        let IdlType::Named(input) = &closed[1].parameters[0].ty else { panic!("optional input must keep its bound enum") };
+        let IdlType::Named(input) = &closed[1].parameters[0].ty else {
+            panic!("optional input must keep its bound enum")
+        };
         assert_eq!(input.segments, output.segments);
         assert_eq!(
             closed
@@ -105,7 +123,11 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         };
         assert_eq!(template.methods[0].parameters[0].passing(), None);
         assert_eq!(template.methods[0].return_passing(), None);
-        let specialization = module.declarations().iter().find(|declaration| declaration.specialization.is_some() && matches!(declaration.kind, DeclarationKind::Interface(_))).unwrap();
+        let specialization = module
+            .declarations()
+            .iter()
+            .find(|declaration| declaration.specialization.is_some() && matches!(declaration.kind, DeclarationKind::Interface(_)))
+            .unwrap();
         let lookup = &methods(specialization)[0];
         assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::TaggedBorrow));
         assert_eq!(lookup.return_passing(), Some(ReturnPassing::TaggedBorrow { mutable: true, scoped: false }));
@@ -130,14 +152,13 @@ fn option_is_an_ordinary_shadowable_library_enum() {
         "the bundled template derives identity from its name"
     );
     let implicit = graph("first", "struct Value { value: ComOption<u32> }");
-    let explicit = graph("second", "extern neocogi.lang; use neocogi.lang::ComOption; struct Value { value: ComOption<u32> }");
+    let explicit = graph(
+        "second",
+        "extern neocogi.lang; use neocogi.lang::ComOption; struct Value { value: ComOption<u32> }",
+    );
     let instance = |graph: &neocogi_idl::ResolvedModules, owner| {
         let module = graph.module(owner).unwrap();
-        let declaration = module
-            .declarations()
-            .iter()
-            .find(|declaration| declaration.specialization.is_some())
-            .unwrap();
+        let declaration = module.declarations().iter().find(|declaration| declaration.specialization.is_some()).unwrap();
         let DeclarationKind::Enum(value) = &declaration.kind else {
             panic!("ordinary enum expected")
         };
@@ -166,7 +187,9 @@ fn result_is_an_ordinary_shadowable_library_enum() {
     let graph = graph("both", source);
     let module = graph.module("proof.both").unwrap();
     let variant_names = |declaration: &Declaration| {
-        let DeclarationKind::Enum(enumeration) = &declaration.kind else { panic!("enum expected") };
+        let DeclarationKind::Enum(enumeration) = &declaration.kind else {
+            panic!("enum expected")
+        };
         enumeration.variants.iter().map(|variant| variant.name.clone()).collect::<Vec<_>>()
     };
     let variants = module

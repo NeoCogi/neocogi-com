@@ -128,7 +128,10 @@ fn shared_reflection_keeps_supplier_origins_and_requesting_interfaces() {
         assert_eq!(entry.original.range.start, position(provider, idl));
         assert_eq!(map.lookup(entry.generated.start), Some(entry));
     }
-    let mut methods = map.mappings.iter().filter(|entry| entry.kind == SourceMapKind::Method && entry.name.ends_with("_methods::get"));
+    let mut methods = map
+        .mappings
+        .iter()
+        .filter(|entry| entry.kind == SourceMapKind::Method && entry.name.ends_with("_methods::get"));
     let method = methods.next().expect("unmapped inherited method description");
     assert!(methods.next().is_none(), "duplicate inherited method metadata");
     assert_eq!(map.sources[method.original.source].path, "proof/provider.ncidl");
@@ -146,7 +149,10 @@ fn shared_reflection_keeps_supplier_origins_and_requesting_interfaces() {
             entry.original.range.start
         })
         .collect::<Vec<_>>();
-    assert_eq!(references, ["First", "First", "First", "Second", "Second", "Second"].map(|owner| position(requester, owner)));
+    assert_eq!(
+        references,
+        ["First", "First", "First", "Second", "Second", "Second"].map(|owner| position(requester, owner))
+    );
 }
 
 /// The audit's wide fan-in retains a linked initializer and one unlinked initializer.

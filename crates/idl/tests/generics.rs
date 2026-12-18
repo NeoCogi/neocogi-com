@@ -121,10 +121,7 @@ fn generic_interface_accepts_scalar_arguments_in_valid_positions() {
 #[test]
 fn closed_generic_calls_cross_generated_module_boundaries() {
     use std::{fs, process::Command};
-    let template = module(
-        "proof/contracts.ncidl",
-        "interface IValue<T> { fn get(&self) -> T; fn set(&self, value: T); }",
-    );
+    let template = module("proof/contracts.ncidl", "interface IValue<T> { fn get(&self) -> T; fn set(&self, value: T); }");
     let source = "extern proof.contracts; use proof.contracts::IValue; interface Counter: IValue<u32> {}";
     let graph = resolve_modules(vec![template, module("proof/producer.ncidl", source), module("proof/consumer.ncidl", source)]).unwrap();
     let owner = graph.module("proof.producer").unwrap();

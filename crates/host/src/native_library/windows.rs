@@ -102,15 +102,18 @@ impl DynamicLibrary {
     /// # Safety
     /// Callers must establish the resolved symbol's exact signature before use.
     pub unsafe fn symbol(&self, symbol: &[u8]) -> Result<*mut c_void, SymbolError> {
-        let symbol = CString::new(symbol)
-            .map_err(|_| SymbolError::Invalid("symbol name contains an interior NUL byte".to_string()))?;
+        let symbol = CString::new(symbol).map_err(|_| SymbolError::Invalid("symbol name contains an interior NUL byte".to_string()))?;
         // SAFETY: `self.handle` is live and `symbol` is NUL-terminated.
         let ptr = unsafe { GetProcAddress(self.handle.as_ptr(), symbol.as_ptr()) };
         if ptr.is_null() {
             // SAFETY: Read the error from GetProcAddress on this thread.
             let code = unsafe { GetLastError() };
             let message = format!("Windows loader error {code}");
-            return Err(if code == ERROR_PROC_NOT_FOUND { SymbolError::Missing(message) } else { SymbolError::Invalid(message) });
+            return Err(if code == ERROR_PROC_NOT_FOUND {
+                SymbolError::Missing(message)
+            } else {
+                SymbolError::Invalid(message)
+            });
         }
         let mut target = core::ptr::null_mut();
         // SAFETY: GetProcAddress supplied a non-null address. FROM_ADDRESS

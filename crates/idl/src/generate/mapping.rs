@@ -167,7 +167,11 @@ pub(super) fn map_reflected_definition(
         DeclarationKind::BitEnum(_) => {}
         DeclarationKind::Interface(_) => unreachable!("unlinked definitions describe values"),
     }
-    let rows = ReflectedRows { initializer: "FieldMetadata", kind: SourceMapKind::Field, origins: fields.into_iter() };
+    let rows = ReflectedRows {
+        initializer: "FieldMetadata",
+        kind: SourceMapKind::Field,
+        origins: fields.into_iter(),
+    };
     map_syntax(source, offset, BTreeMap::new(), Some(parent), Some(rows), &mut map.mappings)
 }
 
@@ -180,8 +184,16 @@ pub(super) fn map_reflected_methods(
     map: &mut RustSourceMap,
 ) -> Result<(), GenerateError> {
     let parent = original(declaration_origin, map);
-    let methods = interface.methods.iter().map(|method| (method.name.clone(), original(&method.span, map))).collect::<Vec<_>>();
-    let rows = ReflectedRows { initializer: "MethodMetadata", kind: SourceMapKind::Method, origins: methods.into_iter() };
+    let methods = interface
+        .methods
+        .iter()
+        .map(|method| (method.name.clone(), original(&method.span, map)))
+        .collect::<Vec<_>>();
+    let rows = ReflectedRows {
+        initializer: "MethodMetadata",
+        kind: SourceMapKind::Method,
+        origins: methods.into_iter(),
+    };
     map_syntax(source, offset, BTreeMap::new(), Some(parent), Some(rows), &mut map.mappings)
 }
 
@@ -347,7 +359,10 @@ impl<'ast> Visit<'ast> for Mapper<'_> {
 
     /// A pooled field or method initializer carries its supplying IDL member's range.
     fn visit_expr_struct(&mut self, value: &'ast syn::ExprStruct) {
-        let row = self.reflected.as_mut().filter(|rows| value.path.segments.last().is_some_and(|segment| segment.ident == rows.initializer));
+        let row = self
+            .reflected
+            .as_mut()
+            .filter(|rows| value.path.segments.last().is_some_and(|segment| segment.ident == rows.initializer));
         if let Some((kind, (name, origin))) = row.and_then(|rows| rows.origins.next().map(|origin| (rows.kind, origin))) {
             self.record(value.span(), kind, format!("{}::{name}", self.scope), origin);
         }
