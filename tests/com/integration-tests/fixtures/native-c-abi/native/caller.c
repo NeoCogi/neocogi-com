@@ -674,13 +674,15 @@ typedef NcStatus (*NativeChoiceOutput)(void *, uint64_t, uint64_t,
 int32_t nc_c_exercise_choice_output(void *object, NativeChoiceOutput output) {
     NativeChoiceWire slots[3];
     memset(slots, 0x55, sizeof(slots));
-    NativeChoiceWire tail = slots[2];
+    /* Preserve the spare slot's padding as well as its fields. */
+    unsigned char tail[sizeof slots[2]];
+    memcpy(tail, &slots[2], sizeof tail);
     uint64_t written = UINT64_MAX;
     U32Result required;
     if (output(object, 0, 3, slots, &written, &required) != 0 ||
         required.tag != 0 || required.payload.ok != 2 || written != 2 || slots[0].tag != 0 ||
         slots[0].payload.flag.enabled != 1 || slots[1].tag != 1 ||
-        memcmp(&slots[2], &tail, sizeof(tail)) != 0) return 0;
+        memcmp(&slots[2], tail, sizeof tail) != 0) return 0;
     /* Zero capacity is a valid query; required total is not its written count. */
     if (output(object, 0, 0, NULL, &written, &required) != 0 ||
         written != 0 || required.tag != 0 || required.payload.ok != 2) return 0;
