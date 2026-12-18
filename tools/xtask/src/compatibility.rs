@@ -33,6 +33,13 @@ pub(crate) const RUNTIME_TESTS: &[(&str, &str, &str)] = &[
 ];
 /// Native rejection and successful acquisition required by qualification gates.
 pub(crate) const ABI_ADMISSION_SENTINEL: &str = "incompatible_header_is_rejected_before_acquisition";
+/// Both instrumentation modes must observe publication on final release.
+const RELEASE_TESTS: [&str; 3] = [
+    "lifetime::tests::concurrent_explicit_weak_releases_free_once",
+    "lifetime::tests::ordering::final_strong_release_observes_peer_write",
+    "lifetime::tests::ordering::final_weak_release_observes_destructor_write",
+];
+
 /// Pure ABI targets do not enable unused native runtime API wrappers.
 pub(crate) const ABI_TESTS: &[(&str, &str)] = &[
     ("interface_wrappers", "shared_inherited_views_preserve_identity_and_lifecycle"),
@@ -359,6 +366,10 @@ pub(crate) fn cargo_policy(
             return Err("sanitizer execution requires x86_64-unknown-linux-gnu".into());
         }
         flags.push(format!("-Zsanitizer={}", sanitizer.name()));
+        if matches!(sanitizer, Sanitizer::Thread) {
+            // Apply the same counter synchronization to every instrumented role.
+            flags.push("--cfg=neocogi_com_tsan".to_owned());
+        }
         if args.first().is_some_and(|s| s == "build" || s == "test") {
             flags.push("-Clink-arg=-Wl,--export-dynamic".to_owned());
         }
@@ -521,7 +532,11 @@ fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, li
                 "neocogi-com-sdk" => args.extend(words(&["--features", "runtime"])),
                 _ => {}
             }
-            tests.push((package.into(), args, vec![]));
+            let required = match (package, sanitizer) {
+                ("neocogi-com", Some(Sanitizer::Thread)) => RELEASE_TESTS.to_vec(),
+                _ => vec![],
+            };
+            tests.push((package.into(), args, required));
         }
     }
     for (name, args, required) in tests {
@@ -724,14 +739,11 @@ fn safety(runner: &Runner) -> Result<Value> {
                     "specialize::tests::composed_height_preserves_slice_normalization_and_phantom_arguments",
                 ],
             ),
-            (
-                words(&["-p", "neocogi-com", "--lib", "--features", "std"]),
-                vec![
-                    "abi::array_tests::array_signature_matches_known_sha256_and_distinguishes_shapes",
-                    "lifetime::tests::ordering::final_strong_release_observes_peer_write",
-                    "lifetime::tests::ordering::final_weak_release_observes_destructor_write",
-                ],
-            ),
+            (words(&["-p", "neocogi-com", "--lib", "--features", "std"]), {
+                let mut required = RELEASE_TESTS.to_vec();
+                required.push("abi::array_tests::array_signature_matches_known_sha256_and_distinguishes_shapes");
+                required
+            }),
             (
                 words(&["-p", "neocogi-com", "--test", "array_values", "--features", "std"]),
                 vec!["split_encoding_drops_child_local_and_completed_prefix_backing_once"],

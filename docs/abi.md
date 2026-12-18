@@ -2005,6 +2005,13 @@ Leak reporting is disabled for sanitizer execution because successful plugin
 libraries and process runtime registrations intentionally remain pinned. Address
 and data-race checks remain enabled. Miri receives no suppression flags.
 
+ThreadSanitizer cannot observe a standalone acquire fence. The `thread`
+suite passes `--cfg=neocogi_com_tsan` to all target builds so Core uses an
+acquire load of the same counter on the final strong or weak release.
+Include that flag when reproducing the suite manually. Ordinary builds and
+Miri retain the acquire fences. Both Miri and ThreadSanitizer require the
+two final-release visibility tests and the concurrent weak-release test.
+
 ```sh
 rustup toolchain install nightly --component miri --component rust-src
 cargo xtask compatibility --suite safety --report com-miri.json

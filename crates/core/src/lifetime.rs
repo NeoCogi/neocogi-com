@@ -234,7 +234,7 @@ impl NcSharedLifetimeState {
         assert!(previous > 0, "COM strong release without an owner");
         match previous {
             1 => {
-                fence(Ordering::Acquire);
+                acquire_final(&header.strong_count);
                 // The implicit weak protects storage during reentrant weak-field Drop.
                 unsafe { ((*header.type_info).destroy_value)(object) };
                 unsafe { Self::weak_release(control) };
@@ -245,6 +245,19 @@ impl NcSharedLifetimeState {
     }
 }
 
+/// Synchronize with prior releases only on the transition to zero. Like
+/// Rust's Arc, use an acquire load under ThreadSanitizer because it cannot
+/// observe a standalone fence. The zero is terminal, so the load observes
+/// the final decrement on this same counter before cleanup begins.
+#[inline]
+fn acquire_final(counter: &AtomicUsize) {
+    if cfg!(neocogi_com_tsan) {
+        counter.load(Ordering::Acquire);
+    } else {
+        fence(Ordering::Acquire);
+    }
+}
+
 /// Decrements numeric weak ownership and synchronizes final implementation cleanup.
 /// A nonfinal releaser uses only the local count after the decrement. Another
 /// thread may then release the last weak and free the allocation before this returns.
@@ -252,7 +265,7 @@ fn release_weak_count(count: &AtomicUsize) -> bool {
     let previous = count.fetch_sub(1, Ordering::Release);
     assert!(previous > 0, "COM weak release without an owner");
     if previous == 1 {
-        fence(Ordering::Acquire);
+        acquire_final(count);
         true
     } else {
         false

@@ -361,8 +361,18 @@ fn explicit_policy_removes_ambient_state_and_keeps_harness_last() -> Result<()> 
     assert!(args.contains(&OsString::from("target with spaces")));
     assert_eq!(runner.env[&OsString::from("CARGO_PROFILE_RELEASE_PANIC")], "abort");
     let flags = runner.env[&OsString::from("CARGO_ENCODED_RUSTFLAGS")].to_string_lossy();
-    for flag in ["-Zrandomize-layout", "-Zsanitizer=thread", "-Clink-arg=-Wl,--export-dynamic"] {
+    for flag in [
+        "-Zrandomize-layout",
+        "-Zsanitizer=thread",
+        "--cfg=neocogi_com_tsan",
+        "-Clink-arg=-Wl,--export-dynamic",
+    ] {
         assert!(flags.contains(flag));
+    }
+    for sanitizer in [None, Some(Sanitizer::Address)] {
+        let (other, _) = cargo_policy(&runner, build, "target".as_ref(), &words(&["test"]), "x86_64-unknown-linux-gnu", sanitizer, &[])?;
+        let flags = other.env[&OsString::from("CARGO_ENCODED_RUSTFLAGS")].to_string_lossy();
+        assert!(!flags.contains("neocogi_com_tsan"));
     }
     assert!(
         cargo_policy(

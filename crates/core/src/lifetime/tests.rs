@@ -975,7 +975,7 @@ fn failed_promotion_rollback_destroys_the_final_owner() {
 
 mod from_raw;
 
-// These tests isolate Acquire fences. Miri models them, while ThreadSanitizer
-// can report races on accesses ordered solely by a fence.
-#[cfg(miri)]
+// Exercise the ordinary acquire fences in Miri and the equivalent counter
+// loads in the ThreadSanitizer suite.
+#[cfg(any(miri, neocogi_com_tsan))]
 mod ordering;

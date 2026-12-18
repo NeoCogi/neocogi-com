@@ -19,5 +19,9 @@ std = ["alloc"]
 # Enables raw fixture adapters for integration tests that build core as a dependency.
 test-support = []
 
+# Enabled only by xtask's ThreadSanitizer build policy.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(neocogi_com_tsan)'] }
+
 [dev-dependencies]
 syn.workspace = true
