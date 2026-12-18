@@ -143,6 +143,7 @@ fn idl_descriptions_separate_shape_from_construction() {
 }
 
 /// Confirms factory implementation metadata and typed bootstrap agree.
+#[cfg(feature = "host")]
 #[test]
 fn factory_bootstrap_transfers_the_exact_typed_root() {
     let bootstrap = plugin_descriptor().acquire.unwrap();

@@ -14,6 +14,8 @@ use crate::process::{Result, require_file};
 pub(crate) struct CompilerArtifact {
     /// Owning package manifest, compared by filesystem identity.
     pub(crate) manifest_path: PathBuf,
+    /// Activated features for this compilation, including cached outputs.
+    pub(crate) features: Vec<String>,
     /// Target declaration and actual source root used for this build.
     pub(crate) target: CargoTarget,
     /// Distinguishes a test harness from an ordinary build of the same target.
@@ -149,7 +151,7 @@ mod tests {
             fs::write(path, b"artifact")?;
         }
         let event = serde_json::json!({
-            "reason": "compiler-artifact", "manifest_path": manifest,
+            "reason": "compiler-artifact", "features": [], "manifest_path": manifest,
             "target": {"name": "probe", "kind": ["cdylib"], "crate_types": ["cdylib"], "src_path": source},
             "profile": {"test": false}, "executable": null, "filenames": [library, sidecar],
         });

@@ -9,6 +9,56 @@ use crate::{
 
 mod rustdoc;
 
+/// Feature isolation is a property of every reported compilation, even on a cache hit.
+#[test]
+fn abi_build_requires_the_selected_test_and_the_expected_runtime_graph() -> Result<()> {
+    let owner = tempfile::tempdir()?;
+    let root = owner.path();
+    let record = |path: &str, name: &str, kind: &str| -> Result<Value> {
+        let directory = root.join(path);
+        fs::create_dir_all(&directory)?;
+        let manifest = directory.join("Cargo.toml");
+        fs::write(&manifest, "")?;
+        Ok(json!({
+            "reason": "compiler-artifact", "manifest_path": manifest,
+            "target": {"name": name, "kind": [kind], "crate_types": [kind], "src_path": directory.join("source.rs")},
+            "features": ["std"], "profile": {"test": kind == "test"}, "filenames": [], "fresh": false
+        }))
+    };
+    let sdk = record("crates/com", "neocogi_com_sdk", "lib")?;
+    let mut runtime = sdk.clone();
+    runtime["features"] = json!(["std", "runtime"]);
+    let host = record("crates/host", "neocogi_com_host", "rlib")?;
+    let mut test = record("tests/com", "weak_com", "test")?;
+    let pure = |messages: &str| require_runtime_selection(root, messages, RuntimeSelection::Pure("weak_com"));
+    let hosted = |messages: &str| require_runtime_selection(root, messages, RuntimeSelection::Host);
+    assert!(pure(&format!("{sdk}\n{test}")).is_err());
+    test["executable"] = json!(root.join("test"));
+    let clean = format!("{sdk}\n{test}\ntest example ... ok");
+    pure(&clean)?;
+    pure(&clean.replace("\"fresh\":false", "\"fresh\":true"))?;
+    assert!(pure(&sdk.to_string()).is_err());
+    assert!(pure(&test.to_string()).is_err());
+    assert!(pure(&clean.replace("weak_com", "wrong_test")).is_err());
+    let mut unrelated = sdk.clone();
+    unrelated["manifest_path"] = test["manifest_path"].clone();
+    assert!(pure(&format!("{unrelated}\n{test}")).is_err());
+    let mut incomplete = sdk.clone();
+    incomplete.as_object_mut().unwrap().remove("features");
+    assert!(pure(&format!("{incomplete}\n{test}")).is_err());
+    assert!(pure(&format!("{clean}\n{host}")).is_err());
+    runtime["fresh"] = json!(true);
+    assert!(pure(&format!("{clean}\n{runtime}")).is_err());
+    for mut foreign in [host.clone(), runtime.clone()] {
+        foreign["manifest_path"] = test["manifest_path"].clone();
+        assert!(pure(&format!("{clean}\n{foreign}")).is_err());
+    }
+    hosted(&format!("{host}\n{runtime}"))?;
+    assert!(hosted(&format!("{host}\n{sdk}")).is_err());
+    assert!(hosted(&runtime.to_string()).is_err());
+    Ok(())
+}
+
 /// Passing layout helpers cannot substitute for either native protocol direction.
 #[test]
 fn native_fixture_requires_every_protocol_case_in_the_complete_run() -> Result<()> {
@@ -346,7 +396,7 @@ fn cargo_artifacts_reject_missing_foreign_duplicate_and_renamed_roots() -> Resul
         fs::write(&executable, name)?;
         let source = manifest.parent().unwrap().join(target["path"].as_str().unwrap());
         fs::write(&source, "// cases")?;
-        records.push(json!({"reason":"compiler-artifact", "manifest_path":manifest, "target":{"name":name,"kind":["test"],"crate_types":["bin"],"src_path":source},"profile":{"test":true},"executable":executable,"filenames":[executable],"fresh":false}));
+        records.push(json!({"reason":"compiler-artifact", "features": [], "manifest_path":manifest, "target":{"name":name,"kind":["test"],"crate_types":["bin"],"src_path":source},"profile":{"test":true},"executable":executable,"filenames":[executable],"fresh":false}));
     }
     let admit = |rows: &[Value]| qualification_artifacts(&rows.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"), &manifest);
     for fresh in [false, true] {

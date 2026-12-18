@@ -1833,8 +1833,21 @@ Unspecified panic/LTO settings are unwind/off. Randomization uses seed 107.
 recursive-interface, output-completion and lifetime regressions, then the complete
 factory/persistence suites through the independent
 [`host-runtime` final fixture](../tests/com/integration-tests/fixtures/host-runtime/Cargo.toml).
-The same case files are reused by the ordinary test roots. Each final executable
-explicitly owns its implementation; pure ABI tests enable no unused runtime API wrappers.
+The ordinary test roots reuse those case files. The default COM test package
+includes the host for bootstrap and integration coverage. For a pure run, use
+the explicit selection shared by the [native ABI list and Miri subset](../tools/xtask/src/compatibility.rs).
+For example, to run the weak reference suite on its own, use
+
+```sh
+cargo test --locked -p neocogi-com-tests --no-default-features --features std,macros \
+  --test weak_com --message-format=json-render-diagnostics -- --test-threads=1
+```
+
+Linked and sanitizer runs require Cargo to report the selected test executable
+and the SDK library without `runtime`. Any host artifact or runtime-enabled SDK
+fails that pure invocation, including on cache hits. The independent host fixture
+must report both the host and the runtime-enabled SDK. This verifies which
+dependencies Cargo built or reused. It does not measure the linked binary size.
 
 On Linux GNU, macOS and Windows, `linked` requires the native getter-origin
 case in its complete `plugin_inspection` run. On Windows it also requires
@@ -1978,7 +1991,7 @@ plugin and test harnesses under the same sanitizer. Instrumented executables
 export sanitizer hooks before linker section collection: a later-loaded plugin
 may need a hook that the host itself never called. Without that export,
 ThreadSanitizer tests could pass before plugin acquisition failed on an undefined
-`__tsan_atomic64_exchange`. The seven runtime-free Rust targets and three intentionally
+`__tsan_atomic64_exchange`. The pure targets in `ABI_TESTS` and the three intentionally
 embedded library suites retain their ordinary mode under instrumentation. The
 two independent factory/persistence targets own their instrumented host runtime
 and run after build cleanup without any COM runtime library. The

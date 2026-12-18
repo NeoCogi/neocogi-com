@@ -502,7 +502,7 @@ mod tests {
         fs::write(&executable, b"artifact")?;
         fs::write(&other_executable, b"artifact")?;
         let record = serde_json::json!({
-            "reason": "compiler-artifact", "manifest_path": manifest,
+            "reason": "compiler-artifact", "features": [], "manifest_path": manifest,
             "target": {"name": "probe", "kind": ["bin"], "crate_types": ["bin"], "src_path": source},
             "profile": {"test": false}, "executable": executable, "filenames": [executable], "fresh": true,
         });

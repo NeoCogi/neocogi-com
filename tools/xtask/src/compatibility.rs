@@ -56,6 +56,55 @@ pub(crate) fn abi_sentinel(name: &str) -> &'static str {
     ABI_TESTS.iter().find(|(target, _)| *target == name).expect("maintained ABI target").1
 }
 
+/// Selects the same host-free package features for native and interpreted ABI tests.
+fn pure_abi_args(name: &str) -> Vec<OsString> {
+    words(&["-p", "neocogi-com-tests", "--no-default-features", "--features", "std,macros", "--test", name])
+}
+
+/// Expected dependency graph of a single Cargo invocation.
+pub(crate) enum RuntimeSelection<'a> {
+    /// A named integration test using only the SDK's ABI surface.
+    Pure(&'a str),
+    /// The independent factory and persistence fixture owns its host.
+    Host,
+}
+
+/// Inspect what Cargo actually compiled or reused. Runtime qualification checks
+/// its executables separately because they must also survive relocation.
+pub(crate) fn require_runtime_selection(root: &Path, output: &str, selection: RuntimeSelection<'_>) -> Result<()> {
+    let sdk = root.join("crates/com/Cargo.toml").canonicalize()?;
+    let host = root.join("crates/host/Cargo.toml").canonicalize()?;
+    let tests = root.join("tests/com/Cargo.toml").canonicalize()?;
+    let mut saw_sdk = false;
+    let mut saw_host = false;
+    let mut saw_test = false;
+    for artifact in compiler_artifacts(output) {
+        let artifact = artifact?;
+        let owner = artifact.manifest_path.canonicalize()?;
+        let target = artifact.target;
+        let runtime = artifact.features.iter().any(|feature| feature == "runtime");
+        if let RuntimeSelection::Pure(name) = selection {
+            // A second package version must not hide behind a clean local SDK.
+            if owner == host || target.name == "neocogi_com_host" {
+                return Err(format!("{name} compiled the COM host").into());
+            }
+            if runtime && (owner == sdk || target.name == "neocogi_com_sdk") {
+                return Err(format!("{name} enabled SDK runtime").into());
+            }
+            saw_test |= owner == tests && target.name == name && target.kind == ["test"] && artifact.profile.test && artifact.executable.is_some();
+        }
+        if !artifact.profile.test {
+            saw_host |= owner == host && target.name == "neocogi_com_host" && target.kind == ["rlib"];
+            saw_sdk |= owner == sdk && target.name == "neocogi_com_sdk" && target.kind == ["lib"] && runtime == matches!(selection, RuntimeSelection::Host);
+        }
+    }
+    match selection {
+        RuntimeSelection::Pure(name) if !saw_sdk || !saw_test => Err(format!("missing pure SDK or test executable for {name}").into()),
+        RuntimeSelection::Host if !saw_sdk || !saw_host => Err("missing host or runtime-enabled SDK for host fixture".into()),
+        _ => Ok(()),
+    }
+}
+
 /// One role's explicit code-generation policy, applied to all its dependencies.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub(crate) struct Build {
@@ -450,8 +499,19 @@ fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, li
             vec!["native_getter_origin::getters_must_be_exported_by_the_selected_native_module"],
         ));
     }
-    for (name, sentinel) in ABI_TESTS {
-        tests.push(((*name).into(), words(&["test", "-p", "neocogi-com-tests", "--test", name]), vec![sentinel]));
+    for &(name, sentinel) in ABI_TESTS {
+        let mut args = words(&["test", "--message-format=json-render-diagnostics"]);
+        args.extend(pure_abi_args(name));
+        let execution = execute_tests(
+            |harness| {
+                let output = cargo(runner, build, target, &args, native, sanitizer, harness)?;
+                require_runtime_selection(&runner.root, &output, RuntimeSelection::Pure(name))?;
+                Ok(output)
+            },
+            &[sentinel],
+            &[],
+        )?;
+        evidence.insert(name.into(), execution);
     }
     if sanitizer.is_some() {
         for package in ["neocogi-com", "neocogi-com-host", "neocogi-com-sdk"] {
@@ -596,6 +656,7 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
             let mut args = manifest_args(&runner.root, "test", "tests/com/integration-tests/fixtures/host-runtime/Cargo.toml");
             args.extend(words(&["--tests", "--no-run", "--message-format=json-render-diagnostics"]));
             let output = cargo(runner, case.host, &target, &args, native, sanitizer, &[])?;
+            require_runtime_selection(&runner.root, &output, RuntimeSelection::Host)?;
             let qualification = work.join("qualification");
             fs::create_dir(&qualification)?;
             let mut artifacts = BTreeMap::new();
@@ -696,14 +757,16 @@ fn safety(runner: &Runner) -> Result<Value> {
                 ],
             ),
         ];
-        let mut interfaces = vec![
+        for (name, sentinel) in [
             ("implementation_state", "local_and_foreign_calls_share_one_field"),
             (
                 "com_main",
                 "copied_access::copied_access_outlives_the_outer_record_and_shares_state_across_threads",
             ),
             ("borrowed_values", "owned_message_outlives_producer_guard_and_source"),
-        ];
+        ] {
+            targets.push((words(&["-p", "neocogi-com-tests", "--features", "runtime", "--test", name]), vec![sentinel]));
+        }
         // Keep the interpreter workload explicit: adding a native ABI target
         // must not silently introduce native-only work or inflate Miri's matrix.
         for name in [
@@ -715,10 +778,7 @@ fn safety(runner: &Runner) -> Result<Value> {
             "exclusive_com",
             "weak_com",
         ] {
-            interfaces.push((name, abi_sentinel(name)));
-        }
-        for (name, sentinel) in interfaces {
-            let mut required = vec![sentinel];
+            let mut required = vec![abi_sentinel(name)];
             if name == "exclusive_com" {
                 required.extend([
                     "thread_safe_owner_and_scoped_borrows_preserve_lifetime",
@@ -726,7 +786,7 @@ fn safety(runner: &Runner) -> Result<Value> {
                     "scoped_mutable_result_holds_field_guard_through_joined_worker",
                 ]);
             }
-            targets.push((words(&["-p", "neocogi-com-tests", "--features", "runtime", "--test", name]), required));
+            targets.push((pure_abi_args(name), required));
         }
         let harness: Vec<_> = MIRI_SKIPS.iter().flat_map(|name| ["--skip", *name]).collect();
         let mut evidence = Vec::new();
