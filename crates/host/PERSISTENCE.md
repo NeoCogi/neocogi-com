@@ -287,11 +287,10 @@ allocations within one document. A different discovery order may assign
 different IDs. Callers preserve the saved view throughout save, including
 callback reentry.
 
-The same rule applies to `json-graph`. Its optional sequence assembly
-interface remains available to direct serializer clients. The host uses
-counted operations and final class indices for every format. Every field,
-including scalars, must stay stable through callback reentry. The host
-checks pointer operations and does not buffer scalar values for comparison.
+The host supplies the final sequence lengths and class indices to every
+format, including NCB and JSON. Every field, including scalars, must stay
+stable through callback reentry. The host checks pointer operations and
+does not buffer scalar values for comparison.
 Providers must use the typed object reference methods for all pointers.
 
 The first error recorded by a scoped writer takes precedence over the status

@@ -168,7 +168,7 @@ fn mixed_values_round_trip_at_the_exact_decoded_text_limit() {
         decoded_text_bytes: TEXT_BYTES - 1,
         ..exact
     };
-    for factory in [ncb::factory(), json::factory(), json::graph_factory()] {
+    for factory in [ncb::factory(), json::factory()] {
         let format = Format::new(factory, Limits::default());
         let bytes = save_arc(&format, &registry, &root, exact).unwrap();
         assert_eq!(save_arc(&format, &registry, &root, short), Err(NC_E_OUT_OF_RANGE));

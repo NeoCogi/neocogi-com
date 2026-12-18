@@ -11,6 +11,7 @@ dependencies = [
  "neocogi-com-sdk",
  "neocogi-com-serialization",
  "neocogi-idl",
+ "serde_json",
 ]
 
 [[package]]

@@ -12,6 +12,8 @@ neocogi-com-host = { path = "../../../../../crates/host" }
 neocogi-com-sdk = { path = "../../../../../crates/com", features = ["runtime", "test-support"] }
 # This standalone composition explicitly registers its selected static implementation.
 neocogi-com-serialization = { path = "../../../../../crates/serialization", default-features = false, features = ["std", "plugin", "json"] }
+# Verify the graph wire order independently of the host's reader.
+serde_json = "1"
 
 [[test]]
 name = "factory_plugin_runtime"

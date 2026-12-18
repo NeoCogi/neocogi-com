@@ -117,7 +117,6 @@ mod graph_option_codec {
         for (can_reorder, factory) in [
             (false, neocogi_com_serialization::ncb::factory()),
             (true, neocogi_com_serialization::json::factory()),
-            (true, neocogi_com_serialization::json::graph_factory()),
         ] {
             let format = Format::new(factory, Limits::default());
             for option in [None, Some(None), Some(Some(17))] {
@@ -227,7 +226,6 @@ mod encoded_names {
             for (writes_names, factory) in [
                 (false, neocogi_com_serialization::ncb::factory()),
                 (true, neocogi_com_serialization::json::factory()),
-                (true, neocogi_com_serialization::json::graph_factory()),
             ] {
                 let format = Format::new(factory.try_clone().unwrap(), Limits::default());
                 let expected = save_arc(&format, &registry, owner, graph).unwrap();
@@ -279,11 +277,7 @@ fn graph_save_and_restore_can_retry_after_allocation_refusal() {
     registry.register_arc::<Value>().unwrap();
     let value = ComArc::<IUnknown>::new(Value { data: 73 });
     let limits = GraphLimits::default();
-    for factory in [
-        neocogi_com_serialization::ncb::factory(),
-        neocogi_com_serialization::json::factory(),
-        neocogi_com_serialization::json::graph_factory(),
-    ] {
+    for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
         let format = neocogi_com_sdk::serialization::Format::new(factory, Limits::default());
         let probe = allocation_probe::Probe::start(None);
         let saved = save_arc(&format, &registry, &value, limits);
@@ -900,8 +894,7 @@ mod shared_traversal {
             second: 9,
             failures: failures.clone(),
         }));
-        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
-        for (codec, format) in formats().into_iter().chain([("JSON graph", assembly)]) {
+        for (codec, format) in formats() {
             failures.set([None; 4]);
             assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
             assert_eq!(failures.get(), [Some(NC_E_CLOSED); 4], "{codec}");
@@ -992,8 +985,7 @@ mod shared_traversal {
             calls: calls.clone(),
             failures: failures.clone(),
         }));
-        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
-        for (codec, format) in formats().into_iter().chain([("JSON graph", assembly)]) {
+        for (codec, format) in formats() {
             calls.set(0);
             failures.set([None; 5]);
             assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
@@ -1098,12 +1090,7 @@ mod shared_traversal {
             inline: ComBox::new(ManualWriter(InlineRoot { child: leaf, refuse: None })),
         }));
         let limits = GraphLimits { types: 3, ..GraphLimits::default() };
-        for factory in [
-            neocogi_com_serialization::ncb::factory(),
-            neocogi_com_serialization::json::factory(),
-            neocogi_com_serialization::json::graph_factory(),
-        ] {
-            let format = Format::new(factory, Limits::default());
+        for (_, format) in formats() {
             let expected = save_arc(&format, &required, &root, limits).unwrap();
             assert_eq!(save_arc(&format, &extended, &root, limits).unwrap(), expected);
             restore_arc::<IUnknown>(&format, &required, &expected, limits).unwrap();
@@ -1170,8 +1157,7 @@ mod shared_traversal {
         registry.register_box::<BoxedValue>().unwrap();
         registry.register_box::<EmptyBox>().unwrap();
         let limits = GraphLimits::default();
-        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
-        for (codec, format) in formats().into_iter().chain([("JSON graph", assembly)]) {
+        for (codec, format) in formats() {
             for change in [Replacement::Stable, Replacement::RepeatRight, Replacement::Swap, Replacement::RedirectWeak] {
                 let first = ComArc::<IUnknown>::new(Value { data: 1 });
                 let root = ComArc::<IUnknown>::new(ManualWriter(References {
@@ -1196,15 +1182,14 @@ mod shared_traversal {
     }
 
     #[test]
-    fn graph_json_uses_both_passes_and_preserves_wire_order() {
+    fn json_saves_shared_and_boxed_roots_in_two_passes_and_wire_order() {
         let runtime = neocogi_com_host::initialize_runtime();
         let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
         registry.register_arc::<Link>().unwrap();
         registry.register_arc::<Leaf>().unwrap();
         registry.register_box::<InlineRoot>().unwrap();
         registry.register_arc::<AliasedRoot>().unwrap();
-        let counted = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
-        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+        let format = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
         let limits = GraphLimits::default();
 
         let shared = chain(3);
@@ -1216,33 +1201,45 @@ mod shared_traversal {
                 refuse: None,
             })),
         }));
-        let expected = save_arc(&counted, &registry, &root, limits).unwrap();
         WRITES.set(0);
-        let bytes = save_arc(&assembly, &registry, &root, limits).unwrap();
+        let bytes = save_arc(&format, &registry, &root, limits).unwrap();
         assert_eq!(WRITES.get(), 10);
-        assert_eq!(bytes, expected);
-        let restored = restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
-        assert_eq!(save_arc(&counted, &registry, &restored, limits).unwrap(), expected);
+
+        // Check the three wire positions independently of the host's own reader.
+        let leaf = Leaf::com_typeid().guid.to_uuid_bytes();
+        let link = Link::com_typeid().guid.to_uuid_bytes();
+        let inline = InlineRoot::com_typeid().guid.to_uuid_bytes();
+        let alias = AliasedRoot::com_typeid().guid.to_uuid_bytes();
+        let [classes, definitions, reference]: [serde_json::Value; 3] = serde_json::from_slice(&bytes).unwrap();
+        let mut expected = [alias, inline, leaf, link];
+        expected.sort_unstable();
+        assert_eq!(classes, serde_json::json!(expected));
+        let definitions = definitions.as_array().unwrap();
+        assert_eq!(definitions.len(), 4);
+        for (definition, class) in definitions.iter().zip([leaf, link, link, alias]) {
+            assert_eq!(classes[definition["type_index"].as_u64().unwrap() as usize], serde_json::json!(class));
+        }
+        for i in 1..=2 {
+            assert_eq!(definitions[i]["fields"]["child"]["$value"], definitions[i - 1]["id"]);
+        }
+        assert_eq!(reference["$case"], "ArcRef");
+        assert_eq!(reference["$value"], definitions[3]["id"]);
+        let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
+        assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), bytes);
 
         let boxed = ComBox::<IUnknown>::new(ManualWriter(InlineRoot { child: shared, refuse: None }));
-        let expected = save_box(&counted, &registry, &boxed, limits).unwrap();
         WRITES.set(0);
-        let bytes = save_box(&assembly, &registry, &boxed, limits).unwrap();
+        let bytes = save_box(&format, &registry, &boxed, limits).unwrap();
         assert_eq!(WRITES.get(), 8);
-        assert_eq!(bytes, expected);
-        let restored = restore_box::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
-        assert_eq!(save_box(&counted, &registry, &restored, limits).unwrap(), expected);
-
-        // The same graph bounds apply even when the format offers sequence assembly.
-        let deepest = chain(48);
-        WRITES.set(0);
-        let bytes = save_arc(&assembly, &registry, &deepest, limits).unwrap();
-        assert_eq!(WRITES.get(), 96);
-        restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
-        let beyond = chain(49);
-        WRITES.set(0);
-        assert_eq!(save_arc(&assembly, &registry, &beyond, limits), Err(NC_E_OUT_OF_RANGE));
-        assert_eq!(WRITES.get(), 48);
+        let [classes, definitions, root]: [serde_json::Value; 3] = serde_json::from_slice(&bytes).unwrap();
+        let mut expected = [inline, leaf, link];
+        expected.sort_unstable();
+        assert_eq!(classes, serde_json::json!(expected));
+        assert_eq!(definitions.as_array().unwrap().len(), 3);
+        assert_eq!(root["$case"], "InlineBox");
+        assert_eq!(root["$value"]["fields"]["child"]["$value"], definitions[2]["id"]);
+        let restored = restore_box::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
+        assert_eq!(save_box(&format, &registry, &restored, limits).unwrap(), bytes);
     }
 
     #[test]
