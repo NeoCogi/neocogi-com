@@ -129,15 +129,7 @@ enum WriteFrame {
         selected: Option<String>,
     },
     /// Maps contain exactly twice their pair count in alternating key/value order.
-    Ordered {
-        kind: Ordered,
-        expected: usize,
-        values: Vec<Node>,
-        /// A graph document captures its class table last and writes it first.
-        last_first: bool,
-    },
-    /// The codec owns complete values while the host determines their final order.
-    Assembly { values: Vec<Node>, trailing_first: bool },
+    Ordered { kind: Ordered, expected: usize, values: Vec<Node> },
     /// A present option waits for one complete child.
     Option { child: Option<Node> },
     /// A payload case waits for its one complete child.
@@ -145,13 +137,12 @@ enum WriteFrame {
 }
 
 impl WriteFrame {
-    /// Counts complete children. Assembly commits through its explicit permutation.
+    /// A counted container closes as soon as its final child is complete.
     fn is_complete(&self) -> bool {
         match self {
             Self::Record { expected, fields, selected } => fields.len() == *expected && selected.is_none(),
             Self::Ordered { expected, values, .. } => values.len() == *expected,
             Self::Option { child } | Self::Variant { child, .. } => child.is_some(),
-            Self::Assembly { .. } => false,
         }
     }
 
@@ -159,18 +150,8 @@ impl WriteFrame {
     fn into_node(self) -> Result<Node, NcStatus> {
         match self {
             Self::Record { fields, .. } => Ok(Node::Object(fields.finish())),
-            Self::Ordered {
-                kind: Ordered::Sequence,
-                mut values,
-                last_first,
-                ..
-            } => {
-                if last_first {
-                    values.rotate_right(1);
-                }
-                Ok(Node::Array(values))
-            }
-            Self::Ordered { kind: Ordered::Map, expected, values, .. } => {
+            Self::Ordered { kind: Ordered::Sequence, values, .. } => Ok(Node::Array(values)),
+            Self::Ordered { kind: Ordered::Map, expected, values } => {
                 let mut values = values.into_iter();
                 let mut pairs = Vec::new();
                 pairs.try_reserve_exact(expected / 2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
@@ -186,7 +167,6 @@ impl WriteFrame {
             }
             Self::Option { child } => object("$some", child.expect("completed option has a child")),
             Self::Variant { name, child } => variant(name, child),
-            Self::Assembly { .. } => unreachable!("assembly completes with its permutation"),
         }
     }
 }
@@ -204,8 +184,6 @@ struct Writer {
     output: Vec<u8>,
     /// Bytes required by the staged syntax, before precise escaping and formatting.
     staged_bytes: usize,
-    /// The first assembled value can stand beside the sequence in the document.
-    writing_trailing_sibling: bool,
 }
 impl Writer {
     /// Starts a fresh independent document with no shared cursor state.
@@ -217,7 +195,6 @@ impl Writer {
             root: None,
             output: Vec::new(),
             staged_bytes: 0,
-            writing_trailing_sibling: false,
         }
     }
     /// Implementation-entry failures permanently close the document; ABI rejections
@@ -239,9 +216,9 @@ impl Writer {
             .ok_or(NC_E_OUT_OF_RANGE)?;
         Ok(())
     }
-    /// The staged trailing sibling is at the same wire depth as the sequence.
+    /// The root occupies level one. Each open container adds one level.
     fn next_depth(&self) -> usize {
-        self.frames.len() + 1 - usize::from(self.writing_trailing_sibling)
+        self.frames.len() + 1
     }
 
     /// Admits a value at its destination before spending budget. Payload
@@ -250,13 +227,6 @@ impl Writer {
         let attachment = match self.frames.last() {
             Some(WriteFrame::Record { expected, fields, selected: Some(_) }) if fields.len() < *expected => 0,
             Some(WriteFrame::Ordered { expected, values, .. }) if values.len() < *expected => 0,
-            Some(WriteFrame::Assembly { values, trailing_first }) => {
-                let count = values.len().saturating_sub(usize::from(*trailing_first));
-                if count >= self.budget.limits.elements && !(*trailing_first && values.is_empty()) {
-                    return Err(NC_E_OUT_OF_RANGE);
-                }
-                usize::from(count > 0) // sequence separator; the parent owns sibling separators
-            }
             Some(WriteFrame::Option { child: None }) => 0,
             Some(WriteFrame::Variant { child: None, .. }) => br#","$value":"#.len(),
             None if self.root.is_none() => 0,
@@ -281,10 +251,6 @@ impl Writer {
                     fields.insert_unique(name, node)?;
                 }
                 WriteFrame::Ordered { expected, values, .. } if values.len() < *expected => try_push(values, node)?,
-                WriteFrame::Assembly { values, .. } => {
-                    try_push(values, node)?;
-                    self.writing_trailing_sibling = false;
-                }
                 WriteFrame::Option { child } | WriteFrame::Variant { child, .. } if child.is_none() => *child = Some(node),
                 _ => return Err(NC_E_INVALID_ARG),
             }
@@ -309,7 +275,7 @@ impl Writer {
             Node::Null => b"null".len(),
             Node::Bool(true) => b"true".len(),
             Node::Bool(false) => b"false".len(),
-            Node::Number(_) | Node::DeferredU32(_) => 1,
+            Node::Number(_) => 1,
             _ => unreachable!("each caller supplied a fixed scalar"),
         };
         self.charge(&[attachment, bytes])?;
@@ -333,12 +299,7 @@ impl Writer {
         };
         let pairs = count.checked_mul(per_pair).ok_or(NC_E_OUT_OF_RANGE)?;
         self.charge(&[attachment, framing, count.saturating_sub(1), pairs])?;
-        self.open(WriteFrame::Ordered {
-            kind,
-            expected,
-            values: Vec::new(),
-            last_first: false,
-        })
+        self.open(WriteFrame::Ordered { kind, expected, values: Vec::new() })
     }
 }
 /// Constructs fixed framing without admitting an application field implicitly.
@@ -564,12 +525,10 @@ impl Reader {
 }
 
 /// One exclusive serializer; its ordinary COM gate protects all writer state.
-#[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics, ISerializationSequenceAssembly), ownership = exclusive, persist = false)]
+#[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics), ownership = exclusive, persist = false)]
 struct JsonSerializer {
     /// Implementation-owned syntax construction, budgets and committed output.
     writer: Writer,
-    /// Selection is explicit so applications can still use counted JSON.
-    sequence_assembly: bool,
 }
 /// One exclusive deserializer owns its complete parsed input.
 #[neocogi_com_sdk::com_object(interfaces(IDeserializer, ISerializationDiagnostics), ownership = exclusive, persist = false)]
@@ -577,28 +536,13 @@ struct JsonDeserializer {
     /// Parsed input, typed scopes and the immutable first failure.
     reader: Reader,
 }
-/// Shared immutable format selection used by direct construction and plugin selection.
+/// Stateless JSON factory. Each session owns its own document and limits.
 #[neocogi_com_sdk::com_object(ISerializationFormat)]
-pub(super) struct JsonFormat {
-    /// Whether a new writer may assemble sequences with deferred order and values.
-    sequence_assembly: bool,
-}
+pub(super) struct JsonFormat;
 
-impl JsonFormat {
-    /// Ordinary JSON writers accept counted containers.
-    pub(super) const COUNTED: Self = Self { sequence_assembly: false };
-    /// Direct serializer clients may additionally request sequence assembly.
-    pub(super) const GRAPH: Self = Self { sequence_assembly: true };
-}
-
-/// Creates the counted JSON format with Rust's infallible allocation policy.
+/// Creates the JSON format for values and object graphs with Rust's infallible allocation policy.
 pub fn factory() -> ComArc<ISerializationFormatAbi> {
-    ComArc::new(JsonFormat::COUNTED)
-}
-
-/// Creates the assembly-capable format with Rust's infallible allocation policy.
-pub fn graph_factory() -> ComArc<ISerializationFormatAbi> {
-    ComArc::new(JsonFormat::GRAPH)
+    ComArc::new(JsonFormat)
 }
 /// Converts the fixed-width ABI policy before constructing local state.
 fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, NcStatus> {
@@ -613,10 +557,7 @@ impl ISerializationFormat for JsonFormat {
     fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> ComResult<ComBox<ISerializerAbi>, NcStatus> {
         ComResult::from_fn(|| {
             let writer = Writer::new(limits(bytes, elements, depth, values)?);
-            ComBox::try_new(JsonSerializer {
-                writer,
-                sequence_assembly: self.sequence_assembly,
-            })
+            ComBox::try_new(JsonSerializer { writer })
         })
     }
     fn create_deserializer(
@@ -640,135 +581,6 @@ impl ISerializationFormat for JsonFormat {
         })
     }
 }
-impl ISerializationSequenceAssembly for JsonSerializer {
-    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> ComResult<bool, NcStatus> {
-        ComResult::from_fn(|| {
-            self.writer.phase.admit()?;
-            if !self.sequence_assembly {
-                return Ok(false);
-            }
-            self.writer.run("begin_sequence_assembly", |writer| {
-                // A trailing sibling is meaningful only as another value in the parent sequence.
-                if trailing_first
-                    && !matches!(writer.frames.last(), Some(WriteFrame::Ordered { kind: Ordered::Sequence, expected, values, .. }) if expected - values.len() >= 2)
-                {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                if writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                if last_first
-                    && !matches!(writer.frames.as_slice(), [WriteFrame::Ordered {
-                        kind: Ordered::Sequence, expected: 3, values, last_first: false
-                    }] if values.is_empty())
-                {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                let attachment = writer.begin_value()?;
-                writer.charge(&[attachment, b"[]".len()])?;
-                writer.frames.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-                if last_first {
-                    // The opted-in document must remember this order before the
-                    // last successful child completes its counted parent.
-                    let [WriteFrame::Ordered { last_first, .. }] = writer.frames.as_mut_slice() else {
-                        unreachable!("last-first document parent was admitted");
-                    };
-                    *last_first = true;
-                }
-                writer.frames.push(WriteFrame::Assembly { values: Vec::new(), trailing_first });
-                writer.writing_trailing_sibling = trailing_first;
-                Ok(true)
-            })
-        })
-    }
-
-    fn serialize_deferred_u32(&mut self, index: u32) -> ComResult<(), NcStatus> {
-        self.writer
-            .run("serialize_deferred_u32", |writer| {
-                if !writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                writer.scalar(Node::DeferredU32(index))
-            })
-            .into()
-    }
-
-    fn end_sequence_assembly(&mut self, order: NcCopyFromBufferOffset<'_, u32>, resolved: NcCopyFromBufferOffset<'_, u32>) -> ComResult<(), NcStatus> {
-        self.writer
-            .run("end_sequence_assembly", |writer| {
-                let Some(WriteFrame::Assembly { mut values, trailing_first }) = writer.frames.pop() else {
-                    return Err(NC_E_INVALID_ARG);
-                };
-                if order.offset() != 0 || resolved.offset() != 0 || order.len().checked_add(usize::from(trailing_first)) != Some(values.len()) {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                if resolved.len() > writer.budget.limits.elements {
-                    return Err(NC_E_OUT_OF_RANGE);
-                }
-                for value in &mut values {
-                    resolve_deferred_u32(value, resolved.as_slice(), 1)?;
-                }
-                let trailing = trailing_first.then(|| values.remove(0));
-                permute(&mut values, order.as_slice())?;
-                writer.store(Node::Array(values))?;
-                if let Some(node) = trailing {
-                    writer.store(node)?;
-                }
-                Ok(())
-            })
-            .into()
-    }
-}
-
-/// Substitutes only explicitly deferred integers in private, uncommitted codec values.
-/// The final syntax check also bounds nesting, but this walk runs before finish.
-fn resolve_deferred_u32(node: &mut Node, values: &[u32], depth: usize) -> Result<(), NcStatus> {
-    if depth > 128 {
-        return Err(NC_E_OUT_OF_RANGE);
-    }
-    match node {
-        Node::DeferredU32(index) => {
-            let value = *values.get(*index as usize).ok_or(NC_E_INVALID_ARG)?;
-            *node = Node::Number(Number::Unsigned(u64::from(value)));
-        }
-        Node::Array(children) => {
-            for child in children {
-                resolve_deferred_u32(child, values, depth + 1)?;
-            }
-        }
-        Node::Object(fields) => {
-            for child in fields.values_mut() {
-                resolve_deferred_u32(child, values, depth + 1)?;
-            }
-        }
-        Node::Null | Node::Bool(_) | Node::Number(_) | Node::String(_) => {}
-    }
-    Ok(())
-}
-
-/// Validates the entire requested permutation before moving any syntax nodes.
-/// The private inverse indices allow linear-time reordering with exactly one Node vector.
-fn permute(values: &mut [Node], order: &[u32]) -> Result<(), NcStatus> {
-    let mut destination = Vec::new();
-    destination.try_reserve_exact(order.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-    destination.resize(order.len(), u32::MAX);
-    for (out_index, &source_index) in order.iter().enumerate() {
-        let entry = destination.get_mut(source_index as usize).ok_or(NC_E_INVALID_ARG)?;
-        if *entry != u32::MAX {
-            return Err(NC_E_INVALID_ARG);
-        }
-        *entry = u32::try_from(out_index).map_err(|_| NC_E_OUT_OF_RANGE)?;
-    }
-    for index in 0..values.len() {
-        while destination[index] as usize != index {
-            let target = destination[index] as usize;
-            values.swap(index, target);
-            destination.swap(index, target);
-        }
-    }
-    Ok(())
-}
-
 impl ISerializationOutput for JsonSerializer {
     fn byte_len(&self) -> ComResult<u64, NcStatus> {
         ComResult::from_fn(|| {

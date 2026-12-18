@@ -23,9 +23,7 @@ impl ISerializationPlugin for Formats {
         match core::str::from_utf8(name.as_slice()) {
             Ok("ncb") => self.default_format(),
             #[cfg(feature = "json")]
-            Ok("json") => ComArc::try_new(JsonFormat::COUNTED).into(),
-            #[cfg(feature = "json")]
-            Ok("json-graph") => ComArc::try_new(JsonFormat::GRAPH).into(),
+            Ok("json") => ComArc::try_new(JsonFormat).into(),
             Ok(_) => ComResult::Err(NC_E_NOINTERFACE),
             Err(_) => ComResult::Err(NC_E_INVALID_ARG),
         }

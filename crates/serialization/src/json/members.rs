@@ -99,9 +99,4 @@ impl Members {
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Node)> {
         self.entries.iter().filter_map(|(name, node)| Some((name.as_str(), node.as_ref()?)))
     }
-
-    /// Mutates complete member values during serializer assembly without changing keys.
-    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Node> {
-        self.entries.iter_mut().filter_map(|(_, node)| node.as_mut())
-    }
 }

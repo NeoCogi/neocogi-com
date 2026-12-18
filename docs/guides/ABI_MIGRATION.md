@@ -12,6 +12,26 @@ uses ABI v3. SDK `0.3.0` uses ABI v2.
 
 ### Migrating earlier v4 WIP bindings
 
+Select `json` for both standalone values and object graphs. The retired
+`json-graph` name returns `NC_E_NOINTERFACE`. Replace `json::graph_factory()`
+with `json::factory()` in Rust. The host already discovers graphs before
+writing them, so the [graph save procedure](../../crates/host/PERSISTENCE.md)
+and the JSON encoding stay the same.
+
+Remove queries for `ISerializationSequenceAssembly` and calls to
+`begin_sequence_assembly`, `serialize_deferred_u32` and `end_sequence_assembly`.
+Determine the final count, element order and integer values before writing.
+Call `write_sequence(count)`, write elements in order and use `serialize_u32`
+for each resolved integer.
+
+Regenerate serialization, persistence and dependent bindings. Their ABI
+signatures have changed. Rebuild all participants together.
+
+The JSON factory itself now saves an empty record. Removing its Boolean mode
+field changes the factory's class GUID returned by `com_typeid()`. A class
+that stores a reference with a changed interface signature can also get a
+new GUID. Register historical readers if you need to load those older classes.
+
 Regenerate every consumer that uses `INTERFACE_DESCRIPTOR` or
 `METHOD_DESCRIPTORS`. Native method, parameter, return, type and passing
 descriptions and their public tags have been removed. Native clients must

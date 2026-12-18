@@ -22,8 +22,7 @@ format boundary consists of explicit C-compatible COM calls.
 
 | Interface | Responsibility | Lifetime |
 | --- | --- | --- |
-| `ISerializationPlugin` | Select `ncb`, `json` or `json-graph`. NCB is always the default. | Shared static or dynamic plugin root |
-| `ISerializationSequenceAssembly` | Optional assembly of codec-owned values with final ordering and late-bound unsigned integers | Exclusive projection of the selected serializer session |
+| `ISerializationPlugin` | Select `ncb` or `json`. NCB is always the default. | Shared static or dynamic plugin root |
 | `ISerializationDiagnostics` | Read the first failure and copy its message/path | Borrowed projection of a failed owning session |
 | `ISerializationFormat` | Create bounded document sessions | Shared COM factory; suitable for a plugin root |
 | `ISerializer` | Accept typed scalars, named fields and container operations; finish one document | Exclusive `ComBox` for owned implementations |
@@ -36,17 +35,12 @@ borrowed COM capabilities. Each operation invokes the selected implementation's 
 The application constructs its own Rust values; format implementations never receive
 Rust trait objects, `String`, `Vec`, native field offsets or private object memory.
 
-An assembly session captures complete values with the ordinary serializer
-operations. It can also capture an index through `serialize_deferred_u32`.
-`end_sequence_assembly` takes the permutation of sequence elements and a
-separate array of final integers. Each deferred index selects one integer in
-that array. Ordinary integers retain their original values. An optional
-trailing sibling is collected first and emitted after the sequence. An invalid
-permutation or unresolved index fails the session before it publishes output.
-Direct clients may request last-member-first ordering for the enclosing
-sequence. Graph save always discovers the entire graph before opening the
-serializer. It supplies final counts and type indices in the second pass,
-including when the selected codec offers this optional interface.
+For both standalone values and object graphs, `write_sequence(count)` declares
+the number of elements. The caller writes each element in its final wire
+order. For graph saves, the host discovers the entire graph before opening
+the serializer. In the second pass it supplies final counts and class indices
+and writes the sorted class table, child-first shared definitions and root.
+The same JSON factory handles both uses.
 
 Text arguments use the ordinary readable byte-buffer ABI. They must have offset
 zero and valid UTF-8. Names and text are copied or consumed before the call
@@ -212,7 +206,7 @@ adds the custom JSON codec for static users. The dylib always links both NCB and
 JSON, including with `--no-default-features`; it has no format feature switches.
 The built-in plugin validates names before allocating. A nonzero offset or
 invalid UTF-8 returns `NC_E_INVALID_ARG`. Unknown names return
-`NC_E_NOINTERFACE`, as do `json` and `json-graph` when JSON is disabled.
+`NC_E_NOINTERFACE`, as does `json` when JSON is disabled.
 `default_format()` and `format("ncb")` select the same NCB implementation.
 Fixed-buffer NCB also works in a `no_std` consumer without default features.
 
@@ -335,9 +329,8 @@ format is refused. Root acquisition returns the failure as the bootstrap
 status. `default_format()` and `format(name)` deliver it in the declared
 `ComResult::Err` arm. Neither failure transfers an owner. Callers can retry
 on the same binding or root. This guarantee starts after registration.
-The direct Rust helpers `factory()`, `ncb::factory()`, `ncb::format()`,
-`json::factory()` and `json::graph_factory()` use Rust's infallible allocation
-policy and can abort on refusal.
+The direct Rust helpers `factory()`, `ncb::factory()`, `ncb::format()` and
+`json::factory()` use Rust's infallible allocation policy and can abort on refusal.
 
 Built-in NCB and JSON status-returning slots report `NC_E_OUT_OF_MEMORY`
 when required codec-owned storage is refused. This covers owning session

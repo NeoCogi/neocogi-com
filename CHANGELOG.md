@@ -6,6 +6,14 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- **ABI v4 WIP** removes `json-graph` and the optional
+  `ISerializationSequenceAssembly` vtable. Use `json` or `json::factory()`
+  for both values and object graphs. Graph saves already write counted
+  sequences in two passes. The JSON encoding is unchanged. [Migrate direct
+  writers](docs/guides/ABI_MIGRATION.md#migrating-earlier-v4-wip-bindings),
+  regenerate serialization, persistence and dependent bindings, and rebuild
+  the host, plugins, implementations and consumers together.
+
 - `ComSerialize` and `ComDeserialize` now reject misplaced
   `#[com_deserialize(...)]` attributes that previously compiled silently.
   Use `#[com_deserialize(default)]` on a struct with named fields to supply

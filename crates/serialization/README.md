@@ -1,7 +1,8 @@
 # COM serialization
 
 Reusable `rlib` implementation of the COM serialization formats. NCB is always
-included and is the default; there is no feature that disables it. `json` adds our custom lightweight JSON codec to the same plugin. The separate
+included and is the default. The `json` feature adds our lightweight JSON
+codec to the same plugin. The separate
 `nc-serialization` package is the thin native entry point and
 always enables both NCB and JSON in its shared library.
 
@@ -40,11 +41,11 @@ If the root or selected format cannot be allocated, the call returns
 `NC_E_OUT_OF_MEMORY`. You can retry on the same registration or root.
 Direct Rust factory helpers use infallible allocation and can abort on refusal.
 
-`default_format()` selects NCB. `json` uses counted containers.
-`json-graph` also offers sequence assembly to direct clients. Graph saves
-use two passes with both formats. Both options write the same JSON and share
-the same reader. Explicit selection returns `NC_E_NOINTERFACE` for unknown
-names and for either JSON option when the `json` feature is disabled.
+`default_format()` selects NCB. Select `ncb` or `json` for both standalone
+values and object graphs. For JSON, direct Rust callers can also use
+`json::factory()`. The host discovers the graph in a first pass and writes
+counted sequences in a second pass with either codec. Unknown names and
+`json` when the feature is disabled return `NC_E_NOINTERFACE`.
 
 Default features provide the static plugin and owned sessions using `alloc`.
 The implementation needs no `std` or runtime API feature. Without default
@@ -61,8 +62,8 @@ beyond the SDK and Rust core/alloc libraries.
 Text floats must be finite and preserve their bits, including negative zero.
 
 The [current checkout's format contract](../../docs/contracts/SERIALIZATION_FORMATS.md)
-covers value grammar, limits, ownership, diagnostics and the optional graph assembly
-interface. Published SDK 0.4.0 uses its [release-tag format contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/SERIALIZATION_FORMATS.md).
+covers value grammar, limits, ownership, diagnostics and graph serialization.
+Published SDK 0.4.0 uses its [release-tag format contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/SERIALIZATION_FORMATS.md).
 
 From the SDK checkout, run `cargo xtask stage-serialization ./deploy` to build
 and stage the `nc-serialization` plugin. The min-size Cargo profile uses nightly,

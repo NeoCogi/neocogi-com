@@ -15,9 +15,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    14u8, 174u8, 2u8, 218u8, 220u8, 84u8, 42u8, 71u8, 167u8, 1u8, 189u8, 123u8, 154u8,
-    46u8, 22u8, 33u8, 60u8, 20u8, 45u8, 249u8, 145u8, 194u8, 212u8, 167u8, 236u8, 139u8,
-    22u8, 189u8, 1u8, 11u8, 38u8, 224u8,
+    79u8, 103u8, 124u8, 204u8, 251u8, 103u8, 214u8, 92u8, 226u8, 171u8, 61u8, 4u8, 181u8,
+    47u8, 174u8, 215u8, 41u8, 185u8, 162u8, 143u8, 201u8, 99u8, 18u8, 108u8, 176u8,
+    179u8, 254u8, 69u8, 249u8, 4u8, 215u8, 54u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -28,26 +28,26 @@ pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
     ::core::cmp::PartialEq
 )]
 /// Copied status, source coordinates and UTF-8 lengths for one failed operation.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:142:8` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:127:8` (module `neocogi.com.serialization`).
 #[repr(C)]
 pub struct DiagnosticInfo {
     /// Original failed operation's status, independent of the metadata call.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:144:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:129:5` (module `neocogi.com.serialization`).
     pub status: crate::NcStatus,
     /// Zero-based byte cursor/offset, or u64::MAX when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:146:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:131:5` (module `neocogi.com.serialization`).
     pub byte_offset: ::core::primitive::u64,
     /// One-based source line, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:148:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:133:5` (module `neocogi.com.serialization`).
     pub line: ::core::primitive::u32,
     /// One-based source column, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:150:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:135:5` (module `neocogi.com.serialization`).
     pub column: ::core::primitive::u32,
     /// Diagnostic message's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:152:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:137:5` (module `neocogi.com.serialization`).
     pub message_len: ::core::primitive::u64,
     /// Logical field/index path's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:154:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:139:5` (module `neocogi.com.serialization`).
     pub path_len: ::core::primitive::u64,
 }
 const _: () = {
@@ -593,7 +593,7 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"\xF6\x08G\xE6\x1A\xA0>\x07\xE0]\xEF7,[\x87w\\\xE9%\xBA\xD6&\x0C\xB8?\x12t\xEE\xD5\xB3%t",
+            b"\xDD\xB0IA\"8rq\xF2\xFB\x86\x12\x98\xB2\xCD\x99\x88UD:\xB4\x14\"\xA4z#f\x1F6!7\xC6",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {
@@ -721,9 +721,9 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        11u8, 240u8, 180u8, 62u8, 153u8, 135u8, 194u8, 241u8, 111u8, 147u8, 71u8, 190u8,
-        178u8, 150u8, 78u8, 73u8, 148u8, 84u8, 45u8, 136u8, 32u8, 203u8, 158u8, 113u8,
-        189u8, 75u8, 179u8, 15u8, 127u8, 134u8, 99u8, 119u8,
+        178u8, 147u8, 38u8, 89u8, 81u8, 223u8, 16u8, 97u8, 2u8, 176u8, 29u8, 13u8, 58u8,
+        251u8, 40u8, 53u8, 195u8, 159u8, 177u8, 119u8, 61u8, 6u8, 78u8, 231u8, 107u8,
+        111u8, 65u8, 120u8, 205u8, 52u8, 232u8, 86u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
@@ -1488,7 +1488,7 @@ unsafe impl crate::ComInterface for IDeserializerAbi {
             data4: [191u8, 77u8, 115u8, 178u8, 221u8, 193u8, 18u8, 230u8],
         },
         crate::NcAbiDigest::from_static(
-            b"k\xD8,VPC\x0F;\xB7\x04\x81\xF5\xA9\xBA\xA8}o\x8Fd\xC6qP\x06\"`\xE3\x9D\x84\xF6\x96\x8F\xF4",
+            b"\xD9\x0B`%\x82\xBF\xD7\xFC\x08@\x15;0\xC5\x95\x0E0j\x0B\x88~H\xBB^1\xC4\xF6?\xE1Cj\x8B",
         ),
     );
     type VTable = IDeserializerVTable;
@@ -2751,25 +2751,25 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        81u8, 115u8, 219u8, 85u8, 150u8, 77u8, 2u8, 102u8, 63u8, 57u8, 142u8, 237u8,
-        165u8, 60u8, 233u8, 81u8, 147u8, 161u8, 174u8, 184u8, 6u8, 236u8, 66u8, 64u8,
-        75u8, 95u8, 106u8, 136u8, 230u8, 28u8, 136u8, 127u8,
+        0u8, 132u8, 61u8, 73u8, 184u8, 14u8, 197u8, 28u8, 2u8, 69u8, 148u8, 134u8, 113u8,
+        83u8, 59u8, 75u8, 182u8, 131u8, 249u8, 129u8, 232u8, 63u8, 226u8, 4u8, 34u8,
+        22u8, 47u8, 116u8, 214u8, 55u8, 232u8, 203u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:158:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:143:11` (module `neocogi.com.serialization`).
 pub trait ISerializationDiagnostics {
     /// Copies the first failure's status, coordinates and both text lengths.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
     fn metadata(&self) -> crate::ComResult<self::DiagnosticInfo, crate::NcStatus>;
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
     fn copy_message(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
     ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus>;
     /// Copies the complete logical path, rooted at $, into fresh output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
     fn copy_path(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
@@ -2788,7 +2788,7 @@ pub struct ISerializationDiagnosticsVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Copies the first failure's status, coordinates and both text lengths.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::metadata`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2813,7 +2813,7 @@ pub struct ISerializationDiagnosticsVTable {
         >,
     ) -> crate::NcStatus,
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_message`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2843,7 +2843,7 @@ pub struct ISerializationDiagnosticsVTable {
         >,
     ) -> crate::NcStatus,
     /// Copies the complete logical path, rooted at $, into fresh output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_path`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2882,7 +2882,7 @@ unsafe impl crate::ComInterface for ISerializationDiagnosticsAbi {
             data4: [162u8, 217u8, 71u8, 39u8, 16u8, 184u8, 184u8, 223u8],
         },
         crate::NcAbiDigest::from_static(
-            b"8f\xFC[\x9D\x8F\x86tg!K\x85\xE4\x15\x9E\x8E6A\xFF\x80^\x97\xFE\xA2h\xFDn\x8B\x84U]\"",
+            b"\x8D\x18\x97RE\xE3\xF2\x01\x1C\xF1\x1E\x89]\x1D\xED\x98\xAE\x03\x1CB\xC4\xDE/u\xFDL%\xCD\x85v\xA1k",
         ),
     );
     type VTable = ISerializationDiagnosticsVTable;
@@ -2929,7 +2929,7 @@ const _: () = {
     };
     impl ISerializationDiagnosticsWrapper {
         /// Copies the first failure's status, coordinates and both text lengths.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::metadata`] through the generated COM ABI vtable.
         ///
@@ -2971,7 +2971,7 @@ const _: () = {
             })
         }
         /// Copies the complete message to fresh output; short capacity writes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::copy_message`] through the generated COM ABI vtable.
         ///
@@ -3038,7 +3038,7 @@ const _: () = {
             __nc_result_1
         }
         /// Copies the complete logical path, rooted at $, into fresh output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::copy_path`] through the generated COM ABI vtable.
         ///
@@ -3116,16 +3116,16 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        187u8, 180u8, 115u8, 220u8, 114u8, 81u8, 15u8, 36u8, 129u8, 30u8, 190u8, 162u8,
-        46u8, 236u8, 233u8, 27u8, 226u8, 20u8, 56u8, 64u8, 74u8, 167u8, 121u8, 170u8,
-        149u8, 40u8, 220u8, 129u8, 31u8, 30u8, 19u8, 182u8,
+        198u8, 38u8, 31u8, 174u8, 133u8, 221u8, 182u8, 123u8, 222u8, 26u8, 44u8, 203u8,
+        170u8, 252u8, 197u8, 109u8, 158u8, 186u8, 118u8, 213u8, 143u8, 67u8, 23u8, 63u8,
+        28u8, 83u8, 110u8, 136u8, 137u8, 242u8, 44u8, 68u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:126:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:111:11` (module `neocogi.com.serialization`).
 pub trait ISerializationFormat {
     /// Creates a bounded serializer with format-owned output storage.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:113:8` (module `neocogi.com.serialization`).
     fn create_serializer(
         &self,
         max_bytes: ::core::primitive::u64,
@@ -3134,7 +3134,7 @@ pub trait ISerializationFormat {
         max_values: ::core::primitive::u64,
     ) -> crate::ComResult<crate::ComBox<self::ISerializerAbi>, crate::NcStatus>;
     /// Copies the complete borrowed document into a new bounded source session.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
     fn create_deserializer(
         &self,
         input: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
@@ -3157,7 +3157,7 @@ pub struct ISerializationFormatVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Creates a bounded serializer with format-owned output storage.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:113:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationFormat::create_serializer`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3188,7 +3188,7 @@ pub struct ISerializationFormatVTable {
         __nc_out: *mut crate::NcMethodResult<crate::ComBox<self::ISerializerAbi>>,
     ) -> crate::NcStatus,
     /// Copies the complete borrowed document into a new bounded source session.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationFormat::create_deserializer`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3232,7 +3232,7 @@ unsafe impl crate::ComInterface for ISerializationFormatAbi {
             data4: [151u8, 222u8, 148u8, 217u8, 21u8, 175u8, 146u8, 255u8],
         },
         crate::NcAbiDigest::from_static(
-            b"=b9\xD0\x0E)\xEE\xA2Bi\xD8\xB5F\xB6\xA4\xB0\x7F]jD\xDCI\x07b\xB8j\x8B\x03Ab\x0C[",
+            b"\x05\x9C\xBA\xD0{@\xFA\xC2\xCB\xFC\xB2\xCF1A\xF7\x93\x12\x16\x80\x84'\x9A\x840\xB7L\xC0\xA2\x95 nv",
         ),
     );
     type VTable = ISerializationFormatVTable;
@@ -3279,7 +3279,7 @@ const _: () = {
     };
     impl ISerializationFormatWrapper {
         /// Creates a bounded serializer with format-owned output storage.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:113:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationFormat::create_serializer`] through the generated COM ABI vtable.
         ///
@@ -3350,7 +3350,7 @@ const _: () = {
             )
         }
         /// Copies the complete borrowed document into a new bounded source session.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationFormat::create_deserializer`] through the generated COM ABI vtable.
         ///
@@ -3443,9 +3443,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        39u8, 70u8, 98u8, 93u8, 140u8, 89u8, 232u8, 196u8, 11u8, 132u8, 210u8, 212u8,
-        134u8, 201u8, 145u8, 64u8, 130u8, 92u8, 228u8, 120u8, 11u8, 154u8, 96u8, 89u8,
-        112u8, 76u8, 65u8, 232u8, 15u8, 186u8, 19u8, 214u8,
+        97u8, 124u8, 56u8, 211u8, 7u8, 193u8, 114u8, 172u8, 165u8, 33u8, 129u8, 11u8,
+        240u8, 124u8, 63u8, 169u8, 254u8, 70u8, 70u8, 163u8, 180u8, 117u8, 56u8, 93u8,
+        202u8, 110u8, 54u8, 170u8, 176u8, 45u8, 19u8, 188u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3538,7 +3538,7 @@ unsafe impl crate::ComInterface for ISerializationOutputAbi {
             data4: [188u8, 180u8, 231u8, 2u8, 75u8, 94u8, 81u8, 217u8],
         },
         crate::NcAbiDigest::from_static(
-            b"[\xBE\xAF\xAE\xB0S\xFB\x01\x12\xFF\x82K\x1A\xB3\x13\x80|y\xBB.\xDD\x17\x0B>\x8D~\x97\x04\xBB\xED7\xFB",
+            b"\xBA\xDFe\x81\0X\xE3!s\x98g\xF7\xDD\xEE@\x9B\xFD\x97\x87?E\xE5\xE8\xCD\x1Fx\xA9\x11z\xE7s\xB9",
         ),
     );
     type VTable = ISerializationOutputVTable;
@@ -3701,21 +3701,21 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        239u8, 45u8, 108u8, 170u8, 226u8, 152u8, 245u8, 124u8, 58u8, 114u8, 113u8, 54u8,
-        252u8, 175u8, 11u8, 210u8, 135u8, 180u8, 128u8, 153u8, 78u8, 6u8, 239u8, 67u8,
-        192u8, 208u8, 90u8, 59u8, 203u8, 130u8, 196u8, 119u8,
+        8u8, 159u8, 18u8, 23u8, 107u8, 207u8, 199u8, 253u8, 48u8, 28u8, 185u8, 118u8,
+        3u8, 10u8, 149u8, 118u8, 51u8, 30u8, 238u8, 149u8, 241u8, 51u8, 146u8, 183u8,
+        56u8, 175u8, 206u8, 0u8, 125u8, 63u8, 161u8, 217u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:134:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:119:11` (module `neocogi.com.serialization`).
 pub trait ISerializationPlugin {
     /// Returns the unconditional default NCB format factory.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:121:8` (module `neocogi.com.serialization`).
     fn default_format(
         &self,
     ) -> crate::ComResult<crate::ComArc<self::ISerializationFormatAbi>, crate::NcStatus>;
-    /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
+    /// Selects ncb or json. Disabled and unknown names return NC_E_NOINTERFACE.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:123:8` (module `neocogi.com.serialization`).
     fn format(
         &self,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
@@ -3734,7 +3734,7 @@ pub struct ISerializationPluginVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Returns the unconditional default NCB format factory.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:121:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationPlugin::default_format`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3758,8 +3758,8 @@ pub struct ISerializationPluginVTable {
             crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
         >,
     ) -> crate::NcStatus,
-    /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
+    /// Selects ncb or json. Disabled and unknown names return NC_E_NOINTERFACE.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:123:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationPlugin::format`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3797,7 +3797,7 @@ unsafe impl crate::ComInterface for ISerializationPluginAbi {
             data4: [151u8, 196u8, 39u8, 112u8, 37u8, 75u8, 55u8, 139u8],
         },
         crate::NcAbiDigest::from_static(
-            b"^\x1F\xAC_\x1FA\xAF\xB0\xC6\xFF\x8Dk\xE4)\xE8\x13w\xE6\x15\xBB\xC0\xFC/'\x08~\x98\"\xCC\xFD\nW",
+            b"\xEF\xB8\xA0\"F\xFD\xED[~S\xC68\xD4\x079\xE1\\J\x89\xBC\xD5/\x0E$\xC1\x89g\xC9\xC3\n\xB3\xD7",
         ),
     );
     type VTable = ISerializationPluginVTable;
@@ -3838,7 +3838,7 @@ const _: () = {
     };
     impl ISerializationPluginWrapper {
         /// Returns the unconditional default NCB format factory.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:121:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationPlugin::default_format`] through the generated COM ABI vtable.
         ///
@@ -3880,8 +3880,8 @@ const _: () = {
                 }
             })
         }
-        /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
+        /// Selects ncb or json. Disabled and unknown names return NC_E_NOINTERFACE.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:123:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationPlugin::format`] through the generated COM ABI vtable.
         ///
@@ -3949,408 +3949,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        34u8, 70u8, 205u8, 195u8, 39u8, 91u8, 22u8, 138u8, 77u8, 135u8, 7u8, 115u8,
-        140u8, 164u8, 119u8, 38u8, 221u8, 52u8, 47u8, 249u8, 203u8, 53u8, 51u8, 138u8,
-        115u8, 47u8, 66u8, 60u8, 174u8, 209u8, 100u8, 148u8,
-    ];
-}
-/// An optional serializer capability for producing values before their sequence order is known.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:111:11` (module `neocogi.com.serialization`).
-pub trait ISerializationSequenceAssembly {
-    /// Starts a sequence of captured values. A false result leaves the writer unchanged.
-    /// If last_first is true, the pristine three-member root moves its last completed member to the front.
-    /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
-    fn begin_sequence_assembly(
-        &mut self,
-        trailing_first: ::core::primitive::bool,
-        last_first: ::core::primitive::bool,
-    ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus>;
-    /// Writes a u32 at the selected value position, to be resolved from the supplied table.
-    /// Only available inside an assembly, including its trailing sibling.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
-    fn serialize_deferred_u32(
-        &mut self,
-        index: ::core::primitive::u32,
-    ) -> crate::ComResult<(), crate::NcStatus>;
-    /// Finishes with a permutation of the completed sequence value indices, starting at zero.
-    /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
-    /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
-    fn end_sequence_assembly(
-        &mut self,
-        order: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
-        values: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
-    ) -> crate::ComResult<(), crate::NcStatus>;
-}
-///Interface marker for [`ISerializationSequenceAssembly`]; handles carry its object/table pair.
-pub struct ISerializationSequenceAssemblyAbi {
-    _never: ::core::convert::Infallible,
-    _worker_traits: ::core::marker::PhantomData<*mut ()>,
-}
-unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
-for ISerializationSequenceAssemblyAbi {}
-#[repr(C)]
-///C-compatible vtable for [`ISerializationSequenceAssembly`].
-pub struct ISerializationSequenceAssemblyVTable {
-    /// Common exact interface identity.
-    pub unknown: crate::IUnknownVTable,
-    /// Starts a sequence of captured values. A false result leaves the writer unchanged.
-    /// If last_first is true, the pristine three-member root moves its last completed member to the front.
-    /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::begin_sequence_assembly`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `trailing_first` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
-    ///- `last_first` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
-    ///
-    ///The success payload is `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub begin_sequence_assembly: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0: <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        __nc_arg_1: <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<
-            <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        >,
-    ) -> crate::NcStatus,
-    /// Writes a u32 at the selected value position, to be resolved from the supplied table.
-    /// Only available inside an assembly, including its trailing sibling.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::serialize_deferred_u32`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///
-    ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub serialize_deferred_u32: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
-    /// Finishes with a permutation of the completed sequence value indices, starting at zero.
-    /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
-    /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::end_sequence_assembly`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `order` uses ABI storage `* const < :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u32 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
-    ///- `values` uses ABI storage `* const < :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u32 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
-    ///
-    ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_sequence_assembly: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_1_offset: ::core::primitive::u64,
-        __nc_arg_0_1_len: ::core::primitive::u64,
-        __nc_arg_0_1_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_arg_1_0_offset: ::core::primitive::u64,
-        __nc_arg_1_0_len: ::core::primitive::u64,
-        __nc_arg_1_0_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
-}
-unsafe impl crate::ComInterface for ISerializationSequenceAssemblyAbi {
-    const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
-        crate::NcGuid {
-            data1: 906786780u32,
-            data2: 39827u16,
-            data3: 23873u16,
-            data4: [142u8, 195u8, 115u8, 136u8, 245u8, 94u8, 179u8, 18u8],
-        },
-        crate::NcAbiDigest::from_static(
-            b"[c*,J1ci\xCC\xAF\x12f\x1Ei\xC01\xD9\x99\x82\x95\xC8\x91\xB5=\xAA\xA1l\x81\xBE\xA7\xD9j",
-        ),
-    );
-    type VTable = ISerializationSequenceAssemblyVTable;
-    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
-}
-#[repr(transparent)]
-///Borrowed Rust method wrapper for [`ISerializationSequenceAssembly`].
-pub struct ISerializationSequenceAssemblyWrapper {
-    /// Object and method-table pointers borrowed from the caller's live handle.
-    __nc_pointer: crate::ComInterfacePointer<ISerializationSequenceAssemblyAbi>,
-}
-unsafe impl crate::ComRustInterface for ISerializationSequenceAssemblyAbi {
-    type Wrapper = ISerializationSequenceAssemblyWrapper;
-    const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const ISerializationSequenceAssemblyWrapper)
-        }
-    }
-    fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
-    ) -> &mut Self::Wrapper {
-        unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut ISerializationSequenceAssemblyWrapper)
-        }
-    }
-}
-const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_1, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_1, identity as __nc_arg_1_0, identity as __nc_this_0,
-        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
-        identity as __nc_ok, identity as __nc_error, identity as __nc_ok_0,
-        identity as __nc_error_0, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_ok_3, identity as __nc_error_3, identity as __nc_ok_4,
-        identity as __nc_error_4, identity as __nc_ok_5, identity as __nc_error_5,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_ok_6, identity as __nc_error_6,
-        identity as __nc_ok_7, identity as __nc_error_7, identity as __nc_ok_8,
-        identity as __nc_error_8, identity as __nc_ok_9, identity as __nc_error_9,
-    };
-    impl ISerializationSequenceAssemblyWrapper {
-        /// Starts a sequence of captured values. A false result leaves the writer unchanged.
-        /// If last_first is true, the pristine three-member root moves its last completed member to the front.
-        /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationSequenceAssembly::begin_sequence_assembly`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
-        ///- `trailing_first` is passed by value as `:: core :: primitive :: bool`.
-        ///- `last_first` is passed by value as `:: core :: primitive :: bool`.
-        ///
-        ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
-        pub fn begin_sequence_assembly(
-            &mut self,
-            __nc_arg_0: ::core::primitive::bool,
-            __nc_arg_1: ::core::primitive::bool,
-        ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
-            let __nc_arg_0 = match crate::encode_inline(&__nc_arg_0) {
-                ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                ::core::result::Result::Err(__nc_error) => {
-                    return crate::ComResult::Err(__nc_error);
-                }
-            };
-            let __nc_arg_1 = match crate::encode_inline(&__nc_arg_1) {
-                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                ::core::result::Result::Err(__nc_error_0) => {
-                    return crate::ComResult::Err(__nc_error_0);
-                }
-            };
-            let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
-                    <::core::primitive::bool as crate::ComValue>::AbiRepr,
-                >,
-            >::uninit();
-            let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
-                ((*__nc_this_0.vtable)
-                    .begin_sequence_assembly)(
-                    __nc_this_0.object,
-                    __nc_arg_0,
-                    __nc_arg_1,
-                    __nc_out_0.as_mut_ptr(),
-                )
-            };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
-            crate::ComResult::Ok({
-                let __nc_result_0 = match unsafe {
-                    __nc_out_0.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                    ::core::result::Result::Err(__nc_error_1) => {
-                        return crate::ComResult::Err(__nc_error_1);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::bool>(__nc_result_0)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                    ::core::result::Result::Err(__nc_error_2) => {
-                        return crate::ComResult::Err(__nc_error_2);
-                    }
-                }
-            })
-        }
-        /// Writes a u32 at the selected value position, to be resolved from the supplied table.
-        /// Only available inside an assembly, including its trailing sibling.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationSequenceAssembly::serialize_deferred_u32`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
-        ///- `index` is passed by value as `:: core :: primitive :: u32`.
-        ///
-        ///On success, returns `()` from the ABI out slot.
-        pub fn serialize_deferred_u32(
-            &mut self,
-            __nc_arg_0_0: ::core::primitive::u32,
-        ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
-                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                ::core::result::Result::Err(__nc_error_3) => {
-                    return crate::ComResult::Err(__nc_error_3);
-                }
-            };
-            let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-            >::uninit();
-            let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
-                ((*__nc_this_1.vtable)
-                    .serialize_deferred_u32)(
-                    __nc_this_1.object,
-                    __nc_arg_0_0,
-                    __nc_out_1.as_mut_ptr(),
-                )
-            };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
-            {
-                let () = {
-                    let __nc_result_1 = match unsafe {
-                        __nc_out_1.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                        ::core::result::Result::Err(__nc_error_4) => {
-                            return crate::ComResult::Err(__nc_error_4);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
-                        ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                        ::core::result::Result::Err(__nc_error_5) => {
-                            return crate::ComResult::Err(__nc_error_5);
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
-        }
-        /// Finishes with a permutation of the completed sequence value indices, starting at zero.
-        /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
-        /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationSequenceAssembly::end_sequence_assembly`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
-        ///- `order` is passed as a safe readable `:: core :: primitive :: u32` buffer plus offset.
-        ///- `values` is passed as a safe readable `:: core :: primitive :: u32` buffer plus offset.
-        ///
-        ///On success, returns `()` from the ABI out slot.
-        pub fn end_sequence_assembly(
-            &mut self,
-            __nc_arg_0_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
-            __nc_arg_1_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
-        ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_1 = match crate::EncodedInput::new(__nc_arg_0_1) {
-                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6);
-                }
-            };
-            let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
-                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7);
-                }
-            };
-            let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-            >::uninit();
-            let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
-                ((*__nc_this_2.vtable)
-                    .end_sequence_assembly)(
-                    __nc_this_2.object,
-                    __nc_arg_0_1.offset(),
-                    __nc_arg_0_1.len(),
-                    __nc_arg_0_1.as_ptr(),
-                    __nc_arg_1_0.offset(),
-                    __nc_arg_1_0.len(),
-                    __nc_arg_1_0.as_ptr(),
-                    __nc_out_2.as_mut_ptr(),
-                )
-            };
-            if __nc_status_2.is_err() {
-                return crate::ComResult::Err(__nc_status_2);
-            }
-            {
-                let () = {
-                    let __nc_result_2 = match unsafe {
-                        __nc_out_2.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
-                        ::core::result::Result::Err(__nc_error_8) => {
-                            return crate::ComResult::Err(__nc_error_8);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
-                        ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
-                        ::core::result::Result::Err(__nc_error_9) => {
-                            return crate::ComResult::Err(__nc_error_9);
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
-        }
-    }
-};
-impl ISerializationSequenceAssemblyAbi {
-    /// Distinct projections in derived-first, declared-parent order.
-    /// Shared ancestors occur once; repeated identities must have the same ABI.
-    pub const INTERFACE_CHAIN: [crate::NcInterfaceId; 1usize] = [
-        <Self as crate::ComInterface>::INTERFACE_ID,
-    ];
-}
-impl ISerializationSequenceAssemblyAbi {
-    #[doc(hidden)]
-    pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        48u8, 229u8, 77u8, 118u8, 105u8, 80u8, 111u8, 215u8, 187u8, 249u8, 191u8, 121u8,
-        75u8, 167u8, 158u8, 237u8, 203u8, 102u8, 119u8, 181u8, 14u8, 120u8, 76u8, 242u8,
-        230u8, 156u8, 36u8, 252u8, 59u8, 13u8, 163u8, 120u8,
+        22u8, 247u8, 227u8, 255u8, 62u8, 191u8, 10u8, 18u8, 119u8, 230u8, 206u8, 170u8,
+        78u8, 235u8, 134u8, 123u8, 12u8, 68u8, 231u8, 238u8, 74u8, 134u8, 110u8, 219u8,
+        136u8, 247u8, 37u8, 124u8, 105u8, 101u8, 123u8, 142u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -5038,7 +4639,7 @@ unsafe impl crate::ComInterface for ISerializerAbi {
             data4: [170u8, 83u8, 45u8, 140u8, 69u8, 140u8, 91u8, 193u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xBD\r@\xB2j\xBB_\xE8\xDDX\xDC\xF9\xC42k\x8D\"\x10\xF5\x0E\xFF\xB7Q\xD4\xC8\xAA\x0F\xF5\xE3}0N",
+            b"$\xE5\xF7\xAA\xAE\xEB\xF3\xD3j5\x9F\x10\xFB\xDB\xB2\xEB\x99\xE4#\xB2\xFCf\x18|\xF4v\x90\xF0\xEF\xA7~J",
         ),
     );
     type VTable = ISerializerVTable;
@@ -6320,8 +5921,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        140u8, 3u8, 79u8, 37u8, 97u8, 70u8, 111u8, 112u8, 182u8, 178u8, 152u8, 228u8,
-        234u8, 154u8, 150u8, 173u8, 104u8, 121u8, 26u8, 100u8, 21u8, 199u8, 160u8, 12u8,
-        30u8, 71u8, 112u8, 195u8, 3u8, 183u8, 71u8, 198u8,
+        59u8, 21u8, 114u8, 211u8, 40u8, 50u8, 63u8, 105u8, 23u8, 188u8, 40u8, 86u8,
+        206u8, 178u8, 101u8, 213u8, 167u8, 200u8, 211u8, 191u8, 116u8, 66u8, 203u8,
+        254u8, 149u8, 135u8, 79u8, 52u8, 219u8, 60u8, 225u8, 82u8,
     ];
 }

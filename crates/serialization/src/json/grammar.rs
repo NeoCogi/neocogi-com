@@ -45,8 +45,6 @@ pub(super) enum Node {
     Bool(bool),
     /// Numeric width is checked when the caller requests its concrete scalar.
     Number(Number),
-    /// During serializer assembly only, an index into the eventual u32 values.
-    DeferredU32(u32),
     /// Valid UTF-8 owned by the document implementation.
     String(String),
     /// Ordered syntax, also used by the explicit map-entry grammar.
@@ -86,7 +84,6 @@ impl SyntaxBudget {
     pub fn validate(&mut self, node: &Node, depth: usize) -> Result<(), NcStatus> {
         self.enter(depth)?;
         match node {
-            Node::DeferredU32(_) => return Err(neocogi_com_sdk::NC_E_INVALID_ARG),
             Node::Array(values) => {
                 if values.len() > self.elements {
                     return Err(NC_E_OUT_OF_RANGE);

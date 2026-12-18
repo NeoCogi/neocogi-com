@@ -50,10 +50,11 @@ Live method/vtable dispatch, checked recursive
 value wires, caller-owned persistence contexts and the separate service tables
 retain their existing roles. Interface GUIDs remain nominal. The signature
 covers by-value boxed inputs, borrow permissions, result lifetime form, and
-threading evidence. NCB-v1 documents and explicit serialization plugin
-selection keep their contracts. No Rust trait object, container layout,
-application value or unwinding crosses a C boundary. The application links
-one host owner and supplies its tables through nested plugins.
+threading evidence. NCB-v1 documents keep their format. The built-in
+serialization plugin selects `ncb` by default and offers `json` when enabled.
+No Rust trait object, container layout, application value or unwinding crosses
+a C boundary. The application links one host owner and supplies its tables
+through nested plugins.
 
 NCIDL derives signatures from the ABI version and the canonical contract bytes.
 The signature covers the producer's obligation to supply valid elements in
@@ -1477,13 +1478,13 @@ The persistence host forwards these operations. JSON records use member names,
 and NCB records use field positions. See
 [record field order](contracts/SERIALIZATION_FORMATS.md#record-field-order).
 
-An ordinary write declares the aggregate count or payload arity once. After
+A write declares the aggregate count or payload arity once. After
 its last child completes successfully, the codec completes the aggregate and
 supplies it as a child of its parent. Typed readers keep one value scope so
 they can finish schema-driven field selection after consuming the last
 encoded field. Leaving that scope checks complete consumption. Document
-`finish()` remains explicit in both directions. Direct serializer clients may opt into
-sequence assembly. Graph saves use ordinary counted sequences in every format.
+`finish()` remains explicit in both directions. All clients, including the
+graph persistence host, write counted sequences in final element order.
 See the [format session contract](contracts/SERIALIZATION_FORMATS.md#session-and-container-states).
 
 NCB remains format version 1 and preserves existing bytes. Names are available
@@ -1688,8 +1689,8 @@ Every successful graph save invokes each shared definition's writer twice
 and each inline box writer twice, including a boxed root. During traversal
 the host collects concrete class GUIDs and orders shared definitions before
 opening a serializer. During serialization it writes the sorted class table,
-shared definitions in child-first order and the root. A format offering
-`ISerializationSequenceAssembly` follows this same graph contract.
+shared definitions in child-first order and the root. The host supplies
+final sequence lengths and class indices to every format.
 
 The caller and all writers keep every saved field unchanged throughout both
 passes. Providers write exactly their declared fields in an order the format

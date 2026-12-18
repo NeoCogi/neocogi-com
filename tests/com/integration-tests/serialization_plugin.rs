@@ -45,14 +45,14 @@ fn exercise_refusal(case: &str) {
     let root = bound.acquire().unwrap();
     match case {
         "default" => retry_after_refusal(|| root.default_format().into_result()),
-        "ncb" | "json" | "json-graph" => retry_after_refusal(|| root.format(NcCopyFromBufferOffset::new(0, case.as_bytes())).into_result()),
+        "ncb" | "json" => retry_after_refusal(|| root.format(NcCopyFromBufferOffset::new(0, case.as_bytes())).into_result()),
         "session" => {
             let ncb = root.default_format().into_result().unwrap();
             retry_after_refusal(|| ncb.create_serializer(32, 1, 1, 1).into_result());
         }
         _ => {
             let (offset, name, expected) = match case {
-                "unknown" => (0, b"unknown".as_slice(), NC_E_NOINTERFACE),
+                "unknown" | "json-graph" => (0, case.as_bytes(), NC_E_NOINTERFACE),
                 "offset" => (1, b"ncb".as_slice(), NC_E_INVALID_ARG),
                 "utf8" => (0, b"\xff".as_slice(), NC_E_INVALID_ARG),
                 _ => panic!("unknown test case {case}"),
@@ -137,7 +137,11 @@ fn exercise_staged_plugin(artifact: &Path) {
         active: true,
         weight: 0.125,
     };
-    for name in ["ncb", "json", "json-graph"] {
+    assert_eq!(
+        root.format(NcCopyFromBufferOffset::new(0, b"json-graph")).into_result().unwrap_err(),
+        NC_E_NOINTERFACE
+    );
+    for name in ["ncb", "json"] {
         let format = Format::new(
             root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).into_result().unwrap(),
             Limits::default(),
@@ -145,9 +149,6 @@ fn exercise_staged_plugin(artifact: &Path) {
         let bytes = format.serialize(&value).unwrap();
         assert_eq!(format.deserialize::<State>(&bytes).unwrap(), value);
         persistence_round_trip(&runtime, &format);
-        if name == "json-graph" {
-            reject_invalid_assembly(&format);
-        }
         if name == "json" {
             let error = format.deserialize::<State>(br#"{"count":true,"label":"bad","active":true}"#).unwrap_err();
             assert_eq!(error.path, "$.count");
@@ -161,42 +162,6 @@ fn exercise_staged_plugin(artifact: &Path) {
     }
     let default = Format::new(root.default_format().into_result().unwrap(), Limits::default());
     assert!(default.serialize(&value).unwrap().starts_with(b"NCB\x01"));
-}
-
-/// A bad order aborts the exclusive session before it publishes bytes.
-fn reject_invalid_assembly(format: &Format) {
-    use neocogi_com_sdk::{NC_E_INVALID_ARG, NcCopyFromBufferOffset};
-    use neocogi_com_sdk::serialization::{ISerializationOutputAbi, ISerializationSequenceAssemblyAbi};
-
-    for (order, deferred) in [(&[0, 0][..], false), (&[0, 2], false), (&[0], false), (&[0, 1], true)] {
-        let mut serializer = format.serializer().unwrap();
-        assert!(
-            serializer
-                .query_mut::<ISerializationSequenceAssemblyAbi>()
-                .unwrap()
-                .begin_sequence_assembly(false, false)
-                .into_result()
-                .unwrap()
-        );
-        serializer.as_com_mut().serialize_u32(100).into_result().unwrap();
-        if deferred {
-            serializer
-                .query_mut::<ISerializationSequenceAssemblyAbi>()
-                .unwrap()
-                .serialize_deferred_u32(0)
-                .into_result()
-                .unwrap();
-        } else {
-            serializer.as_com_mut().serialize_u32(200).into_result().unwrap();
-        }
-        let mut assembly = serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap();
-        assert_eq!(
-            assembly.end_sequence_assembly(NcCopyFromBufferOffset::new(0, order), NcCopyFromBufferOffset::new(0, &[])),
-            neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
-        );
-        assert_eq!(serializer.as_com_mut().finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
-        assert!(serializer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().into_result().is_err());
-    }
 }
 
 /// Exercises the graph API using the format from the independently loaded codec.

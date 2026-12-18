@@ -1,9 +1,7 @@
 //! Strict custom JSON grammar, Unicode, numeric precision and error coordinates.
 #![cfg(feature = "json")]
 use neocogi_com_sdk::{ComBox, NcCopyFromBufferOffset, NcOutputBuffer, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
-use neocogi_com_sdk::serialization::{
-    Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializationSequenceAssemblyAbi, ISerializerAbi,
-};
+use neocogi_com_sdk::serialization::{Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializerAbi};
 
 #[path = "support/json_numbers.rs"]
 mod json_numbers;
@@ -431,7 +429,7 @@ fn finish(mut writer: ComBox<ISerializerAbi>) -> Vec<u8> {
 }
 
 #[test]
-fn counted_children_complete_each_ordinary_parent() {
+fn counted_children_complete_each_parent() {
     let mut writer = format().serializer().unwrap();
     writer.write_sequence(5).into_result().unwrap();
     writer.write_sequence(0).into_result().unwrap();
@@ -518,80 +516,13 @@ fn matching_cases_require_the_declared_payload_arity() {
 }
 
 #[test]
-fn only_accepted_graph_assembly_rotates_the_pristine_document_sequence() {
-    let mut counted = format().serializer().unwrap();
-    counted.write_sequence(3).into_result().unwrap();
-    assert_eq!(
-        counted
-            .query_mut::<ISerializationSequenceAssemblyAbi>()
-            .unwrap()
-            .begin_sequence_assembly(false, true),
-        neocogi_com_sdk::ComResult::Ok(false)
-    );
-    for value in [10, 20, 30] {
-        counted.serialize_u32(value).into_result().unwrap();
-    }
-    assert_eq!(finish(counted), b"[10,20,30]");
-
-    let format = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
-    for (nested, trailing_first, last_first, expected) in [
-        (false, false, true, b"[10,[30,40],20]".as_slice()),
-        (false, true, true, b"[10,[30,40],20]".as_slice()),
-        (false, false, false, b"[[30,40],20,10]".as_slice()),
-        (true, false, false, b"[[[30,40],20,10]]".as_slice()),
-    ] {
-        let mut writer = format.serializer().unwrap();
-        if nested {
-            writer.write_sequence(1).into_result().unwrap();
-        }
-        writer.write_sequence(3).into_result().unwrap();
-        assert_eq!(
-            writer
-                .query_mut::<ISerializationSequenceAssemblyAbi>()
-                .unwrap()
-                .begin_sequence_assembly(trailing_first, last_first),
-            neocogi_com_sdk::ComResult::Ok(true)
-        );
-        if trailing_first {
-            writer.serialize_u32(20).into_result().unwrap();
-        }
-        writer
-            .query_mut::<ISerializationSequenceAssemblyAbi>()
-            .unwrap()
-            .serialize_deferred_u32(0)
-            .into_result()
-            .unwrap();
-        writer.serialize_u32(30).into_result().unwrap();
-        writer
-            .query_mut::<ISerializationSequenceAssemblyAbi>()
-            .unwrap()
-            .end_sequence_assembly(NcCopyFromBufferOffset::new(0, &[1, 0]), NcCopyFromBufferOffset::new(0, &[40]))
-            .into_result()
-            .unwrap();
-        if !trailing_first {
-            writer.serialize_u32(20).into_result().unwrap();
-        }
-        writer.serialize_u32(10).into_result().unwrap();
-        assert_eq!(finish(writer), expected);
-    }
-}
-
-#[test]
-fn last_first_assembly_requires_an_unstarted_three_member_document() {
-    let format = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
-    for (count, write_first) in [(2, false), (3, true)] {
-        let mut writer = format.serializer().unwrap();
-        writer.write_sequence(count).into_result().unwrap();
-        if write_first {
-            writer.serialize_unit().into_result().unwrap();
-        }
-        assert_eq!(
-            writer
-                .query_mut::<ISerializationSequenceAssemblyAbi>()
-                .unwrap()
-                .begin_sequence_assembly(false, true),
-            neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG)
-        );
-        assert_eq!(writer.finish(), neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG));
-    }
+fn counted_sequences_preserve_parent_and_child_order() {
+    let mut writer = format().serializer().unwrap();
+    writer.write_sequence(3).into_result().unwrap();
+    writer.serialize_u32(10).into_result().unwrap();
+    writer.write_sequence(2).into_result().unwrap();
+    writer.serialize_u32(30).into_result().unwrap();
+    writer.serialize_u32(40).into_result().unwrap();
+    writer.serialize_u32(20).into_result().unwrap();
+    assert_eq!(finish(writer), b"[10,[30,40],20]");
 }
