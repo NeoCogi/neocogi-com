@@ -1,10 +1,78 @@
 //! The production thin shim exposes the same factories and diagnostics as static linking.
 use std::{path::Path, process::Command};
-use neocogi_com_sdk::{ComSerialize, ComDeserialize, NcCopyFromBufferOffset};
+use neocogi_com_sdk::{ComSerialize, ComDeserialize, NcCopyFromBufferOffset, NcStatus, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_OUT_OF_MEMORY};
 use neocogi_com_sdk::serialization::{ISerializationPluginAbi, Format, Limits};
 
+#[path = "support/allocation_probe.rs"]
+mod allocation_probe;
 #[path = "../../../crates/serialization/tests/support/json_numbers.rs"]
 mod json_numbers;
+
+/// Isolate each call so a regression to an aborting allocation identifies the failing operation.
+#[test]
+fn static_plugin_recovers_from_allocation_refusal() {
+    const CASE: &str = "NC_TEST_SERIALIZATION_REFUSAL";
+    if let Ok(case) = std::env::var(CASE) {
+        exercise_refusal(&case);
+        return;
+    }
+    for case in ["acquire", "default", "ncb", "json", "json-graph", "session", "unknown", "offset", "utf8"] {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "static_plugin_recovers_from_allocation_refusal", "--nocapture"])
+            .env(CASE, case)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{case}: {}\n{stdout}\n{}",
+            child.status,
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+}
+
+/// Refuse only the selected call's first allocation, then retry with the same binding or owner.
+fn exercise_refusal(case: &str) {
+    let runtime = neocogi_com_host::initialize_runtime();
+    // SAFETY: The linked descriptor and all its code live for the lifetime of this child.
+    let plugin = unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.unwrap();
+    let bound = plugin.bind_root::<ISerializationPluginAbi>().unwrap();
+    if case == "acquire" {
+        retry_after_refusal(|| bound.acquire());
+        return;
+    }
+    let root = bound.acquire().unwrap();
+    match case {
+        "default" => retry_after_refusal(|| root.default_format().into_result()),
+        "ncb" | "json" | "json-graph" => retry_after_refusal(|| root.format(NcCopyFromBufferOffset::new(0, case.as_bytes())).into_result()),
+        "session" => {
+            let ncb = root.default_format().into_result().unwrap();
+            retry_after_refusal(|| ncb.create_serializer(32, 1, 1, 1).into_result());
+        }
+        _ => {
+            let (offset, name, expected) = match case {
+                "unknown" => (0, b"unknown".as_slice(), NC_E_NOINTERFACE),
+                "offset" => (1, b"ncb".as_slice(), NC_E_INVALID_ARG),
+                "utf8" => (0, b"\xff".as_slice(), NC_E_INVALID_ARG),
+                _ => panic!("unknown test case {case}"),
+            };
+            let probe = allocation_probe::Probe::start(Some(1));
+            let result = root.format(NcCopyFromBufferOffset::new(offset, name));
+            assert_eq!(probe.finish().attempts, 0);
+            assert_eq!(result.into_result().unwrap_err(), expected);
+        }
+    }
+}
+
+/// Only the retry may return an owner. Disable injection before any assertion can allocate.
+fn retry_after_refusal<T>(call: impl Fn() -> Result<T, NcStatus>) {
+    let probe = allocation_probe::Probe::start(Some(1));
+    let result = call();
+    assert_eq!(probe.finish().denied, 1);
+    assert_eq!(result.err(), Some(NC_E_OUT_OF_MEMORY));
+    call().unwrap();
+}
 
 /// Application-owned state never crosses the native boundary as Rust storage.
 #[derive(Debug, PartialEq, ComSerialize, ComDeserialize)]
