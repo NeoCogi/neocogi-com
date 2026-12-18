@@ -6,6 +6,10 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- The built-in serialization plugin returns `NC_E_OUT_OF_MEMORY` when
+  allocating its root or a selected format fails. Retry on the same binding
+  or root. Direct Rust factory helpers keep their infallible allocation policy.
+
 - **ABI v4 WIP** removes native method reflection and changes Rust
   `INTERFACE_CHAIN` entries to `NcInterfaceId`. Use local IDL metadata for
   Rust inspection. Vtable slots, digest bytes and plugin discovery are

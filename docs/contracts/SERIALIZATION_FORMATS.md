@@ -200,8 +200,10 @@ feature to disable. The rlib defaults enable allocation and its static `plugin_d
 NCB nor optional JSON requires standard-library support. The rlib's `json` feature
 adds the custom JSON codec for static users. The dylib always links both NCB and
 JSON, including with `--no-default-features`; it has no format feature switches.
-Unknown names (and disabled JSON in static builds) return `NC_E_NOINTERFACE`.
-`default_format` always selects NCB.
+The built-in plugin validates names before allocating. A nonzero offset or
+invalid UTF-8 returns `NC_E_INVALID_ARG`. Unknown names return
+`NC_E_NOINTERFACE`, as do `json` and `json-graph` when JSON is disabled.
+`default_format()` and `format("ncb")` select the same NCB implementation.
 Fixed-buffer NCB also works in a `no_std` consumer without default features.
 
 JSON uses our own bounded UTF-8 parser and compact writer. It has no external
@@ -316,6 +318,16 @@ each text length independently up to 65,536 bytes and verifies the advertised
 length against both the returned count and the copied buffer length. Each
 copied buffer must be valid UTF-8. Queries preserve the original failure.
 Active or successfully finished sessions report that no failure exists.
+
+For both static registration and native loading, the built-in serialization
+plugin reports `NC_E_OUT_OF_MEMORY` if allocation of the root or a selected
+format is refused. Root acquisition returns the failure as the bootstrap
+status. `default_format()` and `format(name)` deliver it in the declared
+`ComResult::Err` arm. Neither failure transfers an owner. Callers can retry
+on the same binding or root. This guarantee starts after registration.
+The direct Rust helpers `factory()`, `ncb::factory()`, `ncb::format()`,
+`json::factory()` and `json::graph_factory()` use Rust's infallible allocation
+policy and can abort on refusal.
 
 Built-in NCB and JSON status-returning slots report `NC_E_OUT_OF_MEMORY`
 when required codec-owned storage is refused. This covers owning session

@@ -81,17 +81,35 @@ fn ncb_is_unconditional_and_default() {
         b"NCB\x01\x2a\0\0\0"
     );
 }
-/// The default static feature set has NCB and omits the optional JSON factory.
+/// Both JSON selectors are unavailable without the optional codec. NCB remains usable.
 #[cfg(not(feature = "json"))]
 #[test]
 fn default_static_plugin_omits_json() {
     let root = neocogi_com_serialization::factory();
-    assert_eq!(
-        root.format(NcCopyFromBufferOffset::new(0, b"json")).into_result().unwrap_err(),
-        NC_E_NOINTERFACE
-    );
+    for name in ["json", "json-graph"] {
+        assert_eq!(
+            root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).into_result().unwrap_err(),
+            NC_E_NOINTERFACE
+        );
+    }
     let format = Format::new(root.default_format().into_result().unwrap(), Limits::default());
     assert_eq!(format.serialize(&()).unwrap(), b"NCB\x01");
+}
+
+/// Both names select JSON, but only the graph selector opts into sequence assembly.
+#[cfg(feature = "json")]
+#[test]
+fn json_selectors_preserve_their_assembly_modes() {
+    use neocogi_com_sdk::serialization::ISerializationSequenceAssemblyAbi;
+    let root = neocogi_com_serialization::factory();
+    for (name, enabled) in [("json", false), ("json-graph", true)] {
+        let factory = root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).into_result().unwrap();
+        let format = Format::new(factory, Limits::default());
+        assert_eq!(format.serialize(&[30u32, 40]).unwrap(), b"[30,40]");
+        let mut writer = format.serializer().unwrap();
+        let mut assembly = writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap();
+        assert_eq!(assembly.begin_sequence_assembly(false, false).into_result(), Ok(enabled));
+    }
 }
 
 /// Integer endpoints, nested options, arbitrary map keys and every payload shape

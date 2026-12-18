@@ -577,20 +577,28 @@ struct JsonDeserializer {
     /// Parsed input, typed scopes and the immutable first failure.
     reader: Reader,
 }
-/// Shared immutable format selection; every method creates an independent session.
+/// Shared immutable format selection used by direct construction and plugin selection.
 #[neocogi_com_sdk::com_object(ISerializationFormat)]
-struct JsonFormat {
+pub(super) struct JsonFormat {
+    /// Whether a new writer may assemble sequences with deferred order and values.
     sequence_assembly: bool,
 }
 
-/// Creates the counted JSON format without a host or global format registry.
-pub fn factory() -> ComArc<ISerializationFormatAbi> {
-    ComArc::new(JsonFormat { sequence_assembly: false })
+impl JsonFormat {
+    /// Ordinary JSON writers accept counted containers.
+    pub(super) const COUNTED: Self = Self { sequence_assembly: false };
+    /// Direct serializer clients may additionally request sequence assembly.
+    pub(super) const GRAPH: Self = Self { sequence_assembly: true };
 }
 
-/// Creates the JSON format with optional sequence assembly for direct clients.
+/// Creates the counted JSON format with Rust's infallible allocation policy.
+pub fn factory() -> ComArc<ISerializationFormatAbi> {
+    ComArc::new(JsonFormat::COUNTED)
+}
+
+/// Creates the assembly-capable format with Rust's infallible allocation policy.
 pub fn graph_factory() -> ComArc<ISerializationFormatAbi> {
-    ComArc::new(JsonFormat { sequence_assembly: true })
+    ComArc::new(JsonFormat::GRAPH)
 }
 /// Converts the fixed-width ABI policy before constructing local state.
 fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, NcStatus> {

@@ -35,7 +35,12 @@ fn select_json(formats: &ComArc<ISerializationPluginAbi>) -> Result<ComArc<ISeri
 }
 ```
 
-`default_format()` always returns NCB. `json` uses counted containers.
+For recoverable allocation failure, acquire the registered plugin as above.
+If the root or selected format cannot be allocated, the call returns
+`NC_E_OUT_OF_MEMORY`. You can retry on the same registration or root.
+Direct Rust factory helpers use infallible allocation and can abort on refusal.
+
+`default_format()` selects NCB. `json` uses counted containers.
 `json-graph` also offers sequence assembly to direct clients. Graph saves
 use two passes with both formats. Both options write the same JSON and share
 the same reader. Explicit selection returns `NC_E_NOINTERFACE` for unknown
