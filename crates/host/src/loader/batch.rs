@@ -75,12 +75,12 @@ where
 }
 
 /// Rejects interior NUL in a nonempty UTF-8 path. Each entry checks emptiness
-/// before this conversion so the C entry can reject length zero before null.
-pub(crate) fn plugin_path_without_nul(path: &str) -> Result<&Path, NcStatus> {
+/// before this check so the C entry can reject length zero before null.
+pub(crate) fn plugin_path_without_nul(path: &str) -> Result<&str, NcStatus> {
     if path.as_bytes().contains(&0) {
         return Err(NC_E_INVALID_ARG);
     }
-    Ok(Path::new(path))
+    Ok(path)
 }
 
 /// Uses the same mandatory transaction for the linked host and the C single load.
@@ -89,7 +89,7 @@ pub(crate) fn plugin_path_without_nul(path: &str) -> Result<&Path, NcStatus> {
 ///
 /// Paths have passed argument validation and select trusted libraries under the
 /// contract of [`load_plugin_libraries`].
-pub(crate) unsafe fn load_required_plugin_libraries(paths: &[&Path]) -> Vec<NcPluginInfo> {
+pub(crate) unsafe fn load_required_plugin_libraries(paths: &[&str]) -> Vec<NcPluginInfo> {
     // SAFETY: Argument validation and trusted library selection are guaranteed.
     unsafe { RuntimeState::global().load_plugin_libraries(paths) }.unwrap_or_else(|error| {
         let detail = error.to_string();
@@ -123,7 +123,7 @@ impl RuntimeState {
     /// Every path selects trusted native code and provides process-lived
     /// immutable descriptor backing. Initialization and descriptor entry
     /// obey the non-nested load rule and run before catalog publication.
-    unsafe fn load_plugin_libraries(&self, paths: &[&Path]) -> Result<Vec<NcPluginInfo>, PluginLoadError> {
+    unsafe fn load_plugin_libraries(&self, paths: &[&str]) -> Result<Vec<NcPluginInfo>, PluginLoadError> {
         let Some(&first) = paths.first() else {
             return Ok(Vec::new());
         };
@@ -139,7 +139,7 @@ impl RuntimeState {
 
 impl PluginRegistry {
     /// Validates against one catalog state and publishes only after successful planning.
-    fn publish_native_batch(&mut self, paths: &[&Path], candidates: Vec<RegisteredPlugin>) -> Result<Vec<NcPluginInfo>, PluginLoadError> {
+    fn publish_native_batch(&mut self, paths: &[&str], candidates: Vec<RegisteredPlugin>) -> Result<Vec<NcPluginInfo>, PluginLoadError> {
         let first = paths[0];
         let distinct_bound = paths.len().min(NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
         let mut new_ids: HashMap<NcGuid, usize> = HashMap::new();
@@ -206,7 +206,7 @@ impl PluginRegistry {
     }
 
     /// Performs a topological sort with first input position as the ready tie-break.
-    fn plan_new_plugins(&self, paths: &[&Path], new_ids: &HashMap<NcGuid, usize>, pending: &mut [PendingPlugin]) -> Result<Vec<usize>, PluginLoadError> {
+    fn plan_new_plugins(&self, paths: &[&str], new_ids: &HashMap<NcGuid, usize>, pending: &mut [PendingPlugin]) -> Result<Vec<usize>, PluginLoadError> {
         let first = paths[0];
         // Pending ranks follow first occurrence. Repeated paths and plugins
         // already in the catalog consume no additional rows.
@@ -251,7 +251,7 @@ impl PluginRegistry {
     }
 
     /// Selects a prerequisite from the existing catalog or the new candidate ranks.
-    fn prerequisite_rank(&self, new_ids: &HashMap<NcGuid, usize>, path: &Path, plugin: NcGuid, dependency: NcGuid) -> Result<Option<usize>, PluginLoadError> {
+    fn prerequisite_rank(&self, new_ids: &HashMap<NcGuid, usize>, path: &str, plugin: NcGuid, dependency: NcGuid) -> Result<Option<usize>, PluginLoadError> {
         if let Some(&rank) = new_ids.get(&dependency) {
             Ok(Some(rank))
         } else if self.contains_plugin(dependency) {
@@ -267,17 +267,17 @@ impl PluginRegistry {
 }
 
 /// Builds a registration-phase error without invoking any user code.
-fn registration_error(path: &Path, status: NcStatus, detail: impl Into<String>) -> PluginLoadError {
-    PluginLoadError::new(PluginLoadErrorKind::Registration, path, Some(status), detail)
+fn registration_error(path: &str, status: NcStatus, detail: impl Into<String>) -> PluginLoadError {
+    PluginLoadError::new(PluginLoadErrorKind::Registration, Path::new(path), Some(status), detail)
 }
 
 /// Reports an exhausted catalog rather than a limit on the number of path arguments.
-fn capacity_error(path: &Path) -> PluginLoadError {
+fn capacity_error(path: &str) -> PluginLoadError {
     registration_error(path, NC_E_OUT_OF_RANGE, "runtime plugin catalog capacity exhausted")
 }
 
 /// Reports failure to reserve the workspace or catalog for the batch.
-fn allocation_error(path: &Path) -> PluginLoadError {
+fn allocation_error(path: &str) -> PluginLoadError {
     registration_error(path, NC_E_OUT_OF_MEMORY, "could not reserve plugin batch storage")
 }
 
@@ -311,7 +311,7 @@ mod tests {
         static DEPENDENT: NcPluginDescriptor = plugin("nc.tests.batch.dependent", &[NcPluginDependencyDescriptor { plugin_id: SECOND.plugin_id }]);
         for (first, second) in [(&FIRST, &SECOND), (&SECOND, &FIRST)] {
             let mut catalog = PluginRegistry::new();
-            let paths = ["dependent", "ready-first", "ready-second", "alias"].map(Path::new);
+            let paths = ["dependent", "ready-first", "ready-second", "alias"];
             let views = catalog
                 .publish_native_batch(
                     &paths,
@@ -335,7 +335,7 @@ mod tests {
             };
             assert_eq!(catalog.plugins().map(|(_, entry)| entry.descriptor.id()).collect::<Vec<_>>(), expected);
             let (_, record) = catalog.find(first.plugin_id).unwrap();
-            assert!(matches!(&record.origin, PluginOrigin::Dynamic { path, .. } if path == Path::new("ready-first")));
+            assert!(matches!(&record.origin, PluginOrigin::Dynamic { path, .. } if path.as_ref() == "ready-first"));
         }
     }
 
@@ -348,9 +348,7 @@ mod tests {
         static FIRST: NcPluginDescriptor = plugin("nc.tests.batch.first", &[NcPluginDependencyDescriptor { plugin_id: SOURCE.plugin_id }]);
         static LAST: NcPluginDescriptor = plugin("nc.tests.batch.last", &[NcPluginDependencyDescriptor { plugin_id: SOURCE.plugin_id }]);
         let mut catalog = PluginRegistry::new();
-        catalog
-            .publish_native_batch(&[Path::new("existing")], vec![candidate(&EXISTING, "existing")])
-            .unwrap();
+        catalog.publish_native_batch(&["existing"], vec![candidate(&EXISTING, "existing")]).unwrap();
 
         // Keep a slot for the existing plugin and three for the linked inputs.
         let middle = crate::factory_registration::capacity_plugins()
@@ -360,7 +358,7 @@ mod tests {
         inputs.extend(middle.map(|plugin| candidate(plugin, "middle")));
         inputs.push(candidate(&SOURCE, "source"));
         inputs.push(candidate(&LAST, "last"));
-        let paths = vec![Path::new("fixture"); inputs.len()];
+        let paths = vec!["fixture"; inputs.len()];
         let views = catalog.publish_native_batch(&paths, inputs).unwrap();
         let n = views.len();
         assert_eq!(views[n - 2].registration.index(), n - 2);
@@ -395,17 +393,14 @@ mod tests {
 
         let mut catalog = PluginRegistry::new();
         let missing = catalog
-            .publish_native_batch(
-                &["independent", "a"].map(Path::new),
-                vec![candidate(&INDEPENDENT, "independent"), candidate(&CYCLE_A, "a")],
-            )
+            .publish_native_batch(&["independent", "a"], vec![candidate(&INDEPENDENT, "independent"), candidate(&CYCLE_A, "a")])
             .unwrap_err();
         assert_eq!(missing.status(), Some(NC_E_NOT_FOUND));
         assert_eq!(catalog.len(), 0);
 
         let cycle = catalog
             .publish_native_batch(
-                &["independent", "a", "b"].map(Path::new),
+                &["independent", "a", "b"],
                 vec![candidate(&INDEPENDENT, "independent"), candidate(&CYCLE_A, "a"), candidate(&CYCLE_B, "b")],
             )
             .unwrap_err();
@@ -415,7 +410,7 @@ mod tests {
 
         let conflict = catalog
             .publish_native_batch(
-                &["independent", "conflict"].map(Path::new),
+                &["independent", "conflict"],
                 vec![candidate(&INDEPENDENT, "independent"), candidate(&CONFLICT, "conflict")],
             )
             .unwrap_err();
@@ -425,7 +420,7 @@ mod tests {
 
         catalog.commit_factory_plugin_registration(candidate(&INDEPENDENT, "independent")).unwrap();
         let missing = catalog
-            .publish_native_batch(&["conflict"].map(Path::new), vec![candidate(&CONFLICT_WITH_MISSING, "conflict")])
+            .publish_native_batch(&["conflict"], vec![candidate(&CONFLICT_WITH_MISSING, "conflict")])
             .unwrap_err();
         assert_eq!(missing.status(), Some(NC_E_NOT_FOUND));
         assert_eq!(catalog.len(), 1);

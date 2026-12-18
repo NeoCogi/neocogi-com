@@ -19,7 +19,7 @@ const CONFLICT_BATCH: &str = "NC_COM_PROVENANCE_CONFLICT_BATCH";
 #[test]
 fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     let library = build_library();
-    let first = library.with_file_name(format!("first-{}{}", std::process::id(), std::env::consts::DLL_SUFFIX));
+    let first = library.with_file_name(format!("première-{}{}", std::process::id(), std::env::consts::DLL_SUFFIX));
     let second = library.with_file_name(format!("second-{}{}", std::process::id(), std::env::consts::DLL_SUFFIX));
     std::fs::copy(&library, &first).unwrap();
     std::fs::copy(&library, &second).unwrap();
@@ -88,6 +88,13 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     let loaded = unsafe { raw.assume_init() };
     assert_eq!(loaded.plugin_id, id);
     assert_eq!(loaded.registration.index(), 0);
+    // Compare the raw spelling because Path equality normalizes the ./ alias.
+    let expected = first.to_str().unwrap().as_bytes();
+    assert_ne!(bytes, expected);
+    assert!(!loaded.library_path.data.is_null());
+    // SAFETY: The host pins the registered path bytes for the process lifetime.
+    let spelling = unsafe { std::slice::from_raw_parts(loaded.library_path.data, loaded.library_path.len) };
+    assert_eq!(spelling, expected);
     let mut lookup = loaded;
     // SAFETY: The empty path is a valid preflight rejection input. Every output
     // has aligned, writable storage for a complete initialized record.

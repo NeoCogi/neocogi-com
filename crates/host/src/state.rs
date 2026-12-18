@@ -59,7 +59,6 @@ impl RuntimeState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Barrier};
 
     use neocogi_com::{IUNKNOWN_INTERFACE_ID, NC_E_CLOSED, NC_E_NOT_FOUND, NcFactoryResult, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8};
@@ -133,7 +132,7 @@ mod tests {
                         prepare_factory_plugin(
                             &DESCRIPTION,
                             PluginOrigin::Dynamic {
-                                path: PathBuf::from("test-plugin"),
+                                path: "test-plugin".into(),
                                 constructors: Ok(None),
                             },
                         )
@@ -155,6 +154,6 @@ mod tests {
 
         let catalog = runtime.read_catalog();
         let (_, plugin) = catalog.find(plugin_id).unwrap();
-        assert!(matches!(&plugin.origin, PluginOrigin::Dynamic { path, .. } if path == Path::new("test-plugin")));
+        assert!(matches!(&plugin.origin, PluginOrigin::Dynamic { path, .. } if path.as_ref() == "test-plugin"));
     }
 }

@@ -14,10 +14,7 @@ pub(crate) fn plugin_info((registration, registered): (NcPluginRegistration, &Re
         version: static_utf8_view(plugin.plugin_version),
         library_path: match &registered.origin {
             PluginOrigin::Static => NcUtf8View::EMPTY,
-            PluginOrigin::Dynamic { path, .. } => {
-                let path = path.to_str().expect("registered library paths are UTF-8");
-                NcUtf8View { data: path.as_ptr(), len: path.len() }
-            }
+            PluginOrigin::Dynamic { path, .. } => NcUtf8View { data: path.as_ptr(), len: path.len() },
         },
         factory: NcFactoryInfo { interface: plugin.root_factory },
         dependencies: plugin.dependencies,

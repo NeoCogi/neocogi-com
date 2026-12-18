@@ -6,7 +6,6 @@
 //! route failures through the same host's debug registry.
 
 use core::{mem, slice, str};
-use std::path::Path;
 
 use crate::debug;
 use crate::loader::plugin_path_without_nul;
@@ -57,12 +56,12 @@ pub(crate) static HOST_API: neocogi_com::NcHostApi = neocogi_com::NcHostApi {
     persistence: &PERSISTENCE_API,
 };
 
-/// Validates a borrowed ABI UTF-8 path and returns a call-scoped `Path` view.
+/// Validates a borrowed ABI UTF-8 path and preserves the caller's exact spelling.
 ///
 /// # Safety
 /// A non-null region with a nonzero, representable byte extent must remain
 /// readable and immutable for `'a`. The returned path borrows those bytes.
-unsafe fn path_from_utf8<'a>(path: *const u8, path_len: usize) -> Result<&'a Path, NcStatus> {
+unsafe fn path_from_utf8<'a>(path: *const u8, path_len: usize) -> Result<&'a str, NcStatus> {
     // This creates a call-scoped borrowed path view; dynamic loading consumes it
     // synchronously and copies the path into the registered plugin origin.
     if path_len == 0 {
@@ -241,7 +240,7 @@ mod tests {
         let bytes = b"plugin";
         assert_eq!(unsafe { path_from_utf8(bytes.as_ptr(), isize::MAX as usize + 1) }, Err(NC_E_OUT_OF_RANGE));
         // SAFETY: These bytes are live, nonempty UTF-8.
-        assert_eq!(unsafe { path_from_utf8(bytes.as_ptr(), bytes.len()) }, Ok(Path::new("plugin")));
+        assert_eq!(unsafe { path_from_utf8(bytes.as_ptr(), bytes.len()) }, Ok("plugin"));
 
         let interior_nul = b"plugin\0suffix";
         assert_eq!(unsafe { path_from_utf8(interior_nul.as_ptr(), interior_nul.len()) }, Err(NC_E_INVALID_ARG));

@@ -27,7 +27,7 @@ pub(super) unsafe extern "C" fn inspect_plugin_library_utf8(
     };
 
     // SAFETY: The ABI caller selected this path as trusted plugin code.
-    let plugin = match unsafe { open_plugin_descriptor(path) } {
+    let plugin = match unsafe { open_plugin_descriptor(std::path::Path::new(path)) } {
         Ok(plugin) => plugin,
         Err(error) => {
             let status = error.abi_status();

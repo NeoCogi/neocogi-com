@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::vec::Vec;
-use std::path::PathBuf;
 
 use crate::descriptor::ValidatedPluginDescriptor;
 use neocogi_com::{NcPluginDependencyDescriptor, NcGuid, NcPluginRegistration, NcStatus, persistence::NcGetPersistenceConstructors};
@@ -103,7 +102,7 @@ pub(crate) enum PluginOrigin {
     /// record, including failed/repeated loads and inspection-only opens.
     Dynamic {
         /// Exact nonempty UTF-8 caller path, copied before publication.
-        path: PathBuf,
+        path: Box<str>,
         /// Lookup in the first loaded image's namespace. Its code remains pinned.
         constructors: Result<Option<NcGetPersistenceConstructors>, NcStatus>,
     },

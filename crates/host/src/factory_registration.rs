@@ -211,7 +211,7 @@ mod tests {
             prepare_factory_plugin(
                 description,
                 PluginOrigin::Dynamic {
-                    path: std::path::PathBuf::from(name),
+                    path: name.into(),
                     constructors: Ok(None),
                 },
             )
@@ -278,7 +278,12 @@ mod tests {
         let catalog = runtime.read_catalog();
         assert_eq!(catalog.len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
         assert!(!catalog.contains_plugin(overflow_id));
-        assert!(matches!(&catalog.find(id).unwrap().1.origin,
-            PluginOrigin::Dynamic { path, .. } if path == std::path::Path::new("nc.tests.capacity.moduleid0000")));
+        // The original raw view must survive catalog growth and a repeated load.
+        let current = crate::inspection::plugin_info(catalog.find(id).unwrap());
+        assert_eq!(current.library_path, first.library_path);
+        assert!(!first.library_path.data.is_null());
+        // SAFETY: This append-only runtime owns the immutable path until it drops.
+        let original = unsafe { std::slice::from_raw_parts(first.library_path.data, first.library_path.len) };
+        assert_eq!(original, b"nc.tests.capacity.moduleid0000");
     }
 }

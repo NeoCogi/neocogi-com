@@ -111,7 +111,8 @@ impl PinnedLibrary {
 ///
 /// The caller selects trusted plugin code with the documented immutable
 /// descriptor backing. Initializers and the getter obey the non-nested load rule.
-unsafe fn prepare_plugin_library(path: &Path) -> Result<RegisteredPlugin, PluginLoadError> {
+unsafe fn prepare_plugin_library(text: &str) -> Result<RegisteredPlugin, PluginLoadError> {
+    let path = Path::new(text);
     // SAFETY: The selected library promises process-lived immutable metadata and code.
     let module = unsafe { PinnedLibrary::open(path) }?;
     // SAFETY: Both lookups use the same selected image, which remains pinned.
@@ -119,7 +120,7 @@ unsafe fn prepare_plugin_library(path: &Path) -> Result<RegisteredPlugin, Plugin
     let constructors = unsafe { module.persistence_constructors() };
     Ok(RegisteredPlugin {
         descriptor,
-        origin: PluginOrigin::Dynamic { path: path.to_path_buf(), constructors },
+        origin: PluginOrigin::Dynamic { path: text.into(), constructors },
     })
 }
 

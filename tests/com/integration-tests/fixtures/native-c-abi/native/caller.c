@@ -639,7 +639,8 @@ int32_t nc_c_exercise_catalog(const NcPluginApi *api, const NcPluginDescriptor *
         records[0].registration == 0 && records[1].registration == 1 &&
         memcmp(&records[0].plugin_id, &linked->plugin_id, sizeof(NcGuid)) == 0 &&
         memcmp(&records[1].plugin_id, &dynamic_id, sizeof(NcGuid)) == 0 &&
-        records[0].library_path.len == 0 && records[1].library_path.len != 0 &&
+        records[0].library_path.len == 0 && records[1].library_path.len == path_len &&
+        records[1].library_path.data != NULL && memcmp(records[1].library_path.data, path, path_len) == 0 &&
         memcmp(&records[2], untouched, sizeof(NcPluginInfo)) == 0;
 }
 
