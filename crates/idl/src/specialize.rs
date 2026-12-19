@@ -47,6 +47,7 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
     for (index, items) in work.into_iter().enumerate() {
         for mut declaration in items {
             normalize_declaration(&mut declaration)?;
+            expansion.classify_methods(&mut declaration)?;
             expansion.lower_declaration(index, &mut declaration, 0, Descent::default(), false)?;
             expansion.modules[index].declarations.push(declaration);
         }
@@ -241,10 +242,9 @@ impl Expansion {
         }
     }
 
-    /// Lowers substituted roots. Authored nongeneric normalization is outside the quota.
+    /// Lowers already classified roots. Authored nongeneric normalization is outside the quota.
     fn lower_declaration(&mut self, target: usize, declaration: &mut Declaration, depth: usize, at: Descent, generated: bool) -> Result<(), ResolutionError> {
         let span = std::mem::replace(&mut declaration.span, SourceSpan::placeholder());
-        self.classify_methods(declaration)?;
         visit_types(declaration, &mut |ty| self.lower_type(target, ty, depth, at, generated, &span))?;
         declaration.span = span;
         Ok(())
@@ -404,8 +404,10 @@ impl Expansion {
         declaration.explicit_id = Some(identity);
         declaration.span = name.span.clone();
         declaration.parameters.clear();
-        // Materialize nested arguments even when the template does not store
-        // them. Adapters and inspection can then resolve the same closed type.
+        // Decide the method contract from the complete substitution first.
+        // Project even a stripped status result for inspection. Its presence
+        // in the cache alone does not imply the method needs value storage.
+        self.classify_methods(&mut declaration)?;
         for argument in &mut declaration.specialization.as_mut().unwrap().arguments {
             self.project_argument(target, argument, depth, at.child(), &name.span)?;
         }

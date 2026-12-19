@@ -90,6 +90,18 @@ pub(super) fn generate_supplied_value(
     })
 }
 
+/// A supplied alias binds the call lifetime for direct interface cases and
+/// for a complete method result whose success is itself a borrowing enum.
+/// Resolution admits this nested shape only as an inspection projection.
+pub(super) fn supplied_enum_borrows(graph: &Generation<'_>, declaration: &Declaration) -> bool {
+    let instance = declaration.specialization.as_ref().expect("supplied enum is specialized");
+    borrowed_enum(declaration)
+        || instance
+            .arguments
+            .iter()
+            .any(|ty| matches!(ty, IdlType::Named(name) if graph.graph.resolve_declaration(name).is_some_and(|value| borrowed_enum(value.declaration))))
+}
+
 /// Names a closed core value in metadata and callable enum syntax.
 /// Core owns the enum and its codecs. The alias adds no Rust type or impl.
 pub(super) fn supplied_enum_alias(
@@ -101,7 +113,7 @@ pub(super) fn supplied_enum_alias(
     let name = rust_ident(&declaration.name)?;
     let docs = declaration_docs(graph, declaration);
     let lifetime = syn::Lifetime::new("'__nc_borrow", proc_macro2::Span::call_site());
-    let borrowed = borrowed_enum(declaration);
+    let borrowed = supplied_enum_borrows(graph, declaration);
     let parameters = borrowed.then(|| quote! { <#lifetime> });
     let proof_parameters = borrowed.then(|| quote! { <'static> });
     // Bind the arbitrary lifetime in the proof signature. Unit cases have
@@ -169,10 +181,18 @@ pub(super) fn supplied_enum_application(
 }
 
 /// A callable enum uses lifetime-bound interface handles for borrowed fields.
+/// A projected result alias must pass that same lifetime to its success enum,
+/// including in the supplied constructor and imported type equality proofs.
 fn enum_field_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType, lifetime: &syn::Lifetime) -> Result<TokenStream, GenerateError> {
     let handle = match ty {
         IdlType::Borrowed(_) => quote! { ComRef },
         IdlType::BorrowedMut(_) => quote! { ComMut },
+        IdlType::Named(name) => {
+            let definition = resolve(graph, module, name)?;
+            let path = named_rust_type(graph, module, definition, false)?;
+            let argument = borrowed_enum(definition.declaration).then(|| quote! { <#lifetime> });
+            return Ok(quote! { #path #argument });
+        }
         _ => return owned_type(graph, module, ty),
     };
     let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = ty else {

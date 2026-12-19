@@ -148,7 +148,7 @@ pub(super) fn named_rust_path<'a>(
     }
     let supplied = match supplied_template(graph, resolved.declaration) {
         Some(supplied) => {
-            let borrowed = borrowed_enum(resolved.declaration);
+            let borrowed = value::supplied_enum_borrows(graph, resolved.declaration);
             let expected = value::supplied_enum_type(graph, module, resolved.declaration, supplied, &syn::parse_quote!('static))?;
             Some(SuppliedBinding {
                 expected,

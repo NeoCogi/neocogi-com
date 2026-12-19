@@ -359,6 +359,145 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
     assert!(String::from_utf8_lossy(&result.stdout).contains("test real_call ... ok"));
 }
 
+/// Whole and partial substitutions preserve borrowed results through imported
+/// bases. The mixed enum's specialization is reached only through a handle.
+#[test]
+fn complete_method_results_keep_borrowed_aliases_and_real_calls() {
+    let value = r#"
+        interface Item { fn number(&self) -> u32; }
+        enum Choice { Read(&Item), Own(ComArc<Item>) }
+        interface Source<T> {
+            fn get(&self, mode: u32) -> T;
+            #[scoped] fn visit(&self, mode: u32) -> T;
+        }
+        interface Parent<T>: Source<T> {}
+        interface Partial<T> {
+            fn get(&self, mode: u32) -> ComResult<T, Status>;
+            #[scoped] fn visit(&self, mode: u32) -> ComResult<T, Status>;
+        }
+        interface Mixed<T> { fn pick(&self, own: bool) -> T; }
+    "#;
+    let common = r#"
+        extern proof.value;
+        use proof.value::Item;
+        use proof.value::Choice;
+        interface Direct {
+            fn get(&self, mode: u32) -> ComResult<ComOption<&Item>, Status>;
+            #[scoped] fn visit(&self, mode: u32) -> ComResult<ComOption<&Item>, Status>;
+        }
+        struct Handle { source: ComArc<proof::value::Mixed<ComResult<Choice, Status>>> }
+    "#;
+    let partial = "interface Half: proof::value::Partial<ComOption<&Item>> {}";
+    let whole = "interface Closed: proof::value::Parent<ComResult<ComOption<&Item>, Status>> {}";
+    let resolved = graph(value, Some(&format!("{common} {partial} {whole}")));
+    let reversed = graph(value, Some(&format!("{common} {whole} {partial}")));
+    let module = resolved.module("proof.service").unwrap();
+    assert_eq!(
+        module.declaration_identities(),
+        reversed.module("proof.service").unwrap().declaration_identities()
+    );
+    let mut paths = RustModulePaths::default();
+    paths.insert("proof.value", "result_consumer::value").unwrap();
+    paths.insert("proof.service", "result_consumer::service").unwrap();
+    let mut calls = r#"
+        extern crate self as result_consumer;
+        pub mod value;
+        pub mod service;
+        use neocogi_com_sdk::{com_object, ComArc, ComOption, ComRef, ComResult, NcStatus, NC_E_BUSY};
+
+        #[com_object(value::Item)] struct Number;
+        impl value::Item for Number { fn number(&self) -> u32 { 37 } }
+        type Reply<'a> = ComResult<ComOption<ComRef<'a, value::ItemAbi>>, NcStatus>;
+        #[com_object(interfaces(service::Closed, service::Direct, service::Half, service::$Mixed), persist = false)]
+        struct Provider(ComArc<value::ItemAbi>);
+        impl Provider {
+            fn reply(&self, mode: u32) -> Reply<'_> {
+                match mode {
+                    0 => ComResult::Ok(ComOption::None),
+                    1 => ComResult::Ok(ComOption::Some(self.0.as_com_ref())),
+                    _ => ComResult::Err(NC_E_BUSY),
+                }
+            }
+        }
+        impl service::Half for Provider {}
+        impl service::Closed for Provider {}
+        impl service::$Parent for Provider {}
+        macro_rules! provide {
+            ($contract:path) => {
+                impl $contract for Provider {
+                    fn get(&self, mode: u32) -> Reply<'_> { self.reply(mode) }
+                    fn visit<R>(&self, mode: u32, callback: impl for<'a> FnOnce(Reply<'a>) -> R) -> R {
+                        callback(self.reply(mode))
+                    }
+                }
+            }
+        }
+        provide!(service::Direct);
+        provide!(service::$Partial);
+        provide!(service::$Source);
+        impl service::$Mixed for Provider {
+            fn pick(&self, own: bool) -> ComResult<value::Choice<'_>, NcStatus> {
+                ComResult::Ok(if own { value::Choice::Own(self.0.clone()) } else { value::Choice::Read(self.0.as_com_ref()) })
+            }
+        }
+        #[test] fn real_calls() {
+            use neocogi_com_sdk::idl_metadata::{MethodType, TypeShape, ValueType};
+            let root = ComArc::<service::ClosedAbi>::new(Provider(ComArc::new(Number)));
+            macro_rules! call {
+                ($marker:ident) => {{
+                    let view = root.query::<service::$marker>().unwrap();
+                    assert!(matches!(view.get(0), ComResult::Ok(ComOption::None)));
+                    assert!(matches!(view.get(1), ComResult::Ok(ComOption::Some(item)) if item.number() == 37));
+                    assert!(matches!(view.get(2), ComResult::Err(NC_E_BUSY)));
+                    for (mode, expected) in [(0, ComResult::Ok(0)), (1, ComResult::Ok(37)), (2, ComResult::Err(NC_E_BUSY))] {
+                        let actual = service::$marker::with_visit(view.as_com_ref(), mode, |result| {
+                            assert_ne!(mode, 2);
+                            match result { ComOption::Some(item) => item.number(), ComOption::None => 0 }
+                        });
+                        assert_eq!(actual, expected);
+                    }
+                }};
+            }
+            call!(DirectAbi);
+            call!($PartialAbi);
+            call!($SourceAbi);
+            let handle = service::Handle { source: root.query().unwrap() };
+            assert!(matches!(handle.source.pick(false), ComResult::Ok(value::Choice::Read(item)) if item.number() == 37));
+            assert!(matches!(handle.source.pick(true), ComResult::Ok(value::Choice::Own(item)) if item.number() == 37));
+            let interface = service::ClosedAbi::IDL_INTERFACE;
+            let [get, visit] = interface.methods else { panic!("two inherited methods") };
+            assert!(get.fallible && visit.fallible);
+            let MethodType::TaggedBorrowResult(ValueType::Named(payload)) = get.returns else { panic!("option") };
+            assert!(matches!(visit.returns, MethodType::ScopedTaggedBorrow(ValueType::Named(v)) if v.id == payload.id));
+            let outer = interface.values.iter().find(|v| v.qualified_name.contains("ComResultInstance")).unwrap();
+            assert!(outer.inline_schema.is_none());
+            assert!(interface.value(payload.id).unwrap().inline_schema.is_none());
+            let TypeShape::Enum(cases) = outer.shape else { panic!("result") };
+            assert!(matches!(cases[0].fields[0].ty, ValueType::Named(v) if v.id == payload.id && v.abi_signature == payload.abi_signature));
+        }
+    "#
+    .to_owned();
+    for name in ["Partial", "Parent", "Source", "Mixed"] {
+        let closed = module
+            .declarations()
+            .iter()
+            .find(|decl| {
+                decl.specialization
+                    .as_ref()
+                    .is_some_and(|instance| instance.template.segments.last().unwrap() == name)
+            })
+            .unwrap();
+        calls = calls.replace(&format!("${name}"), &closed.name);
+    }
+    let bindings = |name| generate_rust_with_paths(&resolved, name, &paths).unwrap();
+    super::name_ownership_tests::run_consumers_with_files(
+        Consumer::new("result-consumer"),
+        [("closed method results".into(), calls)],
+        &[("src/value.rs", &bindings("proof.value")), ("src/service.rs", &bindings("proof.service"))],
+        &["real_calls"],
+    );
+}
+
 /// A selected generated type must prove its Rust projection even when its
 /// native value identity independently matches the resolved module.
 #[test]

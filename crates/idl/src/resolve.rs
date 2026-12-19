@@ -854,6 +854,111 @@ fn connect_externals_and_imports(entries: &mut [ModuleEntry]) -> Result<(), Reso
     Ok(())
 }
 
+/// Selects the authored declaration for a concrete application by its bound
+/// key. The local projection can live in a different module.
+fn source_template<'a>(instance: &crate::Specialization, entries: &'a [ModuleEntry]) -> &'a Declaration {
+    let key = instance.template.binding.declaration().expect("bound specialization");
+    let templates = &entries[key.module].module.templates;
+    &templates[crate::declaration_index(templates, &key.name).expect("bound template")]
+}
+
+/// Finds inspection projections of status wrappers removed from complete
+/// result parameters. The bound template position identifies the argument,
+/// including when an imported or inherited base supplied the method. Only a
+/// closed method that selected a borrowed enum as its success qualifies.
+fn borrowed_result_projections<'a>(entry: &'a ModuleEntry, entries: &[ModuleEntry]) -> BTreeSet<(usize, &'a str)> {
+    let mut projections = BTreeSet::new();
+    for declaration in &entry.module.declarations {
+        let (DeclarationKind::Interface(closed), Some(instance)) = (&declaration.kind, &declaration.specialization) else {
+            continue;
+        };
+        let template = source_template(instance, entries);
+        let DeclarationKind::Interface(open) = &template.kind else { unreachable!() };
+        for (source, method) in open.methods.iter().zip(&closed.methods) {
+            if !method.is_fallible() || !matches!(method.return_passing(), Some(ReturnPassing::TaggedBorrow { .. })) {
+                continue;
+            }
+            let IdlType::Named(parameter) = &source.output else { continue };
+            let Binding::Parameter { position } = parameter.binding else { continue };
+            let IdlType::Named(result) = &instance.arguments[position as usize] else {
+                unreachable!()
+            };
+            let projection = result.binding.projection().expect("projected status result");
+            projections.insert((projection.module, projection.name.as_str()));
+        }
+    }
+    projections
+}
+
+/// Returns the first named leaf beneath unary constructors. Another named
+/// application checks its own arguments in its own template's binding scope.
+fn argument_name(mut ty: &IdlType) -> Option<&NamedType> {
+    loop {
+        match ty {
+            IdlType::Named(name) => return Some(name),
+            IdlType::ComArc(value)
+            | IdlType::ComWeak(value)
+            | IdlType::ComBox(value)
+            | IdlType::Borrowed(value)
+            | IdlType::BorrowedMut(value)
+            | IdlType::Vector(value)
+            | IdlType::UnsizedSlice(value)
+            | IdlType::Slice(value)
+            | IdlType::OutputSlice(value)
+            | IdlType::Array { element: value, .. } => ty = value,
+            IdlType::Unit | IdlType::Scalar(_) | IdlType::String => return None,
+        }
+    }
+}
+
+/// An interface can pass a complete result through another closed contract.
+/// Track the bound ordinals it actually uses, so another interface's valid
+/// projection cannot silently admit an unused parameter of the same type.
+fn interface_argument_uses(template: &Declaration) -> BTreeSet<usize> {
+    use crate::specialize::TypeRoot;
+    fn visit(name: &NamedType, positions: &mut BTreeSet<usize>) {
+        if let Binding::Parameter { position } = name.binding {
+            positions.insert(position as usize);
+        }
+        for child in name.arguments.iter().filter_map(argument_name) {
+            visit(child, positions);
+        }
+    }
+    let mut positions = BTreeSet::new();
+    crate::specialize::inspect_types(template, &mut |root| {
+        let name = match root {
+            TypeRoot::Type(ty) => argument_name(ty),
+            TypeRoot::Base(name) => Some(name),
+        };
+        if let Some(name) = name {
+            visit(name, &mut positions);
+        }
+    });
+    positions
+}
+
+/// Only a whole interface parameter used by the contract may carry a
+/// result-only projection. Fields, nested applications and method slots
+/// independently validate their own concrete uses after substitution.
+fn invalid_result_argument(instance: &crate::Specialization, entries: &[ModuleEntry], results: &BTreeSet<(usize, &str)>) -> bool {
+    if results.is_empty() {
+        return false;
+    }
+    let mut uses = None;
+    for (index, argument) in instance.arguments.iter().enumerate() {
+        let Some(key) = argument_name(argument).and_then(|name| name.binding.projection()) else {
+            continue;
+        };
+        if results.contains(&(key.module, key.name.as_str())) {
+            let used = uses.get_or_insert_with(|| interface_argument_uses(source_template(instance, entries)));
+            if !matches!(argument, IdlType::Named(_)) || !used.contains(&index) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Validates declaration-specific ABI positions and referenced kinds.
 fn validate_module(
     index: usize,
@@ -863,14 +968,24 @@ fn validate_module(
     borrow_values: &BTreeSet<&str>,
 ) -> Result<(), ResolutionError> {
     let entry = &entries[index];
+    let result_projections = borrowed_result_projections(entry, entries);
     let mut diagnostics = Vec::new();
     for declaration in &entry.module.declarations {
+        // The wrapper itself has no stored fields. Each use of this same
+        // projection in a real field, phantom argument or other method slot
+        // still passes through the ordinary checks at its own source span.
+        if result_projections.contains(&(index, declaration.name.as_str())) {
+            continue;
+        }
         if let Some(specialization) = &declaration.specialization {
-            if !matches!(declaration.kind, DeclarationKind::Interface(_))
-                && specialization.arguments.iter().enumerate().any(|(index, argument)| {
+            let invalid = if matches!(declaration.kind, DeclarationKind::Interface(_)) {
+                invalid_result_argument(specialization, entries, &result_projections)
+            } else {
+                specialization.arguments.iter().enumerate().any(|(index, argument)| {
                     reaches_interface_borrow(argument, entries, borrow_values) && !is_direct_borrow_argument(specialization, index, argument, entries)
                 })
-            {
+            };
+            if invalid {
                 let name = crate::type_display::application(specialization, None, true);
                 diagnostics.push(
                     Diagnostic::new("EIDL060", format!("{name} requires an owned field type argument"))
@@ -933,7 +1048,7 @@ fn validate_module(
                 collect_diagnostics(&mut diagnostics, validate_interface_bases(interface, entries, &declaration.name));
                 collect_diagnostics(
                     &mut diagnostics,
-                    validate_methods(interface, entries, values, values_with_empty_arrays, declaration),
+                    validate_methods(interface, entries, values, values_with_empty_arrays, borrow_values, declaration),
                 );
             }
         }
@@ -1462,6 +1577,7 @@ fn validate_methods(
     entries: &[ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
+    borrow_values: &BTreeSet<&str>,
     declaration: &Declaration,
 ) -> Result<(), ResolutionError> {
     let mut diagnostics = Vec::new();
@@ -1476,6 +1592,7 @@ fn validate_methods(
                     entries,
                     values,
                     values_with_empty_arrays,
+                    borrow_values,
                     &format!("{owner}::{} parameter {}", method.name, parameter.name),
                 ),
             );
@@ -1599,9 +1716,7 @@ fn is_direct_borrow_argument(specialization: &crate::Specialization, index: usiz
     if !matches!(argument, IdlType::Borrowed(_) | IdlType::BorrowedMut(_)) {
         return false;
     }
-    let key = specialization.template.binding.declaration().expect("bound specialization");
-    let templates = &entries[key.module].module.templates;
-    let template = &templates[crate::declaration_index(templates, &key.name).expect("bound template")];
+    let template = source_template(specialization, entries);
     matches!(&template.kind, DeclarationKind::Enum(enumeration) if enumeration.variants.iter().any(|variant|
         matches!(&variant.fields, VariantFields::Tuple(fields)
             if matches!(fields.as_slice(), [IdlType::Named(name)]
@@ -1997,6 +2112,7 @@ fn validate_parameter(
     entries: &[ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
+    borrow_values: &BTreeSet<&str>,
     context: &str,
 ) -> Result<(), ResolutionError> {
     let ty = &parameter.ty;
@@ -2009,18 +2125,13 @@ fn validate_parameter(
         }
         Some(ParameterPassing::SharedBorrow | ParameterPassing::BorrowedText) => Ok(()),
         Some(ParameterPassing::BorrowedValue) => {
-            if let IdlType::Named(name) = payload {
-                if let Ok(symbol) = resolve_named(name, entries) {
-                    let declaration = &entries[symbol.module].module.declarations[symbol.declaration];
-                    if borrowed_enum(declaration) {
-                        return Err(source_error(
-                            "EIDL061",
-                            span,
-                            format!("{context} must pass an enum with an interface borrow by value"),
-                            "extra reference to a borrowed enum",
-                        ));
-                    }
-                }
+            if reaches_interface_borrow(payload, entries, borrow_values) {
+                return Err(source_error(
+                    "EIDL061",
+                    span,
+                    format!("{context} must pass an enum with an interface borrow by value"),
+                    "extra reference to a borrowed enum",
+                ));
             }
             if contains_boxed_owner(payload, entries, values) {
                 return Err(boxed_field_in_wire(context, span));
@@ -2933,20 +3044,7 @@ fn u32_len(value: usize, module: &str, field: &str) -> Result<u32, ResolutionErr
 
 /// Returns the most precise named-type range nested inside an ABI type.
 fn type_span(ty: &IdlType) -> Option<&SourceSpan> {
-    match ty {
-        IdlType::Named(name) => Some(&name.span),
-        IdlType::ComArc(value)
-        | IdlType::ComWeak(value)
-        | IdlType::ComBox(value)
-        | IdlType::Borrowed(value)
-        | IdlType::BorrowedMut(value)
-        | IdlType::Vector(value)
-        | IdlType::UnsizedSlice(value)
-        | IdlType::Slice(value)
-        | IdlType::OutputSlice(value)
-        | IdlType::Array { element: value, .. } => type_span(value),
-        IdlType::Unit | IdlType::Scalar(_) | IdlType::String => None,
-    }
+    argument_name(ty).map(|name| &name.span)
 }
 
 /// Constructs one source-local semantic error.

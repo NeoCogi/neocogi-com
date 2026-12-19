@@ -644,7 +644,7 @@ fn supplied_enum_schema(graph: &Generation<'_>, module: &ResolvedModule, declara
     let Some(supplied) = supplied_template(graph, declaration) else {
         return Ok(quote! { ::core::option::Option::None });
     };
-    if borrowed_enum(declaration) {
+    if value::supplied_enum_borrows(graph, declaration) {
         return Ok(quote! { ::core::option::Option::None });
     }
     let instance = declaration.specialization.as_ref().expect("supplied enum is specialized");

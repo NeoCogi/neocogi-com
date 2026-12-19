@@ -342,6 +342,13 @@ physical view.
 An open interface template checks the result shape even when unused. A
 bound parameter can supply the complete result or a sole tuple field after
 substitution. The closed method checks the selected interfaces and access.
+For example, `ISource<T>` with `fn get(&self) -> T;` accepts
+`ISource<ComResult<ComOption<&IItem>, Status>>` with the same result rules
+as a direct declaration. This also works with `#[scoped]`. Inspection
+retains the complete argument and its declaration identity. Its Rust alias
+binds the borrow lifetime and has no inline storage schema. Each actual use
+is checked independently. A field or phantom value argument still cannot
+store that borrowed result.
 Receiver-bound and scoped borrowed results can accompany boxed inputs. The
 receiver borrow bounds use of an ordinary result. The actual borrow source keeps the
 target live and supplies the signed access and threading permissions for that

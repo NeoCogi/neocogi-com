@@ -374,6 +374,44 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
     assert_eq!(interface.methods[0].parameters[0].passing(), Some(ParameterPassing::OutputBuffer));
 }
 
+/// A cached result projection grants no permission to use that type as
+/// storage, even when the value template never materializes its parameter.
+#[test]
+fn whole_result_projection_does_not_license_value_uses() {
+    let result = "ComResult<ComOption<&IItem>, Status>";
+    let source = format!("interface IClosed: ISource<{result}> {{}}");
+    for invalid in [
+        format!("struct Invalid {{ field: {result} }}"),
+        format!("struct Invalid {{ field: Phantom<{result}> }}"),
+        format!("enum Invalid {{ Wrapped({result}) }}"),
+        format!("interface IUnused<T> {{}} interface Invalid: IUnused<{result}> {{}}"),
+        format!("interface IUnused<T> {{}} interface Invalid: IUnused<Vec<{result}>> {{}}"),
+        format!("interface IExtra<V, T> {{ fn get(&self) -> V; }} interface Invalid: IExtra<{result}, {result}> {{}}"),
+    ] {
+        for (uses, line) in [(format!("{source}\n{invalid}"), 5), (format!("{invalid}\n{source}"), 4)] {
+            let text = format!("interface IItem {{}}\ninterface ISource<T> {{ fn get(&self) -> T; }}\nstruct Phantom<T> {{ n: u32 }}\n{uses}");
+            let Err(ModuleGraphError::Resolution(error)) = resolve(&text) else {
+                panic!("{text}")
+            };
+            assert!(!error.diagnostics.is_empty());
+            for diagnostic in &error.diagnostics {
+                assert_eq!(diagnostic.code, "EIDL060", "{text}: {error}");
+                assert_eq!(diagnostic.labels[0].span.start().line, line, "{text}: {error}");
+                assert!(diagnostic.message.contains("requires an owned field"), "{text}: {error}");
+            }
+        }
+    }
+    for misuse in [
+        "fn take(&self, value: T);",
+        "fn take(&self, value: &T);",
+        "fn wrapped(&self) -> ComOption<T>;",
+        "fn twice(&self) -> ComResult<T, Status>;",
+    ] {
+        let text = format!("interface IItem {{}} interface ISource<T> {{ fn get(&self) -> T; {misuse} }} {source}");
+        assert!(resolve(&text).is_err(), "{text}");
+    }
+}
+
 /// A generic value specialization follows the same field ownership checks
 /// whether the enum comes from the prelude or the application.
 #[test]
