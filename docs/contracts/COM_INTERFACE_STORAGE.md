@@ -178,8 +178,7 @@ access checks. A detected refusal in a plain thunk terminates the call
 without returning. Where refusal is possible, declare a bundled outer
 `ComResult<T, Status>`. The provider writes the normalized refusal into
 the error arm, keeps every output count zero and drops transferred boxes
-still in its custody. A `#[scoped]` refusal instead returns a negative
-native status with no callback. Stack-backed codecs check for reentrancy
+still in its custody. Stack-backed codecs check for reentrancy
 before forming a mutable reference. Their ordinary fallible slots deliver
 `Err(NC_E_BUSY)` through the result pointer.
 
@@ -206,7 +205,7 @@ stateDiagram-v2
 Promotion from a shared weak acquires a strong reference before inspecting an
 exact interface. It releases that reference on lookup failure. A boxed owner
 is the only persistent authority over its allocation and can instead issue
-scoped or receiver-bound borrows. Both headers select the implementation's exact
+borrows for calls or receiver-bound results. Both headers select the implementation's exact
 tables and cleanup through the same four-word metadata format. The declared
 ABI position establishes which header the native pointer refers to.
 

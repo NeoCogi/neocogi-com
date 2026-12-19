@@ -30,16 +30,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             source.push_str("interface IReceiverBorrow {{ fn pick(&self, other: &IValue) -> ComOption<&IValue>; fn local(&self, owned: ComBox<IValue>) -> ComOption<&IValue>; }}");
             let module=neocogi_idl::parse_module(std::path::Path::new("nc/tests/exclusive_com.ncidl"),&source).unwrap();
             let graph=neocogi_idl::resolve_modules(vec![module]).unwrap();
-            let mut rust=neocogi_idl::generate_rust(&graph,"nc.tests.exclusive_com").unwrap();
-            let resolved=graph.module("nc.tests.exclusive_com").unwrap();
-            let neocogi_idl::DeclarationKind::Interface(contract)=&resolved.declaration_model("ISameAllocationBorrow").unwrap().kind else {{
-                panic!("shared view interface expected");
-            }};
-            let neocogi_idl::IdlType::Named(view)=&contract.methods[0].output else {{
-                panic!("closed shared view enum expected");
-            }};
-            let id=resolved.declaration(view.segments.last().unwrap()).unwrap().id;
-            rust.push_str(&format!("type SharedViewWire = __nc_idl_type_definition_0_{{}}_wire;\n", id.to_string().replace('-', "")));
+            let rust=neocogi_idl::generate_rust(&graph,"nc.tests.exclusive_com").unwrap();
             std::fs::write(out.join("boxed.rs"),rust).unwrap();
         }}
     "#
@@ -97,20 +88,16 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             });
             child.set(4);
         }
-        fn shared_callback_worker(
-            implementation: &super::ComBox<super::boxed::IContainerAbi>,
-            input: super::ComBox<super::boxed::IValueAbi>,
-        ) {
-            let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
-                std::thread::scope(|inner| inner.spawn(move || optional(borrow).unwrap().value()).join().unwrap())
-            });
+        fn shared_child_worker(owner: &super::ComBox<super::boxed::IContainerAbi>) {
+            let child = optional(owner.child()).unwrap();
+            std::thread::scope(|scope| scope.spawn(move || child.value()).join().unwrap());
         }
         fn valid_swap(a: &mut super::ComArc<IDerivedAbi>, b: &mut super::ComArc<IDerivedAbi>) { std::mem::swap(a,b); }
         fn inherited_borrow_source(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveChildAbi>) {
             let read = optional(borrow.child_read()).unwrap();
             let _ = read.value();
             let _ = borrow.reset();
-            let _ = super::boxed::IExclusiveChildAbi::with_child_visit(borrow.as_com_mut(), |child| optional(child).unwrap().set(3));
+            optional(borrow.child_mut()).unwrap().set(3);
             let _ = borrow.child_read();
         }
         fn shared<T: ?Sized+Send+Sync>() {}
@@ -145,9 +132,10 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
 
     // Both calls release their reservation at return. Only the explicit reborrow preserves the named ComMut.
     let reborrow = r#"
-        fn reuse(relay: super::ComRef<'_, super::boxed::IMutableRelayAbi>, mut input: super::ComMut<'_, super::boxed::IValueAbi>) {
-            let _ = super::boxed::IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| optional(view).unwrap().value());
+        fn reuse(inspector: super::ComRef<'_, super::boxed::IContainerInspectorAbi>, mut input: super::ComMut<'_, super::boxed::IValueAbi>) {
+            let view = optional(inspector.inspect_container(input.as_com_mut())).unwrap();
             let _ = input.value();
+            let _ = view.child();
         }
     "#;
     let accepted = check(reborrow);
@@ -159,82 +147,6 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         "{error}"
     );
 
-    // A normal return from the implementation must yield the continuation's result.
-    // No public status can substitute for R, and the FnOnce value moves on call.
-    for (implementation, diagnostic) in [
-        ("neocogi_com_sdk::NC_OK", "E0308"),
-        (
-            "let _ = deliver(neocogi_com_sdk::ComOption::None); deliver(neocogi_com_sdk::ComOption::None)",
-            "E0382",
-        ),
-    ] {
-        let body = format!(
-            r#"
-            struct InvalidImplementation;
-            impl super::boxed::ISameAllocationBorrow for InvalidImplementation {{
-                fn shared_view<R>(&self, deliver: impl for<'a> FnOnce(neocogi_com_sdk::ComOption<super::ComRef<'a, super::boxed::ISharedReadAbi>>) -> R) -> R {{
-                    {implementation}
-                }}
-            }}
-        "#
-        );
-        let output = check(&body);
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && error.contains(diagnostic), "{implementation}: {error}");
-    }
-    if String::from_utf8_lossy(&version.stdout).contains("nightly") {
-        let src = project.path().join("src/main.rs");
-        fs::write(
-            &src,
-            r#"
-            #![feature(min_specialization)]
-            use neocogi_com_sdk::{ComArc, ComRef, NcStatus, NC_OK, com_object};
-            include!(concat!(env!("OUT_DIR"),"/boxed.rs"));
-            trait Other<R> { fn other() -> Option<R>; }
-            impl<R> Other<R> for () { default fn other() -> Option<R> { None } }
-            impl Other<NcStatus> for () { fn other() -> Option<NcStatus> { Some(NC_OK) } }
-            #[com_object(ISameAllocationBorrow)]
-            struct Implementation;
-            impl ISameAllocationBorrow for Implementation {
-                fn shared_view<R>(&self, deliver: impl for<'a> FnOnce(neocogi_com_sdk::ComOption<ComRef<'a, ISharedReadAbi>>) -> R) -> R {
-                    match <() as Other<R>>::other() { Some(other) => other, None => deliver(neocogi_com_sdk::ComOption::None) }
-                }
-            }
-            fn main() {
-                let implementation = ComArc::<ISameAllocationBorrowAbi>::new(Implementation);
-                let raw = implementation.as_raw();
-                unsafe extern "C" fn observed(context: *mut core::ffi::c_void, pair: SharedViewWire) {
-                    assert_eq!(pair.tag, 0);
-                    unsafe { *context.cast::<usize>() += 1 };
-                }
-                let mut called = 0usize;
-                // Inspect the genuine thunk using an initialized counter, so a regression
-                // to a forgeable public status gives an ordinary assertion failure.
-                assert_eq!(unsafe { ((*raw.vtable).shared_view)(raw.object, core::ptr::from_mut(&mut called).cast(), observed) }, NC_OK);
-                assert_eq!(called, 1);
-            }
-        "#,
-        )
-        .unwrap();
-        // The preceding probe intentionally left the temporary library uncompilable.
-        // This binary uses the same generated sources directly.
-        fs::write(project.path().join("src/lib.rs"), "").unwrap();
-        let output = Command::new(env!("CARGO"))
-            .args(["run", "--offline", "--quiet", "--manifest-path"])
-            .arg(project.path().join("Cargo.toml"))
-            .env(
-                "CARGO_TARGET_DIR",
-                std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| facade.join("../../target").into_os_string()),
-            )
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "nightly scoped completion: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        fs::remove_file(src).unwrap();
-    }
     for (label, body) in [
         (
             "owner/borrow",
@@ -305,9 +217,14 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0505",
         ),
         (
-            "a scoped call reserves its mutable argument while returning a borrow of a different object",
-            "fn read(inspector: &super::ComArc<super::boxed::IContainerInspectorAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) { let _ = super::boxed::IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |_| input.value()); }",
-            "E0502",
+            "a borrowed child prevents replacement even when its receiver is local",
+            "fn replace(owner: &mut super::ComBox<super::boxed::ICellOwnerAbi>, replacement: super::ComBox<super::boxed::ITransferCellAbi>) { let child = optional(owner.child_mut()).unwrap(); owner.replace(replacement); let _ = child.value(); }",
+            "E0499",
+        ),
+        (
+            "a mutable child cannot leave the lifetime of its owner",
+            "fn detach(owner: &mut super::ComBox<super::boxed::ICellOwnerAbi>) { let mut child = optional(owner.child_mut()).unwrap(); std::thread::spawn(move || child.set(7)); }",
+            "E0521",
         ),
         (
             "remaining shared child prevents a writer",
@@ -420,62 +337,6 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && error.contains("E0515"), "{error}");
 
-    let output = check(
-        "fn escape(implementation: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
-            let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| borrow);
-         }",
-    );
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
-
-    // Only the enclosing worker scope differs from the successful shared callback probe.
-    let output = check(
-        r#"
-        fn escape(
-            implementation: &super::ComBox<super::boxed::IContainerAbi>,
-            input: super::ComBox<super::boxed::IValueAbi>,
-        ) {
-            std::thread::scope(|outer| {
-                let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
-                    outer.spawn(move || optional(borrow).unwrap().value()).join().unwrap()
-                });
-            });
-        }
-        "#,
-    );
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success() && error.contains("error[E0521]") && error.contains("outer.spawn(move || optional(borrow).unwrap().value())"),
-        "{error}"
-    );
-
-    // scoped_mutable_result_holds_field_guard_through_joined_worker in exclusive_com.rs
-    // joins a worker in a scope created inside this callback.
-    let output = check(
-        r#"
-        fn escape(implementation: &super::ComArc<super::boxed::IGuardedCellAbi>) {
-            std::thread::scope(|scope| {
-                let _ = super::boxed::IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| {
-                    scope.spawn(move || optional(borrow).unwrap().set(7)).join().unwrap()
-                });
-            });
-        }
-        "#,
-    );
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success() && error.contains("error[E0521]") && error.contains("scope.spawn(move || optional(borrow).unwrap().set(7))"),
-        "{error}"
-    );
-
-    let output = check(
-        "fn escape(implementation: &super::ComArc<super::boxed::IGuardedCellAbi>) {
-            let _ = super::boxed::IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| borrow);
-         }",
-    );
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
-
     for (body, diagnostic, expression) in [
         (
             r#"
@@ -500,12 +361,14 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             r#"
-            fn escape(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveChildAbi>) {
-                let _ = super::boxed::IExclusiveChildAbi::with_child_visit(borrow.as_com_mut(), |child| child);
+            fn conflict(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveChildAbi>) {
+                let mut child = optional(borrow.child_mut()).unwrap();
+                borrow.reset();
+                child.set(7);
             }
             "#,
-            "lifetime may not live long enough",
-            "|child| child",
+            "error[E0499]",
+            "borrow.reset();",
         ),
     ] {
         let output = check(body);
@@ -572,11 +435,12 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         );
     }
 
-    // The returned ordinary child reborrows the scoped container and cannot leave the callback.
+    // A nested child borrows the local view of the container.
     let escaped = check(
         r#"
         fn escape<'a>(inspector: &'a super::ComArc<super::boxed::IContainerInspectorAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) -> super::ComRef<'a, super::boxed::IValueAbi> {
-            super::boxed::IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |container| optional(optional(container).unwrap().child()).unwrap())
+            let container = optional(inspector.inspect_container(input.as_com_mut())).unwrap();
+            optional(container.child()).unwrap()
         }
     "#,
     );

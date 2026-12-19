@@ -970,7 +970,6 @@ fn interface_plan(
         requires_exclusive: ancestry.iter().any(|projection| projection.requires_exclusive),
         bases,
         inherited_projections: ancestry.iter().filter_map(|row| row.parent).collect(),
-        scoped_prefixes: interface_metadata::scoped_prefixes(graph, module, declaration)?,
         methods,
     };
     Ok(plan)

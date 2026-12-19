@@ -52,23 +52,6 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
             expansion.modules[index].declarations.push(declaration);
         }
     }
-    let declarations = expansion
-        .modules
-        .iter()
-        .enumerate()
-        .flat_map(|(index, module)| {
-            module
-                .declarations
-                .iter()
-                .chain(&module.templates)
-                .map(move |declaration| ((index, declaration.name.as_str()), declaration))
-        })
-        .collect::<HashMap<_, _>>();
-    for module in &expansion.modules {
-        for template in &module.templates {
-            validate_scoped_template_methods(template, &declarations, &expansion.modules)?;
-        }
-    }
     // Template names do not denote runtime interfaces. Closed references have
     // already become local declarations, so their source imports are consumed.
     for index in 0..expansion.modules.len() {
@@ -118,64 +101,17 @@ struct Instance {
     span: SourceSpan,
 }
 
-/// Only the bound language declaration in method-result position carries call
-/// status. Identically named local types and all nested occurrences stay data.
-fn status_result<'a>(ty: &'a IdlType, modules: &[Module]) -> Option<&'a IdlType> {
+/// Takes the success type from a bundled method-root status result before
+/// expanding stored values. The caller replaces the entire application with
+/// this type. Local look-alikes and nested results remain intact.
+fn take_status_result(ty: &mut IdlType, modules: &[Module]) -> Option<IdlType> {
     let IdlType::Named(name) = ty else { return None };
-    let [value, IdlType::Scalar(crate::ScalarType::Status)] = name.arguments.as_slice() else {
+    let [_, IdlType::Scalar(crate::ScalarType::Status)] = name.arguments.as_slice() else {
         return None;
     };
     let key = name.binding.declaration()?;
     let supplied = crate::standard::supplied_template(&modules[key.module].name, &key.name)?;
-    (supplied.schema == neocogi_com::NcInlineEnumSchema::Result).then_some(value)
-}
-
-/// Rejects impossible scoped callback result shapes while leaving target checking
-/// and parameter-dependent shapes to the closed method validator.
-fn validate_scoped_template_methods(
-    declaration: &Declaration,
-    declarations: &HashMap<(usize, &str), &Declaration>,
-    modules: &[Module],
-) -> Result<(), ResolutionError> {
-    let DeclarationKind::Interface(interface) = &declaration.kind else {
-        return Ok(());
-    };
-    let is_parameter = |ty: &IdlType| matches!(ty, IdlType::Named(name) if matches!(name.binding, Binding::Parameter { .. }));
-    let possible_borrow = |ty: &IdlType| {
-        is_parameter(ty)
-            || matches!(ty, IdlType::Borrowed(target) | IdlType::BorrowedMut(target)
-            if !matches!(target.as_ref(), IdlType::UnsizedSlice(_)))
-    };
-    let enum_application = |ty: &IdlType| {
-        let IdlType::Named(name) = ty else { return false };
-        let Some(key) = name.binding.declaration() else { return false };
-        let Some(template) = declarations.get(&(key.module, key.name.as_str())) else {
-            return false;
-        };
-        let DeclarationKind::Enum(enumeration) = &template.kind else { return false };
-        let cases = enumeration.variants.iter().filter_map(|variant| {
-            let VariantFields::Tuple(fields) = &variant.fields else { return None };
-            let [field] = fields.as_slice() else { return None };
-            if let IdlType::Named(parameter) = field {
-                if let Binding::Parameter { position } = parameter.binding {
-                    return name.arguments.get(position as usize);
-                }
-            }
-            Some(field)
-        });
-        cases.clone().any(possible_borrow) && !cases.into_iter().any(|field| matches!(field, IdlType::ComArc(_)))
-    };
-    for method in interface.methods.iter().filter(|method| method.is_scoped()) {
-        let possible = match status_result(&method.output, modules) {
-            Some(output) => possible_borrow(output) || enum_application(output),
-            None => is_parameter(&method.output) || enum_application(&method.output),
-        };
-        if !possible {
-            let context = format!("{}::{} result", declaration.name, method.name);
-            return Err(crate::resolve::scoped_result_shape_error(method, &context));
-        }
-    }
-    Ok(())
+    (supplied.schema == neocogi_com::NcInlineEnumSchema::Result).then(|| name.arguments.remove(0))
 }
 
 impl Expansion {
@@ -261,9 +197,8 @@ impl Expansion {
             }
             // Resolve after substitution, before expanding value templates. A
             // success can carry an exclusive owner or a borrow with no stored wire.
-            if status_result(&method.output, &self.modules).is_some() {
-                let IdlType::Named(name) = &mut method.output else { unreachable!() };
-                method.output = name.arguments.remove(0);
+            if let Some(success) = take_status_result(&mut method.output, &self.modules) {
+                method.output = success;
                 method.fallible = true;
             }
             let ty = &method.output;

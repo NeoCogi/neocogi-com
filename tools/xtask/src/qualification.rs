@@ -162,7 +162,7 @@ fn floor_semantics(runner: &Runner) -> Result<()> {
         (
             "neocogi-com-tests",
             "exclusive_com",
-            vec![abi_sentinel("exclusive_com"), "scoped_mutable_result_holds_field_guard_through_joined_worker"],
+            vec![abi_sentinel("exclusive_com"), "mutable_child_borrow_lasts_through_joined_worker"],
         ),
     ];
     // This SDK-local regression needs unwinding enabled to distinguish a caught

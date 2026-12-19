@@ -304,16 +304,10 @@ pub enum MethodType {
     BorrowedInterfaceResult(NcGuid),
     /// Exclusive target borrow tied to the receiver borrow.
     MutableBorrowedInterfaceResult(NcGuid),
-    /// A shared reference delivered inside a scoped status result.
-    ScopedBorrowedInterfaceResult(NcGuid),
-    /// An exclusive reference delivered inside a scoped status result.
-    ScopedMutableBorrowedInterfaceResult(NcGuid),
     /// Tagged enum with a call-scoped borrow in at least one case.
     TaggedBorrow(ValueType),
     /// Tagged enum with a borrowed case tied to the receiver.
     TaggedBorrowResult(ValueType),
-    /// Tagged enum delivered during a synchronous callback.
-    ScopedTaggedBorrow(ValueType),
     /// Read-only caller-provided element sequence.
     InputBuffer(ValueType),
     /// Caller-provided storage initialized through checked output completion.

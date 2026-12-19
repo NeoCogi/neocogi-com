@@ -51,41 +51,9 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         let ty = &arg.rust_ty;
         quote! { #name: #ty }
     });
-    if matches!(&method.ok.kind, model::AbiReturnKind::ScopedBorrow { .. }) {
-        let parameters = parameters.collect::<Vec<_>>();
-        let output = &method.ok.rust_ty;
-        let mut private = util::PrivateNames::new(quote! { #name #(#parameters)* #output #nc });
-        let result = private.fresh("__NcCallbackResult");
-        let callback = private.binding("__nc_callback");
-        let lifetime = private.fresh("__nc_borrow");
-        let lifetime = syn::Lifetime::new(&format!("'{lifetime}"), lifetime.span());
-        let borrow = scoped_type(output, &lifetime);
-        let delivery = method.rust_result(nc, quote! { #borrow });
-        return quote! {
-            #(#docs)*
-            fn #name<#result>(
-                #receiver, #(#parameters,)*
-                #callback: impl for<#lifetime> ::core::ops::FnOnce(#delivery) -> #result,
-            ) -> #result;
-        };
-    }
     let output = &method.ok.rust_ty;
     let returns = method.return_clause(nc, output);
     quote! { #(#docs)* fn #name (#receiver, #(#parameters),*) #returns; }
-}
-
-/// Substitutes the callback's bound lifetime into the closed enum type.
-fn scoped_type(ty: &syn::Type, lifetime: &syn::Lifetime) -> syn::Type {
-    let mut ty = ty.clone();
-    let syn::Type::Path(path) = &mut ty else {
-        unreachable!("scoped result is a named enum")
-    };
-    let syn::PathArguments::AngleBracketed(args) = &mut path.path.segments.last_mut().expect("named borrow path").arguments else {
-        unreachable!("borrowed types carry a lifetime")
-    };
-    // A direct ComRef or ComMut retains its interface type after this lifetime.
-    args.args[0] = syn::GenericArgument::Lifetime(lifetime.clone());
-    ty
 }
 
 /// Emits a checked codec from compiler-bound IDL value alternatives.

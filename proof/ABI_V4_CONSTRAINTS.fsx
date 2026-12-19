@@ -15,9 +15,7 @@
 // ComMut<'a, I>     | Wire.PresentPair          | Borrow with Access.Exclusive
 //
 // Borrow models Rust `&T` and `&mut T` access for COM targets through `ComRef`
-// and `ComMut`, respectively. `Scope.Callback` marks a borrow delivered by a
-// `#[scoped]` method. The generated Rust helper takes an `FnOnce` that receives
-// the borrowed handle for the duration of the callback.
+// and ComMut. A returned reference borrows the receiver through its last use.
 //
 // I gives the signed interface identity and thread permissions. A borrow
 // reserves the borrow source for its scope. A counted owner acts on its allocation.
@@ -97,7 +95,7 @@ module Wire =
         | Malformed -> Error MalformedPair
         | Complete pair -> Ok pair
 
-    /// Native status applies to scoped delivery and separate factory protocols.
+    /// Factory acquisition uses native status to report delivery.
     type NativeStatus = Success | Failure of uint32
 
     let classifyNativeStatus (status: int32) =
@@ -173,7 +171,7 @@ module Wire =
     /// Only a bundled outer status result admits a recoverable error.
     type ReturnMode = Plain | Fallible
 
-    /// An initialized ordinary result or one ABI callback delivery.
+    /// One initialized method result.
     type Delivery<'value> = Value of 'value | DeclaredError of int32
 
     let admits mode = function
@@ -271,7 +269,7 @@ module Wire =
             | Error error -> Rejected (error, Some (Shared pair))
 
     /// Only ordinary result enums can include shared transfers.
-    type Direction = Input | Ordinary | Callback
+    type Direction = Input | Returned
 
     /// Each result case selects access, signed permissions and exact identity
     /// or its own non-borrowing custody. Copied values satisfy their codec.
@@ -287,7 +285,7 @@ module Wire =
     let select direction cases tag =
         let alternatives = match cases with Direct item -> [item] | Tagged items -> items
         let transfers = function SharedOwner _ -> true | _ -> false
-        if direction <> Ordinary && List.exists transfers alternatives then None
+        if direction <> Returned && List.exists transfers alternatives then None
         else
             match cases, tag with
             | Direct item, None -> Some item
@@ -383,7 +381,7 @@ module Output =
         match completion with
         | Success (_, [count]) -> count
         | _ -> 0UL
-// The authority tree and per-invocation callback ledger follow Borrow.lean.
+// Receiver-bound borrows and joined workers follow Borrow.lean.
 module Borrow =
     /// RootId identifies a providing handle. Fields identify a place in that
     /// handle's authority tree, including child objects stored separately.
@@ -409,14 +407,7 @@ module Borrow =
         (not target.Send || source.Send) && (not target.Sync || source.Sync)
 
     [<RequireQualifiedAccess>]
-    type Scope = Ordinary | Callback | Worker
-
-    [<RequireQualifiedAccess>]
-    type Delivery = Ordinary | Callback
-
-    let deliveryScope = function
-        | Delivery.Ordinary -> Scope.Ordinary
-        | Delivery.Callback -> Scope.Callback
+    type Scope = Ordinary | Worker
 
     /// An inherited call uses the slot of the exact signed declaring interface.
     type SlotId = { DeclaringInterface: uint64; Ordinal: uint64 }
@@ -424,25 +415,13 @@ module Borrow =
     /// The receiver and fallibility are common to every successful case.
     type ResultSlot =
         { ReceiverAccess: Access
-          Delivery: Delivery
           Returns: Wire.ReturnMode
           Cases: Wire.Cases }
 
-    let direction = function
-        | Delivery.Callback -> Wire.Callback
-        | Delivery.Ordinary -> Wire.Ordinary
-
     let permitsAbsence slot =
-        Wire.select (direction slot.Delivery) slot.Cases (Some 0L) = Some Wire.AbsentCase
+        Wire.select Wire.Returned slot.Cases (Some 0L) = Some Wire.AbsentCase
 
-    /// A direct scoped borrow must be the success arm of a status result.
-    let permitsShape slot =
-        match slot.Delivery, slot.Cases with
-        | Delivery.Callback, Wire.Direct _ -> slot.Returns = Wire.Fallible
-        | _ -> true
-
-    /// Checked call and actual borrow source. A receiver and a borrow source may name the
-    /// same allocation while belonging to distinct authority trees.
+    /// The checked result projects from the receiver or a field it owns.
     type ResultGrant =
         { /// The call instance and the signed method actually invoked.
           Invocation: uint64
@@ -455,16 +434,11 @@ module Borrow =
           /// The target's place and allocation. The pair must name this object.
           BorrowSource: Place
           BorrowSourceObject: nativeint
-          /// Access available at the independent borrow source's guard.
-          BorrowSourceAccess: Access
           /// Access, thread permissions, and exact interface granted to the result.
           Access: Access
           Mode: Threading
           Identity: Wire.Identity
           Pair: Wire.PresentPair
-          /// Guard mode and root before projecting the selected borrow source.
-          BorrowSourceMode: Threading
-          Guard: Place
           /// Zero-based ordinal, absent for a direct borrow.
           Tag: int64 option }
 
@@ -472,57 +446,44 @@ module Borrow =
     /// live borrow source. The slot and wire pair are still checked independently.
     type CheckedResults =
         { Slots: SlotId -> ResultSlot option
-          Granted: ResultGrant -> Delivery -> bool
+          Granted: ResultGrant -> bool
           IdentityAt: nativeint -> Wire.Identity option
           InvokedSlot: uint64 -> SlotId option }
 
     let empty =
         { Slots = fun _ -> None
-          Granted = fun _ _ -> false
+          Granted = fun _ -> false
           IdentityAt = fun _ -> None
           InvokedSlot = fun _ -> None }
 
     let borrowCase (grant: ResultGrant) = Wire.BorrowCase (grant.Access, grant.Mode, grant.Identity)
 
     /// Direct and optional fixture declarations. General enums supply a case table.
-    let declaration (grant: ResultGrant) delivery =
+    let declaration (grant: ResultGrant) =
         let present = borrowCase grant
         { ReceiverAccess = grant.ReceiverAccess
-          Delivery = delivery
           Returns = Wire.Plain
           Cases = if grant.Tag.IsSome then Wire.Tagged [Wire.AbsentCase; present] else Wire.Direct present }
 
     /// Use the same signed table for wire decoding and permission checks.
-    let selectCase context grant delivery =
+    let selectCase context grant =
         context.Slots grant.Slot
-        |> Option.filter (fun slot -> slot.ReceiverAccess = grant.ReceiverAccess && slot.Delivery = delivery && permitsShape slot)
-        |> Option.bind (fun slot -> Wire.select (direction delivery) slot.Cases grant.Tag)
+        |> Option.filter (fun slot -> slot.ReceiverAccess = grant.ReceiverAccess)
+        |> Option.bind (fun slot -> Wire.select Wire.Returned slot.Cases grant.Tag)
 
-    let matchesGrant context grant delivery =
-        selectCase context grant delivery = Some (borrowCase grant)
-        && context.Granted grant delivery
+    let matchesGrant context grant =
+        selectCase context grant = Some (borrowCase grant)
+        && context.Granted grant
         && grant.Pair.ObjectWord = grant.BorrowSourceObject
         && context.IdentityAt grant.Pair.TableWord = Some grant.Identity
         && context.InvokedSlot grant.Invocation = Some grant.Slot
 
-    let independent grant = grant.Receiver.RootId <> grant.BorrowSource.RootId
-
     type Authority = { Access: Access; Place: Place; Mode: Threading }
-
-    // Borrow.ResultGrant.fitsRoot checks the original guard before navigating
-    // to its selected borrow source, even after a shared edge has narrowed access.
-    let fitsRoot (authority: Authority) grant =
-        not (independent grant)
-        || (grant.BorrowSourceAccess = authority.Access
-            && grant.Guard = authority.Place
-            && grant.BorrowSourceMode = authority.Mode
-            && within grant.Guard grant.BorrowSource)
 
     [<RequireQualifiedAccess>]
     type Source =
         | Reborrow
         | FacetSelection
-        | GuardProjection of ResultGrant
         | Result of ResultGrant
 
     type Borrow = { Scope: Scope; Mode: Threading; Source: Source }
@@ -558,37 +519,17 @@ module Borrow =
         | Source.Reborrow -> samePlace && sameAccess && borrow.Mode = authority.Mode
         | Source.FacetSelection ->
             borrow.Scope = Scope.Ordinary && samePlace && sameAccess && weakensTo authority.Mode borrow.Mode
-        | Source.GuardProjection grant ->
-            borrow.Scope = Scope.Ordinary
-            && independent grant
-            && authority.Place = grant.Guard
-            && authority.Mode = grant.BorrowSourceMode
-            && authority.Access = grant.BorrowSourceAccess
-            && target = grant.BorrowSource
-            && within grant.Guard target
-            && not samePlace
-            && returned = grant.Access
-            && borrow.Mode = grant.Mode
-            && matchesGrant context grant Delivery.Callback
         | Source.Result grant ->
-            let compatibleBorrowSource =
-                if independent grant then
-                    borrow.Scope = Scope.Callback && samePlace && sameAccess && borrow.Mode = authority.Mode
-                else
-                    authority.Place = grant.Receiver
-                    && authority.Access = grant.ReceiverAccess
-                    && authority.Mode = grant.ReceiverMode
-                    && within grant.Receiver target
-                    && (not samePlace || weakensTo authority.Mode borrow.Mode)
-
-            target = grant.BorrowSource
+            borrow.Scope = Scope.Ordinary
+            && authority.Place = grant.Receiver
+            && authority.Access = grant.ReceiverAccess
+            && authority.Mode = grant.ReceiverMode
+            && within grant.Receiver target
+            && (not samePlace || weakensTo authority.Mode borrow.Mode)
+            && target = grant.BorrowSource
             && returned = grant.Access
             && borrow.Mode = grant.Mode
-            && compatibleBorrowSource
-            && (match borrow.Scope with
-                | Scope.Ordinary -> matchesGrant context grant Delivery.Ordinary
-                | Scope.Callback -> matchesGrant context grant Delivery.Callback
-                | Scope.Worker -> false)
+            && matchesGrant context grant
 
     let private permitted context authority target returned borrow =
         origin context authority target returned borrow
@@ -613,50 +554,27 @@ module Borrow =
     type Request =
         | Reborrow of Scope * Access
         | SelectFacet of Access * Threading
-        | ProjectGuard of ResultGrant
-        | ReturnResult of Delivery * ResultGrant
+        | ReturnResult of ResultGrant
 
     [<RequireQualifiedAccess>]
     type BorrowEvent =
         | Issue of Request
         | Finish of Scope
-        | FinishResult of ResultGrant
 
     /// Navigate a dependent child or the older shared-reader branch.
     [<RequireQualifiedAccess>]
     type Branch = Child | OlderReader
 
-    [<RequireQualifiedAccess>]
-    type Event =
-        | At of Branch list * BorrowEvent
-        | Absence of invocation: uint64 * slot: SlotId
+    type Event = Branch list * BorrowEvent
 
     let private issueEdge (authority: Authority) = function
         | Request.Reborrow (scope, access) ->
             access, authority.Place, access, { Scope = scope; Mode = authority.Mode; Source = Source.Reborrow }
         | Request.SelectFacet (access, mode) ->
             access, authority.Place, access, { Scope = Scope.Ordinary; Mode = mode; Source = Source.FacetSelection }
-        | Request.ProjectGuard grant ->
-            grant.BorrowSourceAccess, grant.BorrowSource, grant.Access,
-            { Scope = Scope.Ordinary; Mode = grant.Mode; Source = Source.GuardProjection grant }
-        | Request.ReturnResult (delivery, grant) ->
-            let scope = deliveryScope delivery
-            let taken = if independent grant then grant.Access else grant.ReceiverAccess
-            taken, grant.BorrowSource, grant.Access, { Scope = scope; Mode = grant.Mode; Source = Source.Result grant }
-
-    let private finishEvent borrow =
-        match borrow.Scope, borrow.Source with
-        | Scope.Callback, Source.Result grant -> BorrowEvent.FinishResult grant
-        | scope, _ -> BorrowEvent.Finish scope
-
-    // Preserve the identity of an already projected object through every scope.
-    let private canNest parent = function
-        | BorrowEvent.Issue (Request.ReturnResult (Delivery.Callback, grant)) ->
-            match parent.Source with
-            | Source.GuardProjection selected | Source.Result selected ->
-                selected.BorrowSource <> grant.BorrowSource || selected.BorrowSourceObject = grant.BorrowSourceObject
-            | Source.Reborrow | Source.FacetSelection -> true
-        | _ -> true
+        | Request.ReturnResult grant ->
+            grant.ReceiverAccess, grant.BorrowSource, grant.Access,
+            { Scope = Scope.Ordinary; Mode = grant.Mode; Source = Source.Result grant }
 
     // The explicit path and request make each BorrowStep deterministic.
     let rec private borrowStep context (authority: Authority) tree path event =
@@ -675,59 +593,29 @@ module Borrow =
                     && permitted context source target returned borrow ->
                     Some (Tree.Writing (target, returned, borrow, Tree.Idle))
                 | _ -> None
-            | _ ->
+            | BorrowEvent.Finish scope ->
                 match tree with
-                | Tree.Reading (_, borrow, Tree.Idle, older) when finishEvent borrow = event -> Some older
+                | Tree.Reading (_, borrow, Tree.Idle, older) when borrow.Scope = scope -> Some older
                 | Tree.Writing (_, _, borrow, Tree.Idle) when authority.Access = Access.Exclusive
-                    && finishEvent borrow = event -> Some Tree.Idle
+                    && borrow.Scope = scope -> Some Tree.Idle
                 | _ -> None
-        | Branch.Child :: rest, Tree.Reading (target, borrow, child, older) when canNest borrow event ->
+        | Branch.Child :: rest, Tree.Reading (target, borrow, child, older) ->
             borrowStep context { Access = Access.Shared; Place = target; Mode = borrow.Mode } child rest event
             |> Option.map (fun next -> Tree.Reading (target, borrow, next, older))
         | Branch.OlderReader :: rest, Tree.Reading (target, borrow, child, older) ->
             borrowStep context { authority with Access = Access.Shared } older rest event
             |> Option.map (fun next -> Tree.Reading (target, borrow, child, next))
         | Branch.Child :: rest, Tree.Writing (target, returned, borrow, child)
-            when authority.Access = Access.Exclusive && canNest borrow event ->
+            when authority.Access = Access.Exclusive ->
             borrowStep context { Access = returned; Place = target; Mode = borrow.Mode } child rest event
             |> Option.map (fun next -> Tree.Writing (target, returned, borrow, next))
         | _ -> None
 
-    /// A receipt survives removal of its matching borrow. Native status and
-    /// whole invocation histories belong to BorrowCall.
-    type CallbackReceipt = NotCalled | Running | Finished
+    let start = Tree.Idle
 
-    type State = { Borrows: Tree; Progress: Map<uint64, CallbackReceipt> }
-
-    let start = { Borrows = Tree.Idle; Progress = Map.empty }
-
-    let progress invocation state =
-        state.Progress |> Map.tryFind invocation |> Option.defaultValue NotCalled
-
-    let private record invocation next state =
-        { state with Progress = Map.add invocation next state.Progress }
-
-    let advance context authority state = function
-        | Event.At (path, (BorrowEvent.Issue (Request.ReturnResult (Delivery.Callback, grant)) as event)) ->
-            if fitsRoot authority grant && progress grant.Invocation state = NotCalled then
-                borrowStep context authority state.Borrows path event
-                |> Option.map (fun borrows -> record grant.Invocation Running { state with Borrows = borrows })
-            else None
-        | Event.At (path, (BorrowEvent.FinishResult grant as event)) ->
-            if progress grant.Invocation state = Running then
-                borrowStep context authority state.Borrows path event
-                |> Option.map (fun borrows -> record grant.Invocation Finished { state with Borrows = borrows })
-            else None
-        | Event.At (path, event) ->
-            borrowStep context authority state.Borrows path event
-            |> Option.map (fun borrows -> { state with Borrows = borrows })
-        | Event.Absence (invocation, slot)
-            when context.InvokedSlot invocation = Some slot && progress invocation state = NotCalled ->
-            match context.Slots slot with
-            | Some declared when declared.Delivery = Delivery.Callback && permitsAbsence declared ->
-                Some (record invocation Finished state)
-            | _ -> None
-        | Event.Absence _ -> None
+    /// The path identifies the exact live reference that issues or ends a borrow.
+    let advance context authority tree (path, event) =
+        borrowStep context authority tree path event
 
 /// Stable edge identities and receiver/borrow source obligations from BorrowCall.lean.
 module BorrowCall =
@@ -736,23 +624,25 @@ module BorrowCall =
     // invocation. ImplementationBorrow brands a Rust reborrow with the invocation
     // running that code, including any worker it starts.
     type Origin =
-        | Owner | Reborrow of Scope | Result of ResultGrant * Delivery * recipient: uint64 option
+        | Owner | Reborrow of Scope | Result of ResultGrant * receiver: uint64 * recipient: uint64 option
         | Reservation of invocation: uint64 | Argument of invocation: uint64
         | ImplementationBorrow of invocation: uint64 * Scope
     type View = { Place: Place; Object: nativeint; Mode: Threading; Access: Access }
-    type Edge = { Key: uint64; View: View; Origin: Origin; Depends: (uint64 * Access option) list }
+    type Edge = { Key: uint64; View: View; Origin: Origin; Depends: (uint64 * Access) option }
     type Frame = { Edges: Map<uint64, Edge>; Next: uint64; Issued: Set<uint64>; Delivered: Set<uint64> }
     // Arguments names the caller's source edge for each borrowed interface
     // parameter in declaration order. E.g. Option<ComMut<I>> uses
     // { Access = Exclusive; Optional = true } and None or Some source.
     type Selection =
-        { Receiver: uint64; BorrowSource: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery
+        { Receiver: uint64; Grant: ResultGrant
           Arguments: uint64 option list }
     type Parameter = { Access: Access; Optional: bool }
     type Context =
         { Results: CheckedResults; Selected: uint64 -> Selection option
           Parameters: SlotId -> Parameter list
-          FieldAt: Edge -> Place -> nativeint option }
+          FieldAt: Edge -> Place -> nativeint option
+          /// Native evidence that this owner stays live for the entire receiver borrow.
+          StableOwner: ResultGrant -> uint64 option }
     type Call =
         // Each pair records a present caller argument and its invocation-local reborrow.
         private { CalledSelection: Selection; Reserved: uint64; Arguments: (uint64 * uint64) list; InvokedBy: uint64 option }
@@ -778,16 +668,18 @@ module BorrowCall =
         | None -> Reborrow scope
 
     let private uses key frame =
-        frame.Edges |> Map.values |> Seq.collect _.Depends |> Seq.choose (fun (parent, taken) -> if parent = key then taken else None)
+        frame.Edges |> Map.values |> Seq.choose _.Depends
+        |> Seq.choose (fun (parent, taken) -> if parent = key then Some taken else None)
         |> Seq.toList
 
     let private hasDependent key frame =
-        frame.Edges |> Map.values |> Seq.exists (fun edge -> edge.Depends |> List.exists (fun (parent, _) -> parent = key))
+        frame.Edges |> Map.values |> Seq.exists (fun edge ->
+            (edge.Depends |> Option.exists (fun (parent, _) -> parent = key))
+            || (match edge.Origin with Result (_, receiver, _) -> receiver = key | _ -> false))
 
     let private permits held taken = taken = Access.Shared || held = Access.Exclusive
 
-    // Lifetime-only edges are omitted by uses. Even a malformed list with
-    // both kinds of reservation refuses further access in either order.
+    // A writer excludes further reservations regardless of ordering.
     let private accessAfterUses declared = function
         | [] -> Some declared
         | uses when List.contains Access.Exclusive uses -> None
@@ -799,8 +691,7 @@ module BorrowCall =
 
     /// Each source has one writer or any number of readers.
     let validReservations frame =
-        frame.Edges |> Map.values |> Seq.collect _.Depends
-        |> Seq.choose (fun (key, access) -> Option.map (fun _ -> key) access)
+        frame.Edges |> Map.values |> Seq.choose _.Depends |> Seq.map fst
         |> Seq.distinct
         |> Seq.forall (fun key ->
             let children = uses key frame
@@ -822,7 +713,7 @@ module BorrowCall =
         match Map.tryFind key frame.Edges with
         | Some edge when visibleTo actor edge && available frame edge taken
                          && (scope <> Scope.Worker || canSend edge.View.Mode taken) ->
-            Some (install frame { edge.View with Access = taken } (borrowOrigin actor scope) [(key, Some taken)])
+            Some (install frame { edge.View with Access = taken } (borrowOrigin actor scope) (Some (key, taken)))
         | _ -> None
 
     let reborrow key scope taken frame = reborrowFor None key scope taken frame
@@ -837,7 +728,7 @@ module BorrowCall =
         | param :: ps, Some key :: args ->
             match Map.tryFind key frame.Edges with
             | Some source when visibleTo actor source && available frame source param.Access ->
-                let next = install frame { source.View with Access = param.Access } (Argument invocation) [(key, Some param.Access)]
+                let next = install frame { source.View with Access = param.Access } (Argument invocation) (Some (key, param.Access))
                 reserveArguments actor invocation next ps args |> Option.map (fun (rest, after) -> (key, frame.Next) :: rest, after)
             | _ -> None
         | _ -> None
@@ -848,11 +739,11 @@ module BorrowCall =
             let g = s.Grant
             match Map.tryFind s.Receiver frame.Edges with
             | Some edge when visibleTo actor edge && context.Results.InvokedSlot invocation = Some g.Slot
-                             && selectCase context.Results g s.Delivery = Some (borrowCase g)
+                             && selectCase context.Results g = Some (borrowCase g)
                              && not (Set.contains invocation frame.Issued) && g.Invocation = invocation
                              && edge.View.Place = g.Receiver && edge.View.Object = g.ReceiverObject
                              && edge.View.Mode = g.ReceiverMode && available frame edge g.ReceiverAccess ->
-                let next = install frame { edge.View with Access = g.ReceiverAccess } (Reservation invocation) [(edge.Key, Some g.ReceiverAccess)]
+                let next = install frame { edge.View with Access = g.ReceiverAccess } (Reservation invocation) (Some (edge.Key, g.ReceiverAccess))
                 reserveArguments actor invocation next (context.Parameters g.Slot) s.Arguments
                 |> Option.map (fun (args, after) ->
                     { CalledSelection = s; Reserved = frame.Next; Arguments = args; InvokedBy = actor }, { after with Issued = Set.add invocation frame.Issued })
@@ -860,29 +751,29 @@ module BorrowCall =
 
     let beginCall context invocation frame = beginFrom None context invocation frame
 
-    let deliver context (call: Call) frame =
+    /// The result reserves the receiver and borrows its projected field or
+    /// a separate stable owner. The latter requires independent evidence.
+    let private deliver context (call: Call) frame =
         let s = call.Selection
         let g = s.Grant
-        let one = s.Receiver = s.BorrowSource
-        let sourceKey =
-            if one then call.Reservation
-            else call.Arguments |> List.tryPick (fun (source, reserved) -> if source = s.BorrowSource then Some reserved else None)
-                                |> Option.defaultValue s.BorrowSource
-        match Map.tryFind call.Reservation frame.Edges, Map.tryFind sourceKey frame.Edges with
-        | Some reserved, Some source
-            when reserved.Origin = Reservation g.Invocation && context.Selected g.Invocation = Some s
-                 && not (Set.contains g.Invocation frame.Delivered) && matchesGrant context.Results g s.Delivery
-                 && visibleTo (Some g.Invocation) source
-                 && source.View.Mode = g.BorrowSourceMode && source.View.Access = g.BorrowSourceAccess
-                 && available frame source s.Taken && permits s.Taken g.Access ->
+        let source =
+            Map.tryFind call.Reservation frame.Edges
+            |> Option.bind (fun receiver ->
+                if receiver.Origin <> Reservation g.Invocation then None
+                else
+                    match context.StableOwner g with
+                    | None -> Some receiver
+                    | Some key -> Map.tryFind key frame.Edges |> Option.filter (fun edge -> edge.Origin = Owner))
+        match source with
+        | Some source when context.Selected g.Invocation = Some s && not (Set.contains g.Invocation frame.Delivered)
+                           && matchesGrant context.Results g && available frame source g.Access && permits g.ReceiverAccess g.Access ->
             let actual =
                 if source.View.Place = g.BorrowSource then source.View.Object = g.BorrowSourceObject && weakensTo source.View.Mode g.Mode
                 else within source.View.Place g.BorrowSource && context.FieldAt source g.BorrowSource = Some g.BorrowSourceObject
             if not actual then None
             else
-                let parents = if one then [(reserved.Key, Some s.Taken)] else [reserved.Key, None; source.Key, Some s.Taken]
-                let next = install frame { Place = g.BorrowSource; Object = g.BorrowSourceObject; Mode = g.Mode; Access = g.Access }
-                                         (Result (g, s.Delivery, call.InvokedBy)) parents
+                let view = { Place = g.BorrowSource; Object = g.BorrowSourceObject; Mode = g.Mode; Access = g.Access }
+                let next = install frame view (Result (g, call.Reservation, call.InvokedBy)) (Some (source.Key, g.Access))
                 Some { next with Delivered = Set.add g.Invocation frame.Delivered }
         | _ -> None
 
@@ -892,134 +783,67 @@ module BorrowCall =
 
     let private endReceiver (call: Call) frame = finish call.Reservation (Reservation call.Selection.Grant.Invocation) frame
 
-    /// A normal native return releases its inputs and receiver, then verifies that
-    /// every implementation-private edge, including ordinary getter results, ended.
-    let returnFrom (call: Call) frame =
+    /// All argument borrows and private workers must end before the method returns.
+    /// A present result can keep its receiver reserved through the caller's last use.
+    let private finishBody (call: Call) frame =
         let actor = Some call.Selection.Grant.Invocation
         releaseArguments call frame
-        |> Option.bind (endReceiver call)
         |> Option.filter (fun after ->
-            after.Edges |> Map.values |> Seq.forall (fun edge -> implementationCall edge <> actor))
+            after.Edges |> Map.values |> Seq.forall (fun edge ->
+                edge.Key = call.Reservation || implementationCall edge <> actor))
 
-    /// Every successful scoped return carries one delivery. Only a present
-    /// pair adds an edge. Errors skip the user, even for status zero.
-    type CallbackEvent = Wire.Delivery<Wire.PresentPair option>
-    type Receipt = private Receipt of Call * int32 * CallbackEvent list * Frame
-
-    let runsUser = function
-        | Wire.Value _ -> true
-        | Wire.DeclaredError _ -> false
-
-    /// Ordinary absence and tagged errors both release the receiver immediately.
+    /// Only declared absence or a tagged error can complete without a reference.
     let admitsEmpty context (call: Call) event =
         context.Results.Slots call.Selection.Grant.Slot
         |> Option.exists (fun slot ->
             Wire.admits slot.Returns event &&
             match event with Wire.Value () -> permitsAbsence slot | Wire.DeclaredError _ -> true)
 
-    /// A plain Rust getter cannot resume after a native refusal.
-    let canContinue context (call: Call) status =
-        status >= 0 || (context.Results.Slots call.Selection.Grant.Slot |> Option.exists (fun slot -> slot.Returns = Wire.Fallible))
-
-    /// An implementation body and a Rust callback both run these steps with
-    /// their own scope's authority. An ordinary result lives through EndOrdinary.
-    type RustStep =
-        | BorrowFrom of uint64 * Scope * Access
-        | EndReborrow of uint64 * Scope
-        | OrdinaryPresent of invocation: uint64
-        | EndOrdinary of resultKey: uint64
-        | OrdinaryEmpty of invocation: uint64 * event: Wire.Delivery<unit>
-        | Nested of invocation: uint64 * status: int32 * ScopedReturn
-    and ScopedReturn =
-        | Refusal of beforeReturn: RustStep list
-        | Application of code: int32 * beforeDelivery: RustStep list * afterDelivery: RustStep list
-        | Absence of beforeDelivery: RustStep list * callback: RustStep list * afterDelivery: RustStep list
-        | Present of beforeDelivery: RustStep list * callback: RustStep list * afterDelivery: RustStep list
-        // The inner callback passes its live view to this implementation's continuation.
-        // A present inner outcome carries the final recipient's callback body.
-        | Forward of beforeCall: RustStep list * invocation: uint64 * innerStatus: int32 * inner: ScopedReturn * afterCall: RustStep list
-
-    let private endOrdinary actor key frame =
+    /// A result keeps the receiver live until its last use by the recipient.
+    let private endResult actor key frame =
         match Map.tryFind key frame.Edges with
-        | Some { Origin = Result (g, Delivery.Ordinary, recipient) as origin; Depends = (receiver, _) :: _ } when actor = recipient ->
+        | Some { Origin = Result (g, receiver, recipient) as origin } when actor = recipient ->
             finish key origin frame |> Option.bind (finish receiver (Reservation g.Invocation))
         | _ -> None
 
-    // A pending outer continuation belongs to the forwarding implementation.
-    // Resume it inside the inner callback, with the result edge still live.
-    let rec private scopedReturnTo pending ctx (call: Call) status outcome frame =
-        let grant = call.Selection.Grant
-        let actor = Some grant.Invocation
-        let run = runSteps actor ctx
-        let unused prepared = not (Set.contains grant.Invocation prepared.Delivered)
-        let returned deliveries next = returnFrom call next |> Option.map (fun after -> Receipt (call, status, deliveries, after))
-        match call.Selection.Delivery, status < 0, outcome with
-        | Delivery.Callback, true, Refusal steps ->
-            run steps frame |> Option.filter unused |> Option.bind (returned [])
-        | Delivery.Callback, false, Application (code, prepare, cleanup) when admitsEmpty ctx call (Wire.DeclaredError code) ->
-            run prepare frame |> Option.filter unused |> Option.bind (run cleanup)
-            |> Option.bind (returned [Wire.DeclaredError code])
-        | Delivery.Callback, false, Absence (prepare, body, cleanup) when admitsEmpty ctx call (Wire.Value ()) ->
-            run prepare frame |> Option.filter unused |> Option.bind (runSteps call.InvokedBy ctx body)
-            |> Option.bind (run cleanup) |> Option.bind (returned [Wire.Value None])
-        | Delivery.Callback, false, Present (prepare, body, cleanup) ->
-            run prepare frame |> Option.bind (fun prepared ->
-                deliver ctx call prepared |> Option.bind (resume pending ctx call prepared.Next body)
-                |> Option.bind (finish prepared.Next (Result (grant, Delivery.Callback, call.InvokedBy))))
-            |> Option.bind (run cleanup)
-            |> Option.bind (returned [Wire.Value (Some grant.Pair)])
-        | Delivery.Callback, false, Forward (prepare, invocation, innerStatus, innerOutcome, cleanup) ->
-            run prepare frame |> Option.bind (beginFrom actor ctx invocation)
-            |> Option.bind (fun (inner, reserved) ->
-                scopedReturnTo (call :: pending) ctx inner innerStatus innerOutcome reserved
-                |> Option.bind (fun (Receipt (_, _, deliveries, next)) ->
-                    if deliveries = [Wire.Value (Some inner.Selection.Grant.Pair)] then Some next else None))
-            |> Option.bind (run cleanup)
-            |> Option.bind (returned [Wire.Value (Some grant.Pair)])
-        | _ -> None
-    and private resume pending ctx (inner: Call) key body frame =
-        match pending with
-        | [] -> runSteps inner.InvokedBy ctx body frame
-        | outer :: rest when outer.Selection.BorrowSource = key && outer.Selection.Grant.Pair = inner.Selection.Grant.Pair ->
-            deliver ctx outer frame |> Option.bind (resume rest ctx outer frame.Next body)
-            |> Option.bind (finish frame.Next (Result (outer.Selection.Grant, Delivery.Callback, outer.InvokedBy)))
-        | _ -> None
-    and private runSteps actor ctx events frame =
+    /// The selected tag decides whether to retain a receiver reservation.
+    /// The status value of a declared error remains data, including zero.
+    let private complete context (call: Call) result frame =
+        finishBody call frame
+        |> Option.bind (fun ready ->
+            match result with
+            | Wire.Value (Some pair) when pair = call.Selection.Grant.Pair -> deliver context call ready
+            | Wire.Value None when admitsEmpty context call (Wire.Value ()) -> endReceiver call ready
+            | Wire.DeclaredError code when admitsEmpty context call (Wire.DeclaredError code) -> endReceiver call ready
+            | _ -> None)
+
+    /// A nested call owns its local borrows. Its result belongs to the invoking scope.
+    type RustStep =
+        | BorrowFrom of uint64 * Scope * Access
+        | EndReborrow of uint64 * Scope
+        | Invoke of invocation: uint64 * body: RustStep list * result: Wire.Delivery<Wire.PresentPair option>
+        | EndResult of resultKey: uint64
+
+    /// Replay the same reservation and completion ordering as BorrowCall.RustSteps.
+    let rec private runSteps actor context frame steps =
         let step current = function
-            | BorrowFrom (key, scope, taken) -> reborrowFor actor key scope taken current
+            | BorrowFrom (key, scope, access) -> reborrowFor actor key scope access current
             | EndReborrow (key, scope) -> finish key (borrowOrigin actor scope) current
-            | EndOrdinary key -> endOrdinary actor key current
-            | OrdinaryPresent invocation ->
-                beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
-                    if call.Selection.Delivery <> Delivery.Ordinary then None
-                    else deliver ctx call reserved |> Option.bind (releaseArguments call))
-            | OrdinaryEmpty (invocation, event) ->
-                beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
-                    if call.Selection.Delivery = Delivery.Ordinary && admitsEmpty ctx call event then
-                        returnFrom call reserved
-                    else None)
-            | Nested (invocation, status, outcome) ->
-                beginFrom actor ctx invocation current |> Option.bind (fun (nested, reserved) ->
-                    scopedReturnTo [] ctx nested status outcome reserved
-                    |> Option.filter (fun _ -> canContinue ctx nested status)
-                    |> Option.map (fun (Receipt (_, _, _, after)) -> after))
-        events |> List.fold (fun state event -> state |> Option.bind (fun current -> step current event)) (Some frame)
+            | Invoke (id, body, result) ->
+                beginFrom actor context id current
+                |> Option.bind (fun (call, reserved) ->
+                    runSteps (Some id) context reserved body |> Option.bind (complete context call result))
+            | EndResult key -> endResult actor key current
+        (Some frame, steps) ||> List.fold (fun previous action -> previous |> Option.bind (fun state -> step state action))
 
-    let scopedReturn ctx call status outcome frame = scopedReturnTo [] ctx call status outcome frame
-
-    let complete call (Receipt (matching, status, deliveries, after)) =
-        if matching = call then Some (status, deliveries, after) else None
-
-    /// The full call starts against this invocation's declaration even when no pair is delivered.
-    let runCall ctx invocation status outcome frame =
-        beginCall ctx invocation frame
-        |> Option.bind (fun (call, reserved) -> scopedReturn ctx call status outcome reserved |> Option.bind (complete call))
+    /// Start with the top-level caller's available owner and borrow edges.
+    let run context frame steps = runSteps None context frame steps
 
 // The owner and entry-custody rules follow Boxed.lean.
 module Boxed =
     [<RequireQualifiedAccess>]
     type State =
-        | Owned of holder: uint64 * borrows: Borrow.State
+        | Owned of holder: uint64 * borrows: Borrow.Tree
         | Destroyed
 
     [<RequireQualifiedAccess>]
@@ -1039,9 +863,9 @@ module Boxed =
             Borrow.advance context authority borrows event
             |> Option.map (fun next -> State.Owned (holder, next))
         | State.Owned (holder, borrows), Action.Transfer destination
-            when borrows.Borrows = Borrow.Tree.Idle && (holder = destination || mode.Send) ->
+            when borrows = Borrow.Tree.Idle && (holder = destination || mode.Send) ->
             Some (State.Owned (destination, borrows))
-        | State.Owned (_, borrows), Action.Destroy when borrows.Borrows = Borrow.Tree.Idle ->
+        | State.Owned (_, borrows), Action.Destroy when borrows = Borrow.Tree.Idle ->
             Some State.Destroyed
         | _ -> None
 
@@ -1870,31 +1694,27 @@ module BorrowExamples =
           ReceiverObject = 10n
           BorrowSource = field
           BorrowSourceObject = 11n
-          BorrowSourceAccess = access
           Access = access
           Mode = mode
           Identity = identity (int slot.DeclaringInterface) (byte slot.Ordinal)
           Pair = pair 11n (100n + nativeint slot.Ordinal)
-          BorrowSourceMode = mode
-          Guard = receiverRoot; Tag = Some 1L }
+          Tag = Some 1L }
 
     let private fixtures declarations grants =
         let matching property value =
-            List.tryFind (fun (grant, _) -> property grant = value) grants
-            |> Option.map fst
+            List.tryFind (fun grant -> property grant = value) grants
 
         let slots = Map.ofList declarations
 
         { Slots = fun slot -> Map.tryFind slot slots
-          Granted = fun grant delivery -> List.contains (grant, delivery) grants
+          Granted = fun grant -> List.contains grant grants
           IdentityAt = fun table -> matching (fun grant -> grant.Pair.TableWord) table |> Option.map (fun grant -> grant.Identity)
           InvokedSlot = fun call -> matching (fun grant -> grant.Invocation) call |> Option.map (fun grant -> grant.Slot) }
 
-    let private issue path request = Event.At (path, BorrowEvent.Issue request)
-    let private finish path scope = Event.At (path, BorrowEvent.Finish scope)
-    let private finishResult path grant = Event.At (path, BorrowEvent.FinishResult grant)
+    let private issue path request = path, BorrowEvent.Issue request
+    let private finish path scope = path, BorrowEvent.Finish scope
     let private reborrow path scope access = issue path (Request.Reborrow (scope, access))
-    let private result path delivery grant = issue path (Request.ReturnResult (delivery, grant))
+    let private result path grant = issue path (Request.ReturnResult grant)
     let private child = Branch.Child
     let private older = Branch.OlderReader
 
@@ -1903,8 +1723,8 @@ module BorrowExamples =
     // from Borrow.Trace.preserves, claim_within, and writer_is_only_claim.
     let private accepted context authority state event =
         let next = advance context authority state event |> expect "Borrow event should advance."
-        let active = claims authority.Access authority.Place next.Borrows
-        require "Every installed edge must remain valid." (valid context authority next.Borrows)
+        let active = claims authority.Access authority.Place next
+        require "Every installed edge must remain valid." (valid context authority next)
         require "Every active claim must stay in the authority tree."
             (active |> List.forall (fun (_, place) -> within authority.Place place))
         require "An active writer must have sole access." (List.length active = 1 || List.forall (fun (access, _) -> access = Access.Shared) active)
@@ -1912,9 +1732,6 @@ module BorrowExamples =
 
     let private refused context authority state event =
         require "Borrow event must be refused." (advance context authority state event |> Option.isNone)
-
-    let private receiptFinished grant state =
-        progress grant.Invocation state = Finished
 
     // Rust with a ComBox owner.
     //     let mut writer = owner.as_com_mut();
@@ -1929,13 +1746,13 @@ module BorrowExamples =
         let writer = advance start (reborrow [] Scope.Ordinary Access.Exclusive)
         let reading = advance writer (reborrow [child] Scope.Ordinary Access.Shared)
         require "A writer's shared reborrow leaves only readers."
-            (claims authority.Access authority.Place reading.Borrows = [(Access.Shared, receiverRoot); (Access.Shared, receiverRoot)])
+            (claims authority.Access authority.Place reading = [(Access.Shared, receiverRoot); (Access.Shared, receiverRoot)])
         refused empty authority reading (reborrow [child] Scope.Ordinary Access.Exclusive)
         refused empty authority reading (finish [] Scope.Ordinary)
         let writing = advance (advance reading (finish [child] Scope.Ordinary))
                             (reborrow [child] Scope.Ordinary Access.Exclusive)
         require "The nested writer becomes the only active claim."
-            (claims authority.Access authority.Place writing.Borrows = [(Access.Exclusive, receiverRoot)])
+            (claims authority.Access authority.Place writing = [(Access.Exclusive, receiverRoot)])
         refused empty authority writer (reborrow [child] Scope.Worker Access.Exclusive)
 
         let syncOnly = { authority with Mode = sync }
@@ -1953,15 +1770,15 @@ module BorrowExamples =
     // grant's ReceiverAccess is Exclusive while Access is Shared. That
     // leaves one read claim on the child and no access to the receiver.
     let private receiverReservationAndOwner () =
-        let grant = fieldGrant 1UL { DeclaringInterface = 1UL; Ordinal = 6UL } Access.Exclusive local Access.Shared shared
-        let context = fixtures [(grant.Slot, declaration grant Delivery.Ordinary)] [(grant, Delivery.Ordinary)]
+        let grant = fieldGrant 1UL { DeclaringInterface = 1UL; Ordinal = 5UL } Access.Exclusive local Access.Shared shared
+        let context = fixtures [(grant.Slot, declaration grant)] [grant]
         let authority = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
-        let issue = result [] Delivery.Ordinary grant
+        let issue = result [] grant
         let borrowed = accepted context authority start issue
-        require "The read result of a mutable receiver still reserves the receiver." (borrowSourceAccess authority.Access borrowed.Borrows = None)
+        require "The read result of a mutable receiver still reserves the receiver." (borrowSourceAccess authority.Access borrowed = None)
         require "The read result refers to the separately allocated child."
             (grant.ReceiverObject <> grant.BorrowSourceObject
-             && claims authority.Access authority.Place borrowed.Borrows = [(Access.Shared, field)])
+             && claims authority.Access authority.Place borrowed = [(Access.Shared, field)])
         refused context authority borrowed (reborrow [] Scope.Ordinary Access.Shared)
 
         // Rust compiler probe in interface_wrapper_type_checks.rs.
@@ -1997,14 +1814,14 @@ module BorrowExamples =
         let writer = make 4UL 4UL Access.Exclusive Access.Exclusive shared
         let grants = [left; right; writer]
         let context = fixtures
-                            (grants |> List.map (fun grant -> grant.Slot, declaration grant Delivery.Ordinary))
-                            (grants |> List.map (fun grant -> grant, Delivery.Ordinary))
+                            (grants |> List.map (fun grant -> grant.Slot, declaration grant))
+                            grants
         let authority = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
         let advance = accepted context authority
-        let readers = advance (advance start (result [] Delivery.Ordinary left)) (result [] Delivery.Ordinary right)
+        let readers = advance (advance start (result [] left)) (result [] right)
         require "Both child readers coexist with the borrow source's residual read."
-            (claims authority.Access authority.Place readers.Borrows = [(Access.Shared, field); (Access.Shared, field); (Access.Shared, receiverRoot)])
-        refused context authority readers (result [] Delivery.Ordinary writer)
+            (claims authority.Access authority.Place readers = [(Access.Shared, field); (Access.Shared, field); (Access.Shared, receiverRoot)])
+        refused context authority readers (result [] writer)
         // Rust in local_shared_owner_borrows_two_interfaces_from_one_boxed_child.
         //     let shared = receiver.shared_child();
         //     let transfer = receiver.transfer_child();
@@ -2020,181 +1837,37 @@ module BorrowExamples =
         refused context authority running (finish [older] Scope.Ordinary)
         let joined = advance running (finish [older; child] Scope.Worker)
         let stillReading = advance joined (finish [older] Scope.Ordinary)
-        refused context authority stillReading (result [] Delivery.Ordinary writer)
+        refused context authority stillReading (result [] writer)
         let idle = advance stillReading (finish [] Scope.Ordinary)
-        advance idle (result [] Delivery.Ordinary writer) |> ignore
+        advance idle (result [] writer) |> ignore
 
         let stronger = { right with Mode = shared }
-        let widenedContext = { context with Granted = fun _ _ -> true }
-        refused widenedContext authority start (result [] Delivery.Ordinary stronger)
+        let widenedContext = { context with Granted = fun _ -> true }
+        refused widenedContext authority start (result [] stronger)
 
-    // Rust in exclusive_com.rs (scoped_mutable_result_holds_field_guard_through_joined_worker).
-    //     IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| {
-    //         let mut borrow = rust_option(borrow).unwrap();
-    //         std::thread::scope(|scope| {
-    //             let mut borrow = borrow.as_com_mut();
-    //             scope.spawn(move || borrow.set(84)).join().unwrap();
-    //         });
-    //         assert_eq!(borrow.value(), 84);
-    //     }).into_result().unwrap();
-    // F# constraint (Lean Borrow.Step and Borrow.writing_worker_checks_returned_permission).
-    // The implementation's RefCell guard owns the selected field projection. The
-    // path is guard -> field -> reborrow -> callback -> worker. The returned
-    // facet has Send and no Sync, so the worker can write. Join it before
-    // the callback returns, then end the reborrow and the field projection.
-    let private independentGuard () =
-        let guard = root 2UL
-        let selected = descend guard [0UL]
-        let sibling = descend guard [1UL]
-        let initial = fieldGrant 5UL { DeclaringInterface = 2UL; Ordinal = 9UL } Access.Shared local Access.Exclusive send
-        let grant = { initial with BorrowSource = selected; BorrowSourceMode = local; Guard = guard }
-        let other = { grant with Invocation = 6UL; BorrowSource = sibling; BorrowSourceObject = 12n; Pair = pair 12n grant.Pair.TableWord }
-        let replacement = { other with Invocation = 7UL; BorrowSource = selected }
-        let relay =
-            { grant with Invocation = 8UL; Slot = { grant.Slot with Ordinal = 10UL }
-                         Receiver = guard; ReceiverMode = local; ReceiverAccess = Access.Exclusive }
-        let external =
-            { grant with Invocation = 9UL; Slot = { grant.Slot with Ordinal = 11UL } }
-        let context = fixtures
-                            [(grant.Slot, { declaration grant Delivery.Callback with Returns = Wire.Fallible })
-                             (relay.Slot, declaration relay Delivery.Ordinary)
-                             (external.Slot, declaration external Delivery.Ordinary)]
-                            [(grant, Delivery.Callback); (other, Delivery.Callback); (replacement, Delivery.Callback)
-                             (relay, Delivery.Ordinary); (external, Delivery.Ordinary)]
-        let authority = { Access = Access.Exclusive; Place = guard; Mode = local }
-        let advance = accepted context authority
-        let project value = advance start (issue [] (Request.ProjectGuard value))
-        let projected = project grant
-        let narrowed = advance projected (reborrow [child] Scope.Ordinary Access.Exclusive)
-        let entering = result [child; child] Delivery.Callback grant
-        let inCallback = advance narrowed entering
-        let workerPath = [child; child; child]
-        let running = advance inCallback (reborrow workerPath Scope.Worker Access.Exclusive)
-        refused context authority running (finishResult [child; child] grant)
-        refused context authority running (finish [child] Scope.Ordinary)
-        refused context authority running (finish [] Scope.Ordinary)
-        refused context authority inCallback (reborrow workerPath Scope.Worker Access.Shared)
-        let joined = advance running (finish workerPath Scope.Worker)
-        let callbackFinished = advance joined (finishResult [child; child] grant)
-        let idle = advance (advance callbackFinished (finish [child] Scope.Ordinary)) (finish [] Scope.Ordinary)
-        require "Joined worker and guard complete the call." (idle.Borrows = Tree.Idle && receiptFinished grant idle)
-
-        refused context authority (project other) (result [child] Delivery.Callback grant)
-        refused context authority (project replacement) (result [child] Delivery.Callback grant)
-        refused context { authority with Place = sibling } start (result [] Delivery.Callback grant)
-
-        let carriedThroughResult = advance start (result [] Delivery.Ordinary relay)
-        advance carriedThroughResult (result [child] Delivery.Callback grant) |> ignore
-
-    // Rust in exclusive_com.rs (local_receiver_returns_a_borrow_of_an_independently_owned_facet).
-    // In ISameAllocationBorrowAbi::with_shared_view's callback:
-    //     let raw_borrow = borrow.as_raw();
-    //     assert_eq!(raw_borrow, exact_shared);
-    //     assert_eq!(raw_borrow.object, raw_local.object);
-    //     assert_ne!(raw_borrow.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
-    // F# constraint (Lean Borrow.BorrowOrigin and Borrow.Step.enter_matches_grant).
-    // Receiver and BorrowSource share an allocation address. Their RootId values
-    // differ because the retained guard supplies the borrow. The callback
-    // records the invocation and exact table, which must match at entry.
-    let private callbackLedger () =
-        let guard = root 3UL
-        let baseSlot = { DeclaringInterface = 6UL; Ordinal = 0UL }
-        let initial = fieldGrant 10UL baseSlot Access.Shared local Access.Shared shared
-        let grant =
-            { initial with BorrowSource = guard; BorrowSourceObject = initial.ReceiverObject
-                           Pair = pair initial.ReceiverObject 41n; Guard = guard }
-        let retry = { grant with Invocation = 11UL }
-        let localFacet = { grant with Invocation = 12UL; Slot = { baseSlot with Ordinal = 1UL }
-                                      Identity = identity 6 1uy; Pair = pair grant.BorrowSourceObject 44n; Mode = local }
-        let fixtures = fixtures
-                            [(baseSlot, declaration grant Delivery.Callback)
-                             (localFacet.Slot, declaration localFacet Delivery.Callback)]
-                            [(grant, Delivery.Callback); (retry, Delivery.Callback); (localFacet, Delivery.Callback)]
-        let otherIdentity = identity 7 0uy
-        let staleIdentity = identity 6 7uy
-        let context =
-            { fixtures with IdentityAt = function 42n -> Some otherIdentity | 43n -> Some staleIdentity | table -> fixtures.IdentityAt table }
-        let authority = { Access = Access.Shared; Place = guard; Mode = shared }
-        let advance = accepted context authority
-        let entry = result [] Delivery.Callback grant
-        let inCallback = advance start entry
-        refused context authority inCallback entry
-        refused context authority inCallback (finishResult [] retry)
-        let finished = advance inCallback (finishResult [] grant)
-        refused context authority finished entry
-        refused context authority start (result [] Delivery.Callback { grant with Invocation = 13UL })
-        let finishedTwice = advance (advance finished (result [] Delivery.Callback retry)) (finishResult [] retry)
-        require "A later invocation has its own first delivery."
-            (receiptFinished grant finishedTwice && receiptFinished retry finishedTwice)
-
-        let wrongAccess = { authority with Access = Access.Exclusive }
-        let sharedPath = accepted context wrongAccess start (reborrow [] Scope.Ordinary Access.Shared)
-        refused context wrongAccess sharedPath (result [child] Delivery.Callback grant)
-        refused context { Access = Access.Shared; Place = receiverRoot; Mode = local } start entry
-        let unrelatedSlot = { baseSlot with DeclaringInterface = 7UL }
-        let forgedSlot = { grant with Slot = unrelatedSlot }
-        let generous =
-            { context with Granted = fun _ _ -> true
-                           Slots = fun slot -> if slot = unrelatedSlot then Some (declaration grant Delivery.Callback) else context.Slots slot }
-        refused generous authority start (result [] Delivery.Callback forgedSlot)
-        for table in [42n; 43n] do
-            refused generous authority start (result [] Delivery.Callback { grant with Pair = pair grant.BorrowSourceObject table })
-        refused generous authority start (result [] Delivery.Callback { grant with Identity = otherIdentity; Pair = pair grant.BorrowSourceObject 42n })
-        refused generous authority start (result [] Delivery.Callback { grant with Pair = pair 12n grant.Pair.TableWord })
-
-        // An optional absent delivery consumes first-entry authority without opening a borrow.
-        let absent = advance start (Event.Absence (grant.Invocation, baseSlot))
-        require "An absent first delivery opens no borrow."
-            (absent.Borrows = Tree.Idle && receiptFinished grant absent)
-        refused context authority absent entry
-        refused context authority start (Event.Absence (grant.Invocation, unrelatedSlot))
-        refused context authority inCallback (Event.Absence (grant.Invocation, baseSlot))
-
-        // A Shared guard can first select a Local view, then keep that mode
-        // through the scoped callback. The worker cannot inherit the guard's Sync.
-        refused context authority start (result [] Delivery.Callback localFacet)
-        let selected = advance start (issue [] (Request.SelectFacet (Access.Shared, local)))
-        let inLocalCallback = advance selected (result [child] Delivery.Callback localFacet)
-        refused context authority inLocalCallback (reborrow [child; child] Scope.Worker Access.Shared)
-        refused context authority inLocalCallback (finish [] Scope.Ordinary)
-        let localFinished = advance inLocalCallback (finishResult [child] localFacet)
-        require "The selected view can end after its callback returns."
-            ((advance localFinished (finish [] Scope.Ordinary)).Borrows = Tree.Idle)
-
-    // Rust in exclusive_com.rs (derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results).
-    //     let read = rust_option(derived.child_read()).unwrap();
-    //     std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), 42)).join().unwrap());
-    //     derived.reset();
-    //     IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |child| {
-    //         let mut child = rust_option(child).unwrap();
-    //         std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
-    //     });
-    //     assert_eq!(rust_option(derived.child_read()).unwrap().value(), 73);
-    // F# constraint (Lean BorrowExamples.lean). Both grants use slots from
-    // the base interface and reserve the derived receiver. Its next use
-    // waits for the worker and result borrow to finish.
+    // The inherited slots both take an exclusive receiver. The result determines
+    // whether the worker may read or mutate the selected field.
     let private inheritedBorrows () =
         let baseSlot = { DeclaringInterface = 5UL; Ordinal = 0UL }
         let read = fieldGrant 14UL baseSlot Access.Exclusive local Access.Shared shared
-        let callbackGrant = fieldGrant 15UL { baseSlot with Ordinal = 1UL } Access.Exclusive local Access.Exclusive shared
+        let writeGrant = fieldGrant 15UL { baseSlot with Ordinal = 1UL } Access.Exclusive local Access.Exclusive shared
         let context = fixtures
-                            [(read.Slot, declaration read Delivery.Ordinary); (callbackGrant.Slot, declaration callbackGrant Delivery.Callback)]
-                            [(read, Delivery.Ordinary); (callbackGrant, Delivery.Callback)]
+                            [(read.Slot, declaration read); (writeGrant.Slot, declaration writeGrant)]
+                            [read; writeGrant]
         let authority = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
         let advance = accepted context authority
-        let reading = advance start (result [] Delivery.Ordinary read)
+        let reading = advance start (result [] read)
         let runningReader = advance reading (reborrow [child] Scope.Worker Access.Shared)
         refused context authority runningReader (finish [] Scope.Ordinary)
         let readFinished = advance (advance runningReader (finish [child] Scope.Worker)) (finish [] Scope.Ordinary)
-        let running = advance readFinished (result [] Delivery.Callback callbackGrant)
+        let running = advance readFinished (result [] writeGrant)
         let runningWriter = advance running (reborrow [child] Scope.Worker Access.Exclusive)
-        refused context authority runningWriter (finishResult [] callbackGrant)
+        refused context authority runningWriter (finish [] Scope.Ordinary)
         require "An inherited call keeps the exclusive receiver reserved."
-            (borrowSourceAccess authority.Access runningWriter.Borrows = None)
+            (borrowSourceAccess authority.Access runningWriter = None)
         let joined = advance runningWriter (finish [child] Scope.Worker)
-        let finished = advance joined (finishResult [] callbackGrant)
-        require "Ordinary and callback results release the same receiver after their workers join."
-            (finished.Borrows = Tree.Idle && receiptFinished callbackGrant finished)
+        let finished = advance joined (finish [] Scope.Ordinary)
+        require "Both inherited getters release the receiver after the worker joins." (finished = Tree.Idle)
 
     // The C control takes an exclusive receiver for each access call. Read and
     // Edit select distinct grants. Only Own transfers a shared credit.
@@ -2205,7 +1878,7 @@ module BorrowExamples =
         let cases = Wire.Tagged [ Wire.BorrowCase (Access.Shared, local, value)
                                   Wire.BorrowCase (Access.Exclusive, local, actions)
                                   Wire.SharedOwner value ]
-        let slot = { ReceiverAccess = Access.Exclusive; Delivery = Delivery.Ordinary
+        let slot = { ReceiverAccess = Access.Exclusive
                      Returns = Wire.Fallible; Cases = cases }
         let read =
             { fieldGrant 40UL method Access.Exclusive local Access.Shared local with
@@ -2215,12 +1888,12 @@ module BorrowExamples =
                 Tag = Some 1L; Identity = actions; Pair = pair 12n 72n
                 BorrowSource = descend receiverRoot [1UL]; BorrowSourceObject = 12n }
         let context =
-            { fixtures [(method, slot)] [read, Delivery.Ordinary; edit, Delivery.Ordinary] with
+            { fixtures [(method, slot)] [read; edit] with
                 InvokedSlot = fun id -> if List.contains id [40UL; 41UL; 42UL] then Some method else None }
         let decode id tag readPair =
             let declared = context.InvokedSlot id |> Option.bind context.Slots |> expect "missing access slot"
             Wire.completeMethodResult 0L
-                (fun () -> Wire.completeCase (direction declared.Delivery) declared.Cases (Some tag) context.IdentityAt readPair)
+                (fun () -> Wire.completeCase Wire.Returned declared.Cases (Some tag) context.IdentityAt readPair)
                 (fun () -> failwith "read inactive error payload")
         let receiver = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
         let advance = accepted context receiver
@@ -2228,9 +1901,9 @@ module BorrowExamples =
             require "wire case and installed borrow agree on access and pair"
                 (decode grant.Invocation grant.Tag.Value (fun () -> Wire.toRaw grant.Pair) =
                     Wire.Accepted (Some (Wire.Borrowed (grant.Access, grant.Pair))))
-            let live = advance state (result [] Delivery.Ordinary grant)
+            let live = advance state (result [] grant)
             require "the result suspends the exclusive receiver"
-                (borrowSourceAccess receiver.Access live.Borrows = None)
+                (borrowSourceAccess receiver.Access live = None)
             advance live (finish [] Scope.Ordinary)
         let afterRead = borrow start read
         let before = Map.ofList [(11n, Shared.initial)]
@@ -2251,10 +1924,10 @@ module BorrowExamples =
             SharedCustody.stepAt 2I owner.ObjectWord (Shared.Ordinary Shared.ReleaseStrong) cloned
             |> expect "release received owner"
         require "one owner remains before Edit" (released.After = before)
-        require "Edit uses the same slot and receiver after Own" ((borrow afterRead edit).Borrows = Tree.Idle)
+        require "Edit uses the same slot and receiver after Own" ((borrow afterRead edit) = Tree.Idle)
         let wrong = { edit with Tag = Some 0L }
-        let permissive = { context with Granted = fun _ _ -> true }
-        refused permissive receiver start (result [] Delivery.Ordinary wrong)
+        let permissive = { context with Granted = fun _ -> true }
+        refused permissive receiver start (result [] wrong)
         for tag in [-1L; 3L; Int64.MaxValue] do
             require "an invalid ordinal reads no payload"
                 (decode 41UL tag (fun () -> failwith "invalid tag read pair") = Wire.Rejected (Wire.InvalidTag, None))
@@ -2262,440 +1935,82 @@ module BorrowExamples =
         require "a complete transfer rejected for identity still owes its original credit"
             (decode 41UL 2L (fun () -> Wire.toRaw stale) =
                 Wire.Rejected (Wire.WrongIdentity, Some (Wire.Shared stale)))
-        require "scoped and input enums exclude shared ownership even on Read"
-            (Wire.select Wire.Input cases (Some 0L) = None && Wire.select Wire.Callback cases (Some 0L) = None)
+        require "Even the Read case of an owning enum is not a valid input"
+            (Wire.select Wire.Input cases (Some 0L) = None)
 
-    // Rust in exclusive_com.rs (moved_inputs_support_receiver_and_scoped_borrows).
-    // The callback unwraps a present ComOption and reads 42 before the input drops.
-    // F# constraint (Lean BorrowExamples.implementation_local_borrow_ends_before_moved_input_drops).
-    // The call owns the moved box. Its local authority root provides to the
-    // callback. Destroy can succeed only after the callback borrow ends.
-    let private movedInputBorrow () =
-        let implementationBox = root 4UL
-        let slot = { DeclaringInterface = 1UL; Ordinal = 7UL }
-        let initial = fieldGrant 16UL slot Access.Shared local Access.Shared shared
-        let grant =
-            { initial with BorrowSource = implementationBox; Guard = implementationBox; BorrowSourceAccess = Access.Exclusive }
-        let context = fixtures [(slot, declaration grant Delivery.Callback)] [(grant, Delivery.Callback)]
-        let apply = Boxed.advance context shared implementationBox
-        let entering = Boxed.Action.Borrow (result [] Delivery.Callback grant)
-        let active = apply (Boxed.start 2UL) entering |> expect "The implementation-owned input is borrowed through its own tree."
-        require "The implementation-local input must survive the callback." (apply active Boxed.Action.Destroy = None)
-        let finished = apply active (Boxed.Action.Borrow (finishResult [] grant)) |> expect "The implementation callback returns."
-        require "The implementation can drop after callback return." (apply finished Boxed.Action.Destroy = Some Boxed.State.Destroyed)
+    open BorrowCall
 
+    // IContainerInspector borrows an input mutably but returns the receiver's
+    // own child. The caller may use that input immediately after return.
     let private liveCallDependencies () =
-        let owner key access : BorrowCall.Edge =
-            { Key = key; View = { Place = root key; Object = nativeint key + 10n; Mode = shared; Access = access }
-              Origin = BorrowCall.Owner; Depends = [] }
-        let baseFrame : BorrowCall.Frame =
-            { Edges = [owner 0UL Access.Exclusive; owner 1UL Access.Exclusive; owner 2UL Access.Shared]
-                      |> List.map (fun edge -> edge.Key, edge) |> Map.ofList
+        let owner key address =
+            key, { Key = key; View = { Place = root key; Object = address; Mode = shared; Access = Access.Exclusive }
+                   Origin = Owner; Depends = None }
+        let start =
+            { Edges = Map.ofList [owner 0UL 9n; owner 1UL 10n; owner 2UL 12n]
               Next = 3UL; Issued = Set.empty; Delivered = Set.empty }
-        let withReservations accesses =
-            accesses |> List.mapi (fun index access ->
-                let edge = owner (3UL + uint64 index) Access.Shared
-                { edge with Origin = BorrowCall.Reborrow Scope.Ordinary; Depends = [(0UL, access)] })
-            |> List.fold (fun (frame: BorrowCall.Frame) edge -> { frame with Edges = Map.add edge.Key edge frame.Edges }) baseFrame
-            |> fun frame -> { frame with Next = 3UL + uint64 (List.length accesses) }
-        let canBorrow access frame =
-            BorrowCall.reborrow 0UL Scope.Ordinary access frame |> Option.isSome
-        let lifetimeOnly = withReservations [None]
-        require "a lifetime-only edge blocks finish without spending source access"
-            (canBorrow Access.Exclusive lifetimeOnly && BorrowCall.finish 0UL BorrowCall.Owner lifetimeOnly = None)
-        let sharedSiblings = withReservations [Some Access.Shared; Some Access.Shared]
-        require "shared siblings preserve only shared access"
-            (BorrowCall.validReservations sharedSiblings && canBorrow Access.Shared sharedSiblings
-             && not (canBorrow Access.Exclusive sharedSiblings))
-        let soleWriter = withReservations [Some Access.Exclusive]
-        require "a sole writer suspends all access but is a lawful reservation"
-            (BorrowCall.validReservations soleWriter && not (canBorrow Access.Shared soleWriter)
-             && not (canBorrow Access.Exclusive soleWriter))
-        for reservations in [[Access.Shared; Access.Exclusive]; [Access.Exclusive; Access.Shared]; [Access.Exclusive; Access.Exclusive]] do
-            let frame = reservations |> List.map Some |> withReservations
-            require "any malformed writer combination suspends all access in either order"
-                (not (BorrowCall.validReservations frame)
-                 && not (canBorrow Access.Shared frame) && not (canBorrow Access.Exclusive frame))
-        let make invocation receiver borrowSource receiverAccess taken returned (target: BorrowCall.View) delivery (frame: BorrowCall.Frame) =
-            let slot = { DeclaringInterface = 4UL; Ordinal = invocation }
-            let recv = frame.Edges[receiver].View
-            let source = frame.Edges[borrowSource].View
-            let grant =
-                { (fieldGrant invocation slot receiverAccess recv.Mode returned target.Mode) with
-                    Receiver = recv.Place; ReceiverObject = recv.Object; BorrowSource = target.Place; BorrowSourceObject = target.Object
-                    BorrowSourceMode = source.Mode; BorrowSourceAccess = source.Access; Guard = source.Place
-                    Identity = identity 4 9uy; Pair = pair target.Object 42n
-                    Tag = if delivery = Delivery.Callback then Some 1L else None }
-            let selected: BorrowCall.Selection =
-                { Receiver = receiver; BorrowSource = borrowSource; Taken = taken; Grant = grant; Delivery = delivery; Arguments = [] }
-            let context: BorrowCall.Context =
-                { Results = fixtures [(slot, declaration grant delivery)] [(grant, delivery)]
-                  Parameters = fun _ -> []
-                  Selected = fun id -> if id = invocation then Some selected else None
-                  FieldAt = fun _ _ -> Some target.Object }
-            context, selected
-        let openCall (ctx, selected: BorrowCall.Selection) frame =
-            let call, reserved = BorrowCall.beginCall ctx selected.Grant.Invocation frame |> Option.get
-            let delivered = BorrowCall.deliver ctx call reserved |> Option.get
-            require "call entry and delivery preserve direct reservation validity"
-                (BorrowCall.validReservations reserved && BorrowCall.validReservations delivered)
-            call, delivered
-        let present body = BorrowCall.Present ([], body, [])
-        let absence = BorrowCall.Absence ([], [], [])
-        let readView key =
-            [BorrowCall.BorrowFrom (key, Scope.Ordinary, Access.Shared); BorrowCall.EndReborrow (key + 1UL, Scope.Ordinary)]
-        let staticSource = baseFrame.Edges[1UL].View
-        let ordinary, active =
-            openCall (make 0UL 0UL 1UL Access.Exclusive Access.Shared Access.Shared staticSource Delivery.Ordinary baseFrame) baseFrame
-        require "static borrow source and mutable receiver are reserved while the unrelated owner can move"
-            (BorrowCall.finish 0UL BorrowCall.Owner active = None && BorrowCall.finish 1UL BorrowCall.Owner active = None
-             && Option.isSome (BorrowCall.finish 2UL BorrowCall.Owner active))
-        let independent, borrowed = make 9UL 0UL 1UL Access.Exclusive Access.Shared Access.Shared staticSource Delivery.Callback baseFrame
-        let call, reserved = BorrowCall.beginCall independent borrowed.Grant.Invocation baseFrame |> Option.get
-        let borrowReceiver = BorrowCall.reborrowFor (Some borrowed.Grant.Invocation) call.Reservation
-        let busy = borrowReceiver Scope.Worker Access.Exclusive reserved |> Option.get
-        let withResult = BorrowCall.deliver independent call busy |> Option.get
-        let joined = BorrowCall.finish 4UL (BorrowCall.ImplementationBorrow (borrowed.Grant.Invocation, Scope.Worker)) withResult |> Option.get
-        require "a result from an independent borrow source keeps the receiver reserved without changing its access"
-            (borrowReceiver Scope.Ordinary Access.Shared withResult = None
-             && borrowReceiver Scope.Ordinary Access.Exclusive withResult = None
-             && BorrowCall.returnFrom call joined = None
-             && Option.isSome (borrowReceiver Scope.Ordinary Access.Shared joined))
-        require "the caller cannot reborrow an implementation's private receiver reservation"
-            (BorrowCall.reborrow call.Reservation Scope.Ordinary Access.Shared joined = None)
-        let worker = BorrowCall.reborrow 4UL Scope.Worker Access.Shared active |> Option.get
-        let result = BorrowCall.Result (ordinary.Selection.Grant, Delivery.Ordinary, None)
-        require "the result cannot end before its joined worker" (BorrowCall.finish 4UL result worker = None)
-        let released = worker |> BorrowCall.finish 5UL (BorrowCall.Reborrow Scope.Worker) |> Option.bind (BorrowCall.finish 4UL result)
-                       |> Option.bind (BorrowCall.returnFrom ordinary) |> Option.get
-        require "ordinary last use releases its mutable receiver and preserves valid reservations"
-            (BorrowCall.validReservations released && Option.isSome (BorrowCall.finish 0UL BorrowCall.Owner released))
+        let inspect = fieldGrant 10UL { DeclaringInterface = 4UL; Ordinal = 0UL } Access.Shared shared Access.Shared shared
+        // A synthetic required, fallible getter also checks absence and error rules.
+        let nested =
+            { fieldGrant 11UL { DeclaringInterface = 5UL; Ordinal = 0UL } Access.Shared shared Access.Shared shared with
+                Receiver = field; ReceiverObject = 11n; BorrowSource = descend field [1UL]; BorrowSourceObject = 84n
+                Pair = pair 84n 74n; Tag = None }
+        let context outer arguments =
+            let childSlot = { declaration nested with Returns = Wire.Fallible }
+            { Results = fixtures [outer.Slot, declaration outer; nested.Slot, childSlot] [outer; nested]
+              Selected = function
+                  | 10UL -> Some { Receiver = 1UL; Grant = outer; Arguments = arguments }
+                  | 11UL -> Some { Receiver = 5UL; Grant = nested; Arguments = [] }
+                  | _ -> None
+              Parameters = fun slot -> if slot = outer.Slot then [{ Access = Access.Exclusive; Optional = false }] else []
+              StableOwner = fun _ -> None
+              FieldAt = fun _ place ->
+                  if place = field then Some 11n
+                  elif place = nested.BorrowSource then Some 84n
+                  else None }
+        let ctx = context inspect [Some 2UL]
+        let get = Invoke (10UL, [], Wire.Value (Some inspect.Pair))
+        let returned = run ctx start [get] |> expect "the inspector supplies the receiver's child"
+        let child = Invoke (11UL, [], Wire.Value (Some nested.Pair))
+        let live = run ctx returned [child] |> expect "a second call projects through the first result"
+        require "nested results reserve their receiver and release the separate input"
+            (validReservations live && (finish 1UL Owner live).IsNone && (finish 2UL Owner live).IsSome
+             && (run ctx live [EndResult 5UL]).IsNone && (run ctx live [get]).IsNone)
+        let worker = run ctx live [BorrowFrom (7UL, Scope.Worker, Access.Shared)] |> expect "nested read worker"
+        require "the worker must join before either result can end"
+            ((run ctx worker [EndResult 7UL]).IsNone && (run ctx worker [EndResult 5UL]).IsNone)
+        let released =
+            run ctx worker [EndReborrow (8UL, Scope.Worker); EndResult 7UL; EndResult 5UL] |> expect "join and end"
+        require "all receiver and argument reservations end" (released.Edges = start.Edges)
+        let borrowInput = BorrowFrom (4UL, Scope.Worker, Access.Shared)
+        let withBody steps = run ctx start [Invoke (10UL, steps, Wire.Value None)]
+        require "a borrowed argument must be released before the implementation returns"
+            ((withBody [borrowInput]).IsNone &&
+             (withBody [borrowInput; EndReborrow (5UL, Scope.Worker)] |> Option.exists (fun after -> after.Edges = start.Edges)))
+        require "a required argument cannot be absent or alias the reserved receiver"
+            ((run (context inspect [None]) start [get]).IsNone && (run (context inspect [Some 1UL]) start [get]).IsNone)
+        require "a required result cannot be absent and a plain result cannot report an error"
+            ((run ctx returned [Invoke (11UL, [], Wire.Value None)]).IsNone
+             && (run ctx start [Invoke (10UL, [], Wire.DeclaredError 0)]).IsNone)
+        for code in [-7; 0; 1] do
+            require "a declared error releases the inner reservation for every status sign"
+                (run ctx returned [Invoke (11UL, [], Wire.DeclaredError code)] |> Option.exists (fun after -> after.Edges = returned.Edges))
+        let wrong = { inspect with BorrowSource = root 2UL; BorrowSourceObject = 12n; Pair = pair 12n 101n }
+        require "a live argument with the exact interface cannot back a receiver-bound result"
+            ((run (context wrong [Some 2UL]) start [Invoke (10UL, [], Wire.Value (Some wrong.Pair))]).IsNone)
 
-        let child = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 51n }
-        let _, carrying = openCall (make 1UL 0UL 0UL Access.Exclusive Access.Exclusive Access.Exclusive child Delivery.Ordinary baseFrame) baseFrame
-        let relay id borrowSource (f: BorrowCall.Frame) =
-            let ctx, s = make id 2UL borrowSource Access.Shared Access.Exclusive Access.Exclusive f.Edges[borrowSource].View Delivery.Callback f
-            let s = { s with Arguments = [Some borrowSource] }
-            openCall ({ ctx with Parameters = fun _ -> [{ Access = Access.Exclusive; Optional = false }]
-                                 Selected = fun invocation -> if invocation = id then Some s else None }, s) f
-        let first, nested = relay 2UL 4UL carrying
-        let second, deeper = relay 3UL 7UL nested
-        let joinedSource = BorrowCall.reborrow 10UL Scope.Worker Access.Exclusive deeper |> Option.get
-        let _, deepest = relay 4UL 11UL joinedSource
-        require "relays through ordinary child, callback, and worker keep the same selected object"
-            (deepest.Edges[14UL].View.Object = child.Object && BorrowCall.returnFrom first deepest = None
-             && BorrowCall.returnFrom second deepest = None)
-
-        let readers = BorrowCall.reborrow 1UL Scope.Worker Access.Shared baseFrame |> Option.get
-        let field = { staticSource with Place = descend staticSource.Place [0UL]; Object = 42n; Access = Access.Shared }
-        let ctx, select = make 5UL 0UL 1UL Access.Shared Access.Shared Access.Shared field Delivery.Callback readers
-        let call, reserved = BorrowCall.beginCall ctx 5UL readers |> Option.get
-        let projected = BorrowCall.deliver ctx call reserved |> Option.get
-        let normal = BorrowCall.scopedReturn ctx call 1 (present []) reserved |> Option.get
-        let spawn = BorrowCall.BorrowFrom (5UL, Scope.Worker, Access.Shared)
-        let join = BorrowCall.EndReborrow (6UL, Scope.Worker)
-        require "a result's worker must join before the branded return completes"
-            (BorrowCall.scopedReturn ctx call 1 (present [spawn]) reserved = None
-             && Option.isSome (BorrowCall.scopedReturn ctx call 1 (present [spawn; join]) reserved))
-        let unknownContract = { ctx with Results = Borrow.empty }
-        let otherSlot = { ctx with Results = { ctx.Results with InvokedSlot = fun _ -> Some { select.Grant.Slot with Ordinal = 99UL } } }
-        let otherDecl = { declaration select.Grant select.Delivery with Cases = Wire.Direct (borrowCase select.Grant) }
-        let different = { ctx with Results = { ctx.Results with Slots = fun _ -> Some otherDecl } }
-        require "the declaring slot, invocation and selected case must agree"
-            ([unknownContract; otherSlot; different] |> List.forall (fun candidate ->
-                BorrowCall.beginCall candidate select.Grant.Invocation readers |> Option.isNone))
-
-        // Inherited IVisit.visit delivers a required token or a declared error.
-        let requiredGrant =
-            { select.Grant with Tag = None; Slot = { DeclaringInterface = 7UL; Ordinal = 0UL }
-                                BorrowSource = descend (root 0UL) [0UL]; BorrowSourceAccess = Access.Shared }
-        let required = { select with Grant = requiredGrant; BorrowSource = 0UL }
-        let requiredSlot = { declaration required.Grant Delivery.Callback with Returns = Wire.Fallible }
-        let requiredContext =
-            { ctx with Results = fixtures [(required.Grant.Slot, requiredSlot)] [(required.Grant, Delivery.Callback)]
-                       Selected = fun _ -> Some required }
-        let visit status delivery = BorrowCall.runCall requiredContext required.Grant.Invocation status delivery readers
-        let plainDirect = { requiredContext with Results = { requiredContext.Results with Slots = fun _ -> Some { requiredSlot with Returns = Wire.Plain } } }
-        require "a direct scoped borrow needs the outer status result"
-            (BorrowCall.beginCall plainDirect requiredGrant.Invocation readers = None)
-        require "a required callback runs the user with the borrow and cannot deliver absence"
-            ((visit 0 (present [spawn; join]) |> Option.exists (fun (_, events, after) ->
-                events = [Wire.Value (Some required.Grant.Pair)] && List.forall BorrowCall.runsUser events && after.Edges = readers.Edges))
-             && visit 0 absence = None)
-        for code in [0; 7; -11] do
-            let rejection = BorrowCall.Application (code, [], [])
-            require "a declared error reaches the ABI callback once and skips the user"
-                ((visit 0 rejection |> Option.exists (fun (status, events, after) ->
-                    status = 0 && events = [Wire.DeclaredError code] && not (List.exists BorrowCall.runsUser events)
-                    && after.Delivered.IsEmpty && after.Edges = readers.Edges))
-                 && visit -7 rejection = None
-                 && BorrowCall.scopedReturn ctx call 0 rejection reserved = None)
-        let noPair = { ctx with Results = { ctx.Results with Granted = (fun _ _ -> false); IdentityAt = fun _ -> None } }
-        require "absence requires neither a live implementation source nor readable result metadata"
-            (Option.isSome (BorrowCall.runCall noPair select.Grant.Invocation 1 absence readers)
-             && BorrowCall.runCall unknownContract select.Grant.Invocation 1 absence readers = None)
-        let refused = BorrowCall.Refusal []
-        require "trusted scoped success records one delivery including absence; refusal records none"
-            (BorrowCall.complete call normal |> Option.exists (fun (status, events, _) -> status = 1 && events = [Wire.Value (Some select.Grant.Pair)])
-             && (BorrowCall.scopedReturn ctx call 1 absence reserved |> Option.bind (BorrowCall.complete call)
-                 |> Option.exists (fun (_, events, _) -> events = [Wire.Value None] && List.forall BorrowCall.runsUser events))
-             && (BorrowCall.scopedReturn ctx call -7 refused reserved |> Option.bind (BorrowCall.complete call)
-                 |> Option.exists (fun (status, events, _) -> status = -7 && events = [])))
-        require "no success by omission, no delivery followed by refusal, no substituted completion"
-            (BorrowCall.scopedReturn ctx call 1 refused reserved = None && BorrowCall.scopedReturn ctx call -7 refused projected = None
-             && BorrowCall.complete ordinary normal = None)
-        let changed = { ctx with FieldAt = fun _ _ -> Some 43n }
-        let writer = { select with Taken = Access.Exclusive }
-        let writerContext = { ctx with Selected = fun _ -> Some writer }
-        let writerCall, writerReserved = BorrowCall.beginCall writerContext writer.Grant.Invocation readers |> Option.get
-        require "only a shared projection of the actual object may overlap a whole-guard reader"
-            (projected.Edges[5UL].View.Object = 42n && BorrowCall.deliver changed call reserved = None
-             && BorrowCall.deliver writerContext writerCall writerReserved = None
-             && BorrowCall.deliver ctx call projected = None)
-
-        let sibling key address : BorrowCall.Edge =
-            { (owner key Access.Shared) with
-                View = { field with Place = descend (root 0UL) [key]; Object = address }
-                Origin = BorrowCall.Reborrow Scope.Ordinary; Depends = [(0UL, Some Access.Shared)] }
-        let siblings = { baseFrame with Edges = baseFrame.Edges |> Map.add 1UL (sibling 1UL 51n) |> Map.add 2UL (sibling 2UL 42n) }
-        let ctx, s = make 6UL 1UL 2UL Access.Shared Access.Shared Access.Shared siblings.Edges[2UL].View Delivery.Callback siblings
-        // with_relay_read(receiver, borrow source, callback) passes the second field as an argument.
-        let s = { s with Arguments = [Some 2UL] }
-        let ctx = { ctx with Selected = fun _ -> Some s
-                             Parameters = fun _ -> [{ Access = Access.Shared; Optional = false }] }
-        let call, visiting = openCall (ctx, s) siblings
-        require "siblings preserve the signed pair and both stable dependencies"
-            (visiting.Edges[5UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback, None)
-             && call.Selection.Grant.Pair = pair 42n 42n && BorrowCall.finish 2UL (BorrowCall.Reborrow Scope.Ordinary) visiting = None)
-
-
-        // Rust: with_inspect_container(receiver, input.as_com_mut(), |container| {
-        //     let child = rust_option(container.child()).unwrap(); child.value()
-        // }). The callback result and ordinary child have different addresses and
-        // interface tables. beginCall reborrows input even though neither result uses it.
-        let container = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 84n; Access = Access.Shared }
-        let _, outer = make 20UL 0UL 0UL Access.Shared Access.Shared Access.Shared container Delivery.Callback baseFrame
-        let outer =
-            { outer with Arguments = [Some 1UL]
-                         Grant = { outer.Grant with BorrowSourceAccess = Access.Shared; Slot = { DeclaringInterface = 2UL; Ordinal = 20UL } } }
-        let mutableInput : BorrowCall.Parameter = { Access = Access.Exclusive; Optional = false }
-        let sharedInput = { mutableInput with Access = Access.Shared }
-        let withOuter selections =
-            let grants = selections |> List.map (fun (s: BorrowCall.Selection) -> s.Grant, s.Delivery)
-            { Results = fixtures (grants |> List.map (fun (g, d) -> g.Slot, declaration g d)) grants
-              Selected = fun invocation -> selections |> List.tryFind (fun s -> s.Grant.Invocation = invocation)
-              Parameters = fun slot -> if slot = outer.Grant.Slot then [mutableInput] else []
-              FieldAt = fun source place ->
-                  if source.View.Place = root 0UL && place = container.Place then Some 84n
-                  elif source.View.Place = container.Place && place = descend container.Place [0UL] then Some 42n
-                  else None } : BorrowCall.Context
-        let _, during = openCall (withOuter [outer], outer) baseFrame
-        let _, unrelated = make 27UL 2UL 2UL Access.Shared Access.Shared Access.Shared baseFrame.Edges[2UL].View Delivery.Callback baseFrame
-        let fallible slot (ctx: BorrowCall.Context) =
-            let slots candidate =
-                ctx.Results.Slots candidate
-                |> Option.map (fun declared -> if candidate = slot then { declared with Returns = Wire.Fallible } else declared)
-            { ctx with Results = { ctx.Results with Slots = slots } }
-        let refuseInsideCallback steps =
-            let outcome = present [BorrowCall.Nested (27UL, -11, BorrowCall.Refusal steps)]
-            BorrowCall.runCall (withOuter [outer; unrelated] |> fallible unrelated.Grant.Slot) 20UL 0 outcome baseFrame
-        // A caller can use container in its callback. An unrelated method that
-        // receives no such argument cannot read that caller's variable.
-        require "an unrelated implementation may refuse inside the outer callback"
-            (refuseInsideCallback [] |> Option.isSome)
-        require "the caller's callback borrow remains private even on inner refusal"
-            (refuseInsideCallback [BorrowCall.BorrowFrom (5UL, Scope.Worker, Access.Shared); BorrowCall.EndReborrow (7UL, Scope.Worker)] = None)
-        let child = { container with Place = descend container.Place [0UL]; Object = 42n }
-        let _, inner = make 21UL 5UL 5UL Access.Shared Access.Shared Access.Shared child Delivery.Ordinary during
-        let inner = { inner with Grant = { inner.Grant with Identity = identity 5 10uy; Pair = pair 42n 43n; Tag = Some 1L } }
-        let ctx = withOuter [outer; inner]
-        let run events = BorrowCall.runCall ctx 20UL 0 (present events) baseFrame
-        let getter = BorrowCall.OrdinaryPresent 21UL
-        let read = BorrowCall.BorrowFrom (7UL, Scope.Worker, Access.Shared)
-        let join = BorrowCall.EndReborrow (8UL, Scope.Worker)
-        let lastUse = BorrowCall.EndOrdinary 7UL
-        require "ordinary getter returns to the callback; child is usable until its last use and cannot escape"
-            (run [getter; read; join; lastUse] |> Option.exists (fun (_, _, f) -> BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive f |> Option.isSome))
-        require "outstanding ordinary child or worker prevents outer callback return"
-            (run [getter] = None && run [getter; read; lastUse] = None)
-        let secondChild =
-            { inner with Grant = { inner.Grant with Invocation = 24UL } }
-        let repeated = withOuter [outer; inner; secondChild] |> fallible inner.Grant.Slot
-        let observe events = BorrowCall.runCall repeated 20UL 0 (present events) baseFrame
-        let firstCall, _ = BorrowCall.beginCall repeated 21UL during |> Option.get
-        let secondCall, _ = BorrowCall.beginCall repeated 24UL during |> Option.get
-        let failure = Wire.DeclaredError -7
-        require "only a fallible getter returns a recoverable error and releases its reservation"
-            (inner.Grant.Slot = secondChild.Grant.Slot
-             && BorrowCall.admitsEmpty repeated firstCall failure
-             && not (BorrowCall.admitsEmpty ctx firstCall failure)
-             && BorrowCall.admitsEmpty repeated secondCall failure
-             && (observe [BorrowCall.OrdinaryEmpty (24UL, failure); BorrowCall.OrdinaryEmpty (21UL, failure)]
-                 |> Option.exists (fun (_, _, after) ->
-                    after.Edges = baseFrame.Edges && after.Issued = Set.ofList [20UL; 21UL; 24UL]))
-             && (observe [BorrowCall.OrdinaryEmpty (21UL, Wire.Value ())] |> Option.isSome))
-
-        // A nested getter can obtain its own argument or an independent borrow source.
-        // It cannot steal the outer call's private ComMut, even with an exact grant.
-        let _, hidden = make 23UL 2UL 4UL Access.Shared Access.Shared Access.Shared during.Edges[4UL].View Delivery.Ordinary during
-        let hiddenCtx = withOuter [outer; hidden]
-        require "a signed grant does not borrow another invocation's private argument"
-            (matchesGrant hiddenCtx.Results hidden.Grant hidden.Delivery
-             && BorrowCall.runCall hiddenCtx 20UL 0 (present [BorrowCall.OrdinaryPresent 23UL; BorrowCall.EndOrdinary 7UL]) baseFrame = None)
-
-        // Rust in exclusive_com.rs (scoped_implementation_delivers_an_ordinary_getter_result).
-        // OrdinaryGetterRelay obtains the view in its implementation before the outer callback:
-        //     let child = self.0.child();
-        //     deliver(Ok(child))
-        // Edge 5 borrows the implementation's container field. The getter reserves
-        // that edge (6) and returns the exact child pair (7). The outer callback
-        // reads its own delivered edge (8). The getter result ends at last use.
-        let containerField = baseFrame.Edges[2UL].View
-        let fieldChild = { containerField with Place = descend containerField.Place [0UL]; Object = 42n }
-        let _, getter = make 26UL 2UL 2UL Access.Shared Access.Shared Access.Shared fieldChild Delivery.Ordinary baseFrame
-        let getter = { getter with Receiver = 5UL; BorrowSource = 5UL; Grant = { getter.Grant with Tag = Some 1L; Pair = pair fieldChild.Object 43n } }
-        let _, usingGetter = make 25UL 0UL 2UL Access.Shared Access.Shared Access.Shared fieldChild Delivery.Callback baseFrame
-        let usingGetter =
-            { usingGetter with Arguments = [Some 1UL]; BorrowSource = 7UL; Grant = { usingGetter.Grant with Pair = getter.Grant.Pair } }
-        let getterContext getter =
-            { withOuter [usingGetter; getter] with
-                Parameters = fun slot -> if slot = usingGetter.Grant.Slot then [sharedInput] else []
-                FieldAt = fun source place ->
-                    if source.View.Place = containerField.Place && place = fieldChild.Place then Some fieldChild.Object else None }
-        let getChild =
-            [BorrowCall.BorrowFrom (2UL, Scope.Ordinary, Access.Shared); BorrowCall.OrdinaryPresent 26UL]
-        let endChild = BorrowCall.EndOrdinary 7UL
-        let endContainer = BorrowCall.EndReborrow (5UL, Scope.Ordinary)
-        let useGetter prepare body cleanup =
-            BorrowCall.runCall (getterContext getter) 25UL 0 (BorrowCall.Present (prepare, body, cleanup)) baseFrame
-        require "the implementation's ordinary getter preserves its exact pair until the outer callback returns"
-            (useGetter getChild (readView 8UL) [endChild; endContainer] |> Option.exists (fun (status, events, after) ->
-                status = 0 && events = [Wire.Value (Some getter.Grant.Pair)] && after.Edges = baseFrame.Edges
-                && after.Issued = Set.ofList [25UL; 26UL] && after.Delivered = after.Issued))
-        require "last use releases the getter's receiver and the callback sees only its delivered view"
-            (useGetter (getChild @ [endContainer]) [] [endChild] = None
-             && useGetter (getChild @ [endChild]) [] [endContainer] = None
-             && useGetter getChild (readView 7UL) [endChild; endContainer] = None
-             && useGetter getChild [] [] = None
-             && useGetter getChild [] [endChild] = None)
-        let independentGetter = { getter with Receiver = 2UL; BorrowSource = 2UL }
-        let refuseWithGetter steps =
-            BorrowCall.runCall (getterContext independentGetter) 25UL -11 (BorrowCall.Refusal steps) baseFrame
-        let callIndependent = BorrowCall.OrdinaryPresent 26UL
-        require "a getter result on an independent receiver must also end before refusal"
-            (refuseWithGetter [callIndependent] = None
-             && (refuseWithGetter [callIndependent; BorrowCall.EndOrdinary 6UL] |> Option.exists (fun (_, events, after) ->
-                     events.IsEmpty && after.Edges = baseFrame.Edges)))
-
-        // Rust: the callback cannot finish a reborrow supplied as an argument,
-        // capture its original ComBox mutably, or name the implementation's ComMut.
-        // Given a named mutable ComMut called input, compare the generated Rust calls:
-        // IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| view.value()); input.value(); // passes
-        // IMutableRelayAbi::with_relay_mut(relay, input, |view| view.value()); input.value(); // E0382, input moved
-        // The first spelling creates edge 3 from borrow source 1. It lives through the call.
-        // After return, finishing edge 3 lets borrow source 1 be borrowed again. Passing input
-        // by value gives up that Rust local. The borrow source may still be borrowed afresh.
-        let preborrowed = BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive baseFrame |> Option.get
-        let pre = { outer with Arguments = [Some 3UL] }
-        let runPre events = BorrowCall.runCall (withOuter [pre]) 20UL 0 (present events) preborrowed
-        require "this argument outlives the callback regardless of the distinct returned object"
-            (runPre [BorrowCall.EndReborrow (3UL, Scope.Ordinary)] = None
-             && runPre [BorrowCall.BorrowFrom (1UL, Scope.Ordinary, Access.Shared)] = None
-             && runPre [BorrowCall.BorrowFrom (5UL, Scope.Ordinary, Access.Shared)] = None
-             && (runPre [] |> Option.exists (fun (_, _, f) ->
-                    BorrowCall.finish 3UL (BorrowCall.Reborrow Scope.Ordinary) f
-                    |> Option.bind (BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive) |> Option.isSome)))
-        let beginArgs args parameters =
-            let selected = { outer with Arguments = args }
-            let context = { withOuter [selected] with Parameters = fun _ -> parameters }
-            BorrowCall.beginCall context 20UL baseFrame |> Option.isSome
-        require "borrowed parameters enforce arity, required presence, and simultaneous access"
-            (not (beginArgs [] [mutableInput]) && not (beginArgs [None] [mutableInput])
-             && beginArgs [None] [{ mutableInput with Optional = true }]
-             && not (beginArgs [Some 1UL; Some 1UL] [mutableInput; mutableInput])
-             && beginArgs [Some 1UL; Some 1UL] [sharedInput; sharedInput])
-
-        // A relay implementation passes its own argument (4) to an inner
-        // relay, with its worker (5) reading that argument. Inside the inner
-        // callback it forwards the same view (8), then joins after native return.
-        let sharedSource = { baseFrame.Edges[1UL].View with Access = Access.Shared }
-        let relay id receiver borrowSource argument =
-            let _, s = make id receiver 1UL Access.Shared Access.Shared Access.Shared sharedSource Delivery.Callback baseFrame
-            { s with BorrowSource = borrowSource; Arguments = [Some argument]
-                     Grant = { s.Grant with Slot = { DeclaringInterface = 4UL; Ordinal = 30UL }; BorrowSourceAccess = Access.Shared } }
-        let supply = relay 30UL 0UL 8UL 1UL
-        let receive = relay 31UL 2UL 4UL 4UL
-        let again = relay 32UL 2UL 4UL 4UL
-        let relayCtx selections = { withOuter selections with Parameters = fun _ -> [sharedInput] }
-        let chain = relayCtx [supply; receive; again] |> fallible supply.Grant.Slot
-        let reader = BorrowCall.BorrowFrom (4UL, Scope.Worker, Access.Shared)
-        let joinReader = BorrowCall.EndReborrow (5UL, Scope.Worker)
-        let forward context cleanup outcome =
-            BorrowCall.runCall context 30UL 0 (BorrowCall.Forward ([reader], 31UL, 1, outcome, cleanup)) baseFrame
-        require "outer callback uses the exact inner pair before both methods return"
-            (forward chain [joinReader] (present (readView 9UL)) |> Option.exists (fun (_, events, after) ->
-                events = [Wire.Value (Some receive.Grant.Pair)] && after.Edges = baseFrame.Edges
-                && after.Issued = Set.ofList [30UL; 31UL] && after.Delivered = after.Issued))
-        let _, supplyReserved = BorrowCall.beginCall chain 30UL baseFrame |> Option.get
-        let changed = { supply with Grant = { supply.Grant with Pair = pair sharedSource.Object 43n } }
-        require "caller cannot take private input or inner result, substitute a pair, or skip the outer callback"
-            (BorrowCall.beginCall chain 31UL supplyReserved = None && forward chain [joinReader] (present (readView 8UL)) = None
-             && forward chain [joinReader] (present [BorrowCall.BorrowFrom (9UL, Scope.Ordinary, Access.Shared)]) = None
-             && forward chain [] (present []) = None
-             && forward (relayCtx [changed; receive]) [joinReader] (present []) = None
-             && forward chain [joinReader] absence = None)
-        let localRead invocation key = BorrowCall.Nested (invocation, 0, present (readView key))
-
-        // Rust in exclusive_com.rs (scoped_refusal_keeps_inner_execution_and_releases_the_argument).
-        // RefusingRelay delivers Err(NC_E_BUSY) after reading directly or
-        // via an inner user callback. Both traces release input for set(57).
-        let busyStatus = -11
-        let busy steps = BorrowCall.Application (busyStatus, steps, [])
-        let innerError = BorrowCall.Nested (31UL, 0, busy (readView 6UL))
-        let rejectAfter steps = BorrowCall.runCall chain 30UL 0 (busy steps) baseFrame
-        let finishesWith delivered next =
-            Option.exists (fun (status, events, (after: BorrowCall.Frame)) ->
-                status = 0 && events = [Wire.DeclaredError busyStatus] && not (List.exists BorrowCall.runsUser events)
-                && after.Issued = Set.ofList [30UL; 31UL] && after.Delivered = delivered
-                && after.Edges = baseFrame.Edges && after.Next = next
-                && Option.isSome (BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive after))
-        require "propagating an inner error delivers one outer error"
-            (rejectAfter [innerError] |> finishesWith Set.empty 8UL)
-        require "the outer error retains a successful inner delivery"
-            (rejectAfter [localRead 31UL 7UL] |> finishesWith (Set.singleton 31UL) 9UL)
-        require "an error still requires independent implementation workers to end"
-            (rejectAfter [innerError; BorrowCall.BorrowFrom (2UL, Scope.Worker, Access.Shared)] = None)
-        let withWorker cleanup =
-            BorrowCall.runCall chain 30UL 0 (BorrowCall.Application (7, [reader], cleanup)) baseFrame
-        require "an argument worker must join before returning from a positive error delivery"
-            (withWorker [] = None && (withWorker [joinReader] |> Option.exists (fun (status, events, after) ->
-                status = 0 && events = [Wire.DeclaredError 7] && after.Edges = baseFrame.Edges
-                && Option.isSome (BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive after))))
-        require "a real native refusal has no delivery and preserves the nested history"
-            (BorrowCall.runCall chain 30UL busyStatus (BorrowCall.Refusal [localRead 31UL 7UL]) baseFrame
-             |> Option.exists (fun (status, events, after) ->
-                 status = busyStatus && events.IsEmpty && after.Delivered = Set.singleton 31UL && after.Edges = baseFrame.Edges))
-
-        let absentBetweenReads = BorrowCall.Absence ([localRead 31UL 7UL], [], [localRead 32UL 11UL])
-        require "supplier reads from two distinct inner calls around absent outer delivery"
-            (BorrowCall.runCall chain 30UL 0 absentBetweenReads baseFrame |> Option.exists (fun (_, events, after) ->
-                events = [Wire.Value None] && List.forall BorrowCall.runsUser events && after.Edges = baseFrame.Edges && after.Issued = Set.ofList [30UL; 31UL; 32UL]
-                && after.Delivered = Set.ofList [31UL; 32UL]))
-
-        // Rust: inspect_input starts a worker with input.as_com_ref(), delivers
-        // a sibling ComRef, and joins after deliver returns. The implementation
-        // alone can name those reborrows; a missing join prevents method return.
-        let local, argument = make 22UL 0UL 1UL Access.Shared Access.Shared Access.Shared staticSource Delivery.Callback baseFrame
-        let argument = { argument with Arguments = [Some 1UL] }
-        let ctx = { local with Selected = fun _ -> Some argument
-                               Parameters = fun _ -> [{ mutableInput with Optional = true }] }
-        let beginWorker = BorrowCall.BorrowFrom (4UL, Scope.Worker, Access.Shared)
-        let joinWorker = BorrowCall.EndReborrow (5UL, Scope.Worker)
-        let withWorker body cleanup =
-            BorrowCall.runCall ctx 22UL 0 (BorrowCall.Present ([beginWorker], body, cleanup)) baseFrame
-        require "implementation worker joins after delivery and before returning its borrowed parameter"
-            ((withWorker [] [joinWorker] |> Option.isSome) && withWorker [] [] = None
-             && withWorker [BorrowCall.BorrowFrom (5UL, Scope.Worker, Access.Shared)] [joinWorker] = None)
+        // A separate stable owner can supply a reference through an exclusive receiver.
+        let outside = { wrong with Tag = None; ReceiverAccess = Access.Exclusive }
+        let stable =
+            { context outside [] with
+                StableOwner = fun _ -> Some 2UL
+                Parameters = fun _ -> [] }
+        let held = run stable start [Invoke (10UL, [], Wire.Value (Some outside.Pair))] |> expect "static owner borrow"
+        require "both the receiver and the stable owner stay live"
+            ((finish 1UL Owner held).IsNone && (finish 2UL Owner held).IsNone && (finish 0UL Owner held).IsSome)
+        let joined = run stable held [BorrowFrom (4UL, Scope.Worker, Access.Shared); EndReborrow (5UL, Scope.Worker); EndResult 4UL]
+        require "the worker joins before the result releases both dependencies"
+            (joined |> Option.exists (fun after -> after.Edges = start.Edges))
 
     // Forwarded implementations receive all exact boxes, including callable alternate tables.
     let private movedInputCustody () =
@@ -2719,11 +2034,8 @@ module BorrowExamples =
         reborrowScopes ()
         receiverReservationAndOwner ()
         siblingsAndModes ()
-        independentGuard ()
-        callbackLedger ()
         inheritedBorrows ()
         nativeAccess ()
-        movedInputBorrow ()
         movedInputCustody ()
         liveCallDependencies ()
 module SharedExamples =

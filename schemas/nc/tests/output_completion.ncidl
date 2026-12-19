@@ -33,9 +33,8 @@ interface IComplete {
     fn large_array(&mut self, first: ComBox<IItem>) -> ComResult<[CountAtom; 100000], Status>;
     /// Replaces one owner and completes numeric and boolean outputs together.
     fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> ComResult<ComBox<IItem>, Status>;
-    /// Encodes copied inputs before dispatching a call-scoped borrow.
-    #[scoped]
-    fn visit_input(&self, item: ComBox<IItem>, flags: &[ComOption<()>]) -> ComResult<ComOption<&IItem>, Status>;
+    /// Copied input preparation precedes transfer of the item.
+    fn read_input(&self, item: ComBox<IItem>, flags: &[ComOption<()>]) -> ComResult<u32, Status>;
 }
 
 #[id("ce20f285-8e98-58aa-818f-77520ca88fd0")]

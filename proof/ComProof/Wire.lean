@@ -104,7 +104,7 @@ inductive NativeStatus where
   | failure (code : Nat)
   deriving DecidableEq, Repr
 
-/-- Scoped callbacks and separate factory protocols still use native status. -/
+/-- Separate factory protocols use native status. -/
 def classifyNativeStatus (status : Int32) : NativeStatus :=
   match status.toInt with
   | .ofNat _ => .success
@@ -307,7 +307,7 @@ inductive Delivery (α : Type) where
   | error (status : Int32)
   deriving DecidableEq, Repr
 
-/-- The same declaration rule governs ordinary slots and scoped callbacks. -/
+/-- The outer status result alone declares a recoverable failure. -/
 def ReturnMode.admits (mode : ReturnMode) : Delivery α → Bool
   | .value _ => true
   | .error _ => mode == .fallible
@@ -591,12 +591,11 @@ theorem rejected_shared_releases_original (owner : PresentPair)
   rw [shared_from_raw_of_present_pair (try_into_present_roundtrip owner)]
   simp [trySharedFromPair, rejected]
 
-/-- Which use of a directional enum is being validated. Only ordinary
+/-- Which use of a directional enum is being validated. Only
 results permit a shared transfer among their alternatives. -/
 inductive Direction where
   | input
-  | ordinary
-  | callback
+  | result
   deriving DecidableEq, Repr
 
 /-- Signed success cases. A copied payload is already checked by its codec.
@@ -615,11 +614,11 @@ inductive Cases where
   | tagged (variants : List ResultCase)
   deriving DecidableEq, Repr
 
-/-- A declaration with any owning arm requires ordinary result delivery,
+/-- A declaration with any owning arm requires result delivery,
 even when this invocation would select a borrowed arm. -/
 def Cases.allowed (direction : Direction) (cases : Cases) : Bool :=
   let alternatives := match cases with | .direct payload => [payload] | .tagged variants => variants
-  direction == .ordinary || alternatives.all fun
+  direction == .result || alternatives.all fun
     | .sharedOwner _ => false
     | _ => true
 
@@ -661,10 +660,10 @@ theorem selected_case_grants_borrow {cases : Cases}
   simp [Cases.complete, selected, (checkRequiredPair_ok_iff pair).mpr signed]
 
 theorem selected_case_transfers_owner {cases : Cases}
-    (selected : cases.select .ordinary tag = some (.sharedOwner expected))
+    (selected : cases.select .result tag = some (.sharedOwner expected))
     {identityAt : Nat → Option Identity} {pair : PresentPair}
     (signed : identityAt pair.tableWord = some expected) :
-    cases.complete .ordinary tag identityAt (fun () => pair.toRaw) =
+    cases.complete .result tag identityAt (fun () => pair.toRaw) =
       .accepted (some (.owned (.shared pair))) := by
   simp [Cases.complete, selected, trySharedFromRaw, trySharedFromPair,
     (checkPresent_ok_iff _ _ _).mpr signed]

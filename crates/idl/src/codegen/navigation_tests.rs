@@ -53,7 +53,6 @@ fn typed_interface_and_value_names_keep_their_supplied_identifier_spans() {
         threading: crate::Threading::Local,
         bases: Vec::new(),
         inherited_projections: Vec::new(),
-        scoped_prefixes: Vec::new(),
         methods: vec![method],
     };
     let parts = crate::codegen::expand_interface_parts_with_path(plan, &crate::codegen::sdk_crate_path(None)).unwrap();

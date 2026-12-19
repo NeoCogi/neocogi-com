@@ -23,8 +23,8 @@ REQUIRED_FAILURES = (
     "outer_scope.rs",
     "overlapping_exclusive_borrows.rs",
     "read_mutably_borrowed_source.rs",
+    "return_argument_borrow.rs",
     "return_guard_borrow.rs",
-    "return_callback_borrow.rs",
     "send_shared_cell.rs",
     "send_sync_only_owner.rs",
 )

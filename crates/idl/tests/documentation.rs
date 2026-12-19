@@ -105,22 +105,18 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
             .iter()
             .map(|method| (method.name.as_str(), method.return_passing().unwrap()))
             .collect::<Vec<_>>(),
-        [
-            ("item", TaggedBorrow { mutable: false, scoped: false }),
-            ("item_mut", TaggedBorrow { mutable: true, scoped: false }),
-            ("visit_item", TaggedBorrow { mutable: false, scoped: true }),
-        ]
+        [("item", TaggedBorrow { mutable: false }), ("item_mut", TaggedBorrow { mutable: true }),]
     );
     let generated = neocogi_idl::generate_rust(&graph, "example.optional").unwrap();
     implementation.push_str(&format!("mod optional {{\n{generated}\n}}\n"));
-    // Exercise the declared result, provider continuation and caller helper together.
-    let scoped = neocogi_idl::parse_module(Path::new("example/scoped.ncidl"), example(document, "scoped-contract")).unwrap();
-    let graph = neocogi_idl::resolve_modules(vec![scoped]).unwrap();
-    let bindings = neocogi_idl::generate_rust(&graph, "example.scoped").unwrap();
+    // Exercise a borrowed result through its provider and caller.
+    let shelf = neocogi_idl::parse_module(Path::new("example/shelf.ncidl"), example(document, "shelf-contract")).unwrap();
+    let graph = neocogi_idl::resolve_modules(vec![shelf]).unwrap();
+    let bindings = neocogi_idl::generate_rust(&graph, "example.shelf").unwrap();
     implementation.push_str(&format!(
-        "mod scoped {{\n{bindings}\n{}\n{}\n}}\n",
-        example(document, "scoped-provider"),
-        example(document, "scoped-caller")
+        "mod shelf {{\n{bindings}\n{}\n{}\n}}\n",
+        example(document, "shelf-provider"),
+        example(document, "shelf-caller")
     ));
     // The cross-module language example uses explicit Rust locations, just as
     // a Cargo build does. No generated paths or declarations are rewritten.
@@ -201,7 +197,7 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
             "documented_bootstrap",
             "documented_enum_wire_contract",
             "documented_scoped_storage",
-            "scoped::check_shelf",
+            "shelf::check_shelf",
             "persistence_defaults::documented_format_defaults",
             "format_registration::documented_format_registration",
         ] {

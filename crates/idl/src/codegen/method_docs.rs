@@ -16,9 +16,6 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
     let method_ident = &method.ident;
     let arg_docs = method.args.iter().flat_map(raw_vtable_arg_docs);
     let status_doc = match &method.ok.kind {
-        AbiReturnKind::ScopedBorrow { .. } => quote! {
-            #[doc = "On success the native callback receives the declared result exactly once. A negative status requires zero calls."]
-        },
         AbiReturnKind::Void => quote! {
             #[doc = "Returns void with no result slot. Normal return completes the call."]
         },
@@ -31,9 +28,6 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReceiver::Mutable => "The caller must have exclusive target access across all projections for the call.",
     };
     let result_safety = match &method.ok.kind {
-        AbiReturnKind::ScopedBorrow { .. } => quote! {
-            #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the borrowed interface before returning and must never unwind."]
-        },
         AbiReturnKind::Void => quote! {},
         AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized."]
@@ -142,22 +136,6 @@ fn tagged_result_docs(cases: crate::resolve::EnumCases) -> String {
 /// Generates output-slot documentation for one lowered return value.
 fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
-        AbiReturnKind::ScopedBorrow { direct: true, mutable, .. } => vec![literal_doc(
-            format!(
-                "The success case grants {} to the declared interface until the callback returns.",
-                borrow_access(*mutable)
-            ),
-            ok.rust_ty.span(),
-        )],
-        AbiReturnKind::ScopedBorrow { mutable, .. } => {
-            let access = borrow_access(*mutable);
-            vec![literal_doc(
-                format!(
-                    "The ordinal tag selects the active enum case. A borrowed case supplies the exact interface with its declared access until the callback returns. The cases can require {access}."
-                ),
-                ok.rust_ty.span(),
-            )]
-        }
         AbiReturnKind::Void => {
             vec![quote! {
                 #[doc = "On success, no output value is written."]
@@ -205,7 +183,6 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
     let method_ident = &method.ident;
     let arg_docs = method.args.iter().flat_map(|arg| safe_arg_docs(arg, nc, method.fallible));
     let wrapper_doc = match &method.ok.kind {
-        AbiReturnKind::ScopedBorrow { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => quote! {
             #[doc = "This wrapper calls the native void method with no result slot."]
         },
@@ -310,7 +287,6 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path, fallible: bool) -> Vec
 /// Describes unit, copied, or transferred successful return values.
 fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
-        AbiReturnKind::ScopedBorrow { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => {
             vec![quote! {
                 #[doc = "On success, returns `()`."]

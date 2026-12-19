@@ -16,8 +16,8 @@ use neocogi_com::{ComObject, NcStatus};
 pub unsafe trait ComExclusiveObject: ComObject {
     /// Admits an exclusive call and reborrows its live target. Generated
     /// boxes always grant this reborrow. A custom implementation must grant
-    /// every valid plain ordinary call, including inherited calls. Refusal
-    /// requires a declared error arm or the scoped callback protocol.
+    /// every valid plain call, including inherited calls. Refusal
+    /// requires a declared error arm.
     ///
     /// # Safety
     /// The receiver must address the exact matching initialized storage.

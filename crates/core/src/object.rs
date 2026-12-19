@@ -135,9 +135,8 @@ pub unsafe trait ComObject: Sized + 'static {
 
     /// Admits a shared call and recovers its live target. Generated owners
     /// always grant this borrow. A custom implementation must grant it for
-    /// every valid plain ordinary call, including inherited calls. A fallible
-    /// method can report refusal in the declared error arm. A scoped method
-    /// can refuse before callback delivery through its native status.
+    /// every valid plain call, including inherited calls. A fallible
+    /// method can report refusal in the declared error arm.
     ///
     /// # Safety
     /// The receiver must address the exact matching initialized storage.

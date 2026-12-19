@@ -206,11 +206,11 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
         }
         ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. } => {
             let TaggedEnum { rust_ty, abi_ty, wire, cases } = tagged_enum(graph, module, ty)?;
-            let kind = match passing {
-                ReturnPassing::TaggedBorrow { mutable, scoped: true } => AbiReturnKind::ScopedBorrow { wire, mutable, direct: false },
-                _ => AbiReturnKind::Tagged { wire, cases },
-            };
-            return Ok(AbiReturn { rust_ty, abi_ty, kind });
+            return Ok(AbiReturn {
+                rust_ty,
+                abi_ty,
+                kind: AbiReturnKind::Tagged { wire, cases },
+            });
         }
         ReturnPassing::SharedOwner => OwnerReturnKind::Arc,
         ReturnPassing::BoxOwner => OwnerReturnKind::Box,
@@ -226,23 +226,13 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             };
             let rust_ty = quote! { #nc::#wrapper<'_, #interface_ty> };
             let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
-            let kind = if method.is_scoped() {
-                // Here the explicit ComResult itself supplies the tagged case.
-                AbiReturnKind::ScopedBorrow {
-                    wire: TokenStream::new(),
-                    mutable,
-                    direct: true,
-                }
-            } else {
-                AbiReturnKind::BorrowedResult {
-                    interface_ty: Box::new(interface_ty),
-                    mutable,
-                }
-            };
             return Ok(AbiReturn {
                 rust_ty: rust_type(rust_ty)?,
                 abi_ty,
-                kind,
+                kind: AbiReturnKind::BorrowedResult {
+                    interface_ty: Box::new(interface_ty),
+                    mutable,
+                },
             });
         }
     };

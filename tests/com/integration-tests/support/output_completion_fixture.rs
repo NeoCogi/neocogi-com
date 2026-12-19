@@ -110,15 +110,13 @@ impl IComplete for Receiver {
         })
     }
 
-    fn visit_input<R>(
-        &self,
-        item: ComBox<IItemAbi>,
-        flags: NcCopyFromBufferOffset<'_, ComOption<()>>,
-        callback: impl for<'borrow> FnOnce(neocogi_com_sdk::ComResult<neocogi_com_sdk::ComOption<ComRef<'borrow, IItemAbi>>, NcStatus>) -> R,
-    ) -> R {
+    /// Read the transferred item only after successful flag conversion.
+    fn read_input(&self, item: ComBox<IItemAbi>, flags: NcCopyFromBufferOffset<'_, ComOption<()>>) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
-        let present = matches!(flags.as_slice().first(), Some(ComOption::Some(())));
-        callback(neocogi_com_sdk::ComResult::Ok(present.then(|| item.as_com_ref()).into()))
+        match flags.as_slice().first() {
+            Some(ComOption::Some(())) => neocogi_com_sdk::ComResult::Ok(item.value()),
+            _ => neocogi_com_sdk::ComResult::Err(NC_E_INVALID_ARG),
+        }
     }
 }
 
@@ -158,31 +156,21 @@ fn delivered_error_discards_prefix_and_initializes_result() {
     drop(spare);
 }
 
-/// Caller-side encoding failure drops the undispatched owner before the visit.
+/// Caller-side encoding failure drops the undispatched owner before the call.
 #[test]
-fn scoped_preparation_failure_settles_the_moved_owner_locally() {
+fn input_preparation_failure_settles_the_moved_owner_locally() {
     let (receiver, calls) = receiver();
     let ([first, second], drops) = items();
-    let visits = AtomicUsize::new(0);
-    let visit = |borrow: neocogi_com_sdk::ComOption<ComRef<'_, IItemAbi>>| {
-        visits.fetch_add(1, SeqCst);
-        Option::<ComRef<'_, IItemAbi>>::from(borrow).unwrap().value()
-    };
     // The ABI represents unit with a byte, so this input requires conversion.
     let flags = NcCopyFromBufferOffset::new(0, &[ComOption::Some(())]);
     let probe = Probe::start(Some(0));
-    let failed = ICompleteAbi::with_visit_input(receiver.as_com_ref(), first, flags, visit);
+    let failed = receiver.read_input(first, flags);
     assert!(probe.finish().attempts > 0);
     assert_eq!(failed, neocogi_com_sdk::ComResult::Err(neocogi_com_sdk::NC_E_OUT_OF_MEMORY));
     assert_eq!(calls.load(SeqCst), 0);
-    assert_eq!(visits.load(SeqCst), 0);
     assert_eq!(drops.load(SeqCst), 1);
-    assert_eq!(
-        ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit),
-        neocogi_com_sdk::ComResult::Ok(42)
-    );
+    assert_eq!(receiver.read_input(second, flags), neocogi_com_sdk::ComResult::Ok(42));
     assert_eq!(calls.load(SeqCst), 1);
-    assert_eq!(visits.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 2);
 }
 

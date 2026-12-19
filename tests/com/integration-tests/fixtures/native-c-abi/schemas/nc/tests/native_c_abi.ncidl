@@ -63,12 +63,10 @@ enum NativeBorrow<T> {
     Number(i32),
 }
 
-/// Independent C code exercises optional ownership and scoped borrowing of one value.
+/// Independent C code exercises optional ownership and receiver-bound borrowing of one value.
 interface INativeCapability {
     fn find(&self, mode: u32) -> ComResult<ComOption<ComArc<INativeValue>>, Status>;
     fn load(&self, mode: u32) -> ComResult<ComOption<ComArc<INativeValue>>, Status>;
-    #[scoped]
-    fn observed(&self, mode: u32) -> ComResult<ComOption<&INativeValue>, Status>;
     fn read(&self, borrow: ComOption<&INativeValue>) -> ComResult<i32, Status>;
     fn invalidate(&self) -> ComResult<(), Status>;
     fn invalidate_borrowed(&self, target: &mut INativeBoxedActions);
@@ -76,8 +74,7 @@ interface INativeCapability {
     fn direct_borrow(&self, mode: u32) -> ComResult<ComOption<&INativeValue>, Status>;
     fn read_borrow(&self, borrow: NativeBorrow<&INativeValue>) -> ComResult<i32, Status>;
     fn find_borrow(&self, mode: u32) -> ComResult<NativeBorrow<&INativeValue>, Status>;
-    #[scoped]
-    fn visit_borrow(&self, mode: u32) -> ComResult<ComResult<&INativeValue, i32>, Status>;
+    fn nested_borrow(&self, mode: u32) -> ComResult<ComResult<&INativeValue, i32>, Status>;
 }
 
 /// Each case selects its own interface and access or transfers a shared owner.
@@ -87,14 +84,13 @@ enum NativeAccess {
     Own(ComArc<INativeValue>),
 }
 
-/// Required borrows from a unique receiver, with optional scoped mutation.
+/// Required borrows from a unique receiver, with optional exclusive access.
 interface INativeBoxedActions {
     fn find(&self) -> ComOption<ComArc<INativeValue>>;
     fn invalidate(&mut self);
     fn child(&self) -> ComResult<&INativeBoxedActions, Status>;
     fn child_mut(&mut self) -> ComResult<&mut INativeBoxedActions, Status>;
-    #[scoped]
-    fn visit_child(&mut self) -> ComOption<&mut INativeBoxedActions>;
+    fn optional_child_mut(&mut self) -> ComOption<&mut INativeBoxedActions>;
     /// Moves the argument by value and stores it at the selected position.
     fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32) -> ComResult<(), Status>;
     fn access(&mut self, mode: u32) -> ComResult<NativeAccess, Status>;

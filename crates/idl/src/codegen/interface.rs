@@ -13,7 +13,6 @@ use syn::Result;
 use crate::codegen::method_docs::{literal_doc, raw_vtable_method_docs, safe_method_docs};
 use crate::Threading;
 use crate::codegen::threading_mode;
-mod scoped_result;
 
 use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan, OwnerReturnKind};
 use crate::codegen::util::{checked_u32_len, guid_tokens, private_ident, PrivateNames, interface_companion_ident};
@@ -114,7 +113,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         threading: requirement,
         bases: interface_paths,
         inherited_projections,
-        scoped_prefixes,
         requires_exclusive,
         mut methods,
     } = plan;
@@ -159,9 +157,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     let values_local = names.binding("__nc_values");
     let writer_local = names.binding("__nc_writer");
     let output_local = names.binding("__nc_out");
-    let scoped_context = names.binding("__nc_scoped_context");
-    let scoped_abi_callback = names.binding("__nc_scoped_abi_callback");
-    let scoped_call = names.binding("__nc_scoped_call");
     let identity_local = names.binding("__nc_identity");
     let trait_ident = &name;
     // Implicit format captures do not pass Ident fragments to quote's span
@@ -247,8 +242,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let source_docs = &method.doc_attrs;
         let docs = raw_vtable_method_docs(trait_ident, method);
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
-        let native_return = native_return(nc, method);
-        let out_param = output_parameters(nc, method, &output_local, &scoped_context, &scoped_abi_callback);
+        let out_param = output_parameters(nc, method, &output_local);
         quote! {
             #(#source_docs)*
             #(#docs)*
@@ -259,7 +253,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 #this_local: *mut ::core::ffi::c_void,
                 #(#abi_args,)*
                 #out_param
-            ) #native_return,
+            ),
         }
     });
 
@@ -276,12 +270,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // Argument bindings are positional and distinct from dispatch helpers.
         // Mixed-site spans additionally isolate ordinary macro expansion.
         let params = method.args.iter().flat_map(raw_vtable_arg_params);
-        // Callback delivery retains its status protocol. On an ordinary
-        // call every returning path must initialize the declared result.
-        let scoped = matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. });
-        let reject = if scoped {
-            quote! { return #status_local.normalize_error() }
-        } else if method.fallible {
+        // Every returning path must initialize the declared result.
+        let reject = if method.fallible {
             quote! {{
                 // SAFETY: the caller grants fresh, exclusive result storage.
                 unsafe { #nc::ValueResult::write_err(#output_local, #status_local.normalize_error()); }
@@ -404,46 +394,25 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             })
             .collect::<Vec<_>>();
         let arg_names = method.args.iter().map(|arg| &arg.binding);
-        let native_return = native_return(nc, method);
-        let out_param = output_parameters(nc, method, &output_local, &scoped_context, &scoped_abi_callback);
+        let out_param = output_parameters(nc, method, &output_local);
         // Only the success case transfers a value and publishes prefixes.
         let encode = match &method.ok.kind {
             AbiReturnKind::Void | AbiReturnKind::Plain => quote! {},
-            AbiReturnKind::ScopedBorrow { direct: true, .. } => quote! { #value_local.as_raw() },
-            AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { .. } => {
+            AbiReturnKind::Tagged { .. } => {
                 let wire = &method.ok.abi_ty;
-                quote! { #wire::__nc_encode(#value_local) }
+                quote! {
+                    match #wire::__nc_encode(#value_local) {
+                        ::core::result::Result::Ok(#raw_local) => #raw_local,
+                        ::core::result::Result::Err(#status_local) => #reject,
+                    }
+                }
             }
             AbiReturnKind::BorrowedResult { .. } => quote! { #value_local.as_raw() },
             AbiReturnKind::Owned(OwnerReturnKind::Arc) if method.fallible => quote! { #value_local.into_raw() },
             AbiReturnKind::Owned(_) => quote! { #value_local },
         };
-        let encode = match &method.ok.kind {
-            AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => {
-                let error = if scoped {
-                    quote! { return #scoped_call.finish(#status_local.normalize_error()) }
-                } else {
-                    reject.clone()
-                };
-                quote! {
-                    match #encode {
-                        ::core::result::Result::Ok(#raw_local) => #raw_local,
-                        ::core::result::Result::Err(#status_local) => #error,
-                    }
-                }
-            }
-            _ => encode,
-        };
-        let deliver = |wire: TokenStream| {
-            if scoped {
-                // SAFETY: the provider's continuation keeps the selected borrow live
-                // through the synchronous native callback, including nested calls.
-                quote! { unsafe { #scoped_abi_callback(#scoped_context, #wire); } }
-            } else {
-                // SAFETY: the caller supplies aligned writable result storage.
-                quote! { unsafe { #output_local.write(#wire); } }
-            }
-        };
+        // SAFETY: the caller supplies aligned writable result storage.
+        let deliver = |wire: TokenStream| quote! { unsafe { #output_local.write(#wire); } };
         let publish = if matches!(method.ok.kind, AbiReturnKind::Void) {
             quote! { #(#buffer_publication)* }
         } else if matches!(method.ok.kind, AbiReturnKind::Plain) {
@@ -515,33 +484,15 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             ReceiverStorage::Scoped => quote! { &mut *#value_ident },
         };
         let receiver_mut = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { mut });
-        let completion = if matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. }) {
-            // The implementation calls the callback before its field guard ends.
-            quote! {
-                #nc::__nc_scoped_implementation(|#scoped_call| {
-                    <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names,)* |#result_local| {
-                        #publish
-                        #scoped_call.finish(#nc::NC_OK)
-                    })
-                })
-            }
-        } else {
-            let invoke = quote! { <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names),*) };
-            // Stack implementations retain their separate call gate. Owner-backed
-            // dispatch has only a short reborrow of the caller's reference.
-            let release = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { ::core::mem::drop(#value_ident); });
-            let binding = (!matches!(method.ok.kind, AbiReturnKind::Void)).then(|| quote! { let #result_local = });
-            quote! {
-                #binding #invoke;
-                #release
-                #publish
-            }
-        };
+        let invoke = quote! { <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names),*) };
+        // Stack implementations retain their separate call gate. Owner-backed
+        // dispatch has only a short reborrow of the caller's reference.
+        let release = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { ::core::mem::drop(#value_ident); });
+        let binding = (!matches!(method.ok.kind, AbiReturnKind::Void)).then(|| quote! { let #result_local = });
         quote! {
             #(#source_docs)*
             /// Validates arguments and dispatches through the caller's live target borrow.
             /// Ordinary borrowed results retain the caller's receiver lifetime.
-            /// The implementation keeps the borrow valid through scoped delivery.
             ///
             /// # Safety
             /// The interface belongs to the exact live implementation storage. The
@@ -555,7 +506,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 #this_local: *mut ::core::ffi::c_void,
                 #(#params,)*
                 #out_param
-            ) #native_return {
+            ) {
                 // SAFETY: the receiver is mandatory and live in every typed call.
                 let #this_local = unsafe { ::core::ptr::NonNull::new_unchecked(#this_local) };
                 // SAFETY: every count has a distinct writable slot on entry.
@@ -567,7 +518,9 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     ::core::result::Result::Ok(#value_local) => #value_local,
                     ::core::result::Result::Err(#status_local) => #reject,
                 };
-                #completion
+                #binding #invoke;
+                #release
+                #publish
             }
         }
     });
@@ -585,55 +538,19 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     // and borrowed `ComRef` handles provide this wrapper by reference, and a derived view
     // dereferences through its generated base views for inherited calls.
     let mut wrapper_methods = Vec::new();
-    for method in methods.iter().filter(|method| !matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. })) {
+    for method in &methods {
         let user_docs = &method.doc_attrs;
         let generated_docs = safe_method_docs(trait_ident, method, nc);
         let body = safe_wrapper_method_body(nc, method, &mut names);
         wrapper_methods.push(quote! { #(#user_docs)* #(#generated_docs)* pub #body });
     }
 
-    let scoped_methods = methods
-        .iter()
-        .filter_map(|method| scoped_result::marker_method(nc, method, id, &mut names))
-        .collect::<Vec<_>>();
-    let mut scoped_witnesses = Vec::new();
-    if !scoped_methods.is_empty() {
-        let iid = proc_macro2::Literal::u128_unsuffixed(u128::from_be_bytes(id.to_uuid_bytes()));
-        scoped_witnesses.push(quote! {
-            // SAFETY: The declaring marker uses its own complete table.
-            unsafe impl #nc::__NcScopedPrefix<#iid> for #abi_ident { type Base = Self; }
-        });
-    }
-    if let Some(base) = base {
-        let base_abi = generated_path(base, Companion::Abi);
-        for prefix in scoped_prefixes {
-            let iid = proc_macro2::Literal::u128_unsuffixed(u128::from_be_bytes(prefix.to_uuid_bytes()));
-            scoped_witnesses.push(quote! {
-                // SAFETY: Every hop follows the checked first-base physical table.
-                // The immediate parent supplies the exact declaring Rust marker.
-                unsafe impl #nc::__NcScopedPrefix<#iid> for #abi_ident {
-                    type Base = <#base_abi as #nc::__NcScopedPrefix<#iid>>::Base;
-                }
-            });
-        }
-    }
-    let marker_methods = if scoped_methods.is_empty() {
-        quote! {}
-    } else {
-        quote! {
-            impl #abi_ident {
-                #(#scoped_methods)*
-            }
-        }
-    };
     let wrapper_items = quote! {
         impl #wrapper_ident {
             #(#wrapper_methods)*
         }
 
         #wrapper_base
-        #marker_methods
-        #(#scoped_witnesses)*
     };
     let wrapper_imports = names.binding_imports_for(&wrapper_items);
     let marker_doc = literal_doc(
@@ -648,7 +565,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             _ => None,
         });
         let result = match &method.ok.kind {
-            AbiReturnKind::Tagged { wire, .. } | AbiReturnKind::ScopedBorrow { wire, .. } => Some(wire),
+            AbiReturnKind::Tagged { wire, .. } => Some(wire),
             _ => None,
         };
         arguments.chain(result)
@@ -856,8 +773,8 @@ fn check_method_codecs(nc: &syn::Path, method: &AbiMethod) -> TokenStream {
     }
     match &method.ok.kind {
         AbiReturnKind::Plain => checks.extend(copied(&method.ok.rust_ty)),
-        AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => checks.extend(tagged(&method.ok.abi_ty)),
-        AbiReturnKind::ScopedBorrow { direct: true, .. } | AbiReturnKind::Void | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => {}
+        AbiReturnKind::Tagged { .. } => checks.extend(tagged(&method.ok.abi_ty)),
+        AbiReturnKind::Void | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => {}
     }
     if checks.is_empty() {
         checks
@@ -866,21 +783,11 @@ fn check_method_codecs(nc: &syn::Path, method: &AbiMethod) -> TokenStream {
     }
 }
 
-/// Only a scoped callback can be refused without delivering a value.
-/// Ordinary methods return void and write the declared wire on every return.
-fn native_return(nc: &syn::Path, method: &AbiMethod) -> TokenStream {
-    match method.ok.kind {
-        AbiReturnKind::ScopedBorrow { .. } => quote! { -> #nc::NcStatus },
-        _ => TokenStream::new(),
-    }
-}
-
 /// Emits one physical result contract for both sides of dispatch.
-fn output_parameters(nc: &syn::Path, method: &AbiMethod, output: &syn::Ident, context: &syn::Ident, callback: &syn::Ident) -> TokenStream {
+fn output_parameters(nc: &syn::Path, method: &AbiMethod, output: &syn::Ident) -> TokenStream {
     let wire = method.wire_type(nc);
     match method.ok.kind {
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::ScopedBorrow { .. } => scoped_result::raw_parameters(nc, &wire, context, callback),
         _ => quote! { #output: *mut #wire, },
     }
 }
@@ -1018,7 +925,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                         decode(quote! { unsafe { #nc::#handle::<#interface_ty>::from_raw(#result_local) } })
                     }
                 }
-                AbiReturnKind::Void | AbiReturnKind::ScopedBorrow { .. } => unreachable!(),
+                AbiReturnKind::Void => unreachable!(),
             };
             (
                 quote! { let mut #output_local = ::core::mem::MaybeUninit::<#abi_ret>::uninit(); },

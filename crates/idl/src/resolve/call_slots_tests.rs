@@ -108,61 +108,35 @@ fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
     &interface.methods
 }
 
-/// A scoped callback requires an enum capable of borrowing an interface.
-#[test]
-fn unused_scoped_templates_reject_impossible_result_shapes() {
-    for (prefix, result) in [
-        ("", "u32"),
-        ("struct Record { value: u32 }", "Record"),
-        ("enum Plain { Empty, Number(u32) }", "Plain"),
-        ("enum Mixed { View(&IItem), Own(ComArc<IItem>) }", "Mixed"),
-        ("enum Mixed<U> { View(&IItem), Other(U) }", "Mixed<ComArc<IItem>>"),
-        ("", "&IItem"),
-        ("", "ComOption<u32>"),
-        ("", "ComOption<&[T]>"),
-        ("enum Payload<U> { Missing, Present { value: U } }", "Payload<&T>"),
-    ] {
-        let source = format!("{prefix}\ninterface IItem {{}}\ninterface IUnused<T> {{\n    #[scoped] fn get(&self) -> {result};\n}}");
-        let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
-            panic!("expected a scoped result diagnostic: {source}");
-        };
-        let [diagnostic] = error.diagnostics.as_slice() else {
-            panic!("expected one scoped result diagnostic: {error}");
-        };
-        assert_eq!(diagnostic.code, "EIDL062", "{error}");
-        assert_eq!(diagnostic.labels[0].span.path(), "proof/borrows.ncidl");
-        assert_eq!(diagnostic.labels[0].span.start().line, 4);
-        assert!(
-            error
-                .to_string()
-                .contains("IUnused::get result: #[scoped] requires an enum with a borrowed interface case"),
-            "{error}"
-        );
-    }
-}
-
 /// Dependent shapes come through open admission and get checked after substitution.
 #[test]
-fn scoped_templates_defer_bound_parameters_and_interface_targets() {
+fn template_results_check_exclusive_borrows_after_substitution() {
     for result in ["T", "ComOption<T>", "ComOption<&T>", "neocogi::lang::ComOption<&T>", "ComResult<&mut T, u32>"] {
-        let source = format!("interface IVisitor<T> {{ #[scoped] fn get(&self) -> {result}; }}");
+        let source = format!("interface IVisitor<T> {{ fn get(&self) -> {result}; }}");
         let graph = resolve(&source).unwrap();
         let template = &graph.module("proof.borrows").unwrap().templates()[0];
         let DeclarationKind::Interface(template) = &template.kind else {
             unreachable!()
         };
-        assert!(template.methods[0].is_scoped());
         assert_eq!(template.methods[0].return_passing(), None);
     }
     for (result, argument, mutable) in [
         ("ComOption<T>", "&IItem", false),
         ("ComOption<T>", "&mut IItem", true),
         ("ComOption<&T>", "IItem", false),
+        ("ComResult<ComOption<&mut T>, Status>", "IItem", true),
     ] {
         let source = format!(
-            "interface IItem {{}} interface IVisitor<T> {{ #[scoped] fn get(&self) -> {result}; }}
+            "interface IItem {{}} interface IVisitor<T> {{ fn get(&self) -> {result}; }}
              struct Use {{ visitor: ComArc<IVisitor<{argument}>> }}"
         );
+        let source = if mutable {
+            let error = resolve(&source).unwrap_err().to_string();
+            assert!(error.contains("EIDL062") && error.contains("requires &mut self"), "{error}");
+            source.replace("get(&self)", "get(&mut self)")
+        } else {
+            source
+        };
         let graph = resolve(&source).unwrap();
         let declaration = graph
             .module("proof.borrows")
@@ -173,12 +147,10 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
             .unwrap();
         assert_eq!(
             methods(&graph, &declaration.name)[0].return_passing(),
-            Some(ReturnPassing::TaggedBorrow { mutable, scoped: true })
+            Some(ReturnPassing::TaggedBorrow { mutable })
         );
     }
-    let scalar = "interface IVisitor<T> { #[scoped] fn get(&self) -> ComOption<T>; } struct Use { visitor: ComArc<IVisitor<u32>> }";
-    assert!(resolve(scalar).unwrap_err().to_string().contains("EIDL062"));
-    let shape = "struct Value { data: u32 } interface IVisitor<T> { #[scoped] fn get(&self) -> ComOption<&Value>; }";
+    let shape = "struct Value { data: u32 } interface IVisitor<T> { fn get(&self) -> ComOption<&Value>; }";
     resolve(shape).unwrap();
     let closed = format!("{shape} struct Use {{ visitor: ComArc<IVisitor<u32>> }}");
     assert!(resolve(&closed).unwrap_err().to_string().contains("EIDL060"));
@@ -197,26 +169,12 @@ fn standard_optional_root_uses_directional_passing() {
             fn required(&self) -> &INcString;
             fn required_edit(&mut self) -> &mut ISource;
             fn optional_edit(&mut self) -> ComOption<&mut ISource>;
-            #[scoped] fn visit(&self) -> ComOption<&INcString>;
-            #[scoped] fn visit_edit(&self) -> ComOption<&mut ISource>;
             fn cursor(&mut self) -> ComOption<()>;
         }
         struct Stored { owner: ComOption<ComArc<INcString>> }",
     )
     .unwrap();
-    let [
-        receive,
-        echo,
-        child,
-        borrowed,
-        required,
-        required_edit,
-        optional_edit,
-        visit,
-        visit_edit,
-        cursor,
-    ] = methods(&graph, "ISource")
-    else {
+    let [receive, echo, child, borrowed, required, required_edit, optional_edit, cursor] = methods(&graph, "ISource") else {
         panic!("method count")
     };
     assert_eq!(
@@ -234,21 +192,10 @@ fn standard_optional_root_uses_directional_passing() {
     assert_eq!(echo.parameters[0].passing().unwrap(), ParameterPassing::Copied);
     assert_eq!(echo.return_passing().unwrap(), ReturnPassing::Copied);
     assert_eq!(child.return_passing().unwrap(), ReturnPassing::TaggedSharedOwner);
-    assert_eq!(
-        borrowed.return_passing().unwrap(),
-        ReturnPassing::TaggedBorrow { mutable: false, scoped: false }
-    );
+    assert_eq!(borrowed.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: false });
     assert_eq!(required.return_passing().unwrap(), ReturnPassing::BorrowedResult { mutable: false });
     assert_eq!(required_edit.return_passing().unwrap(), ReturnPassing::BorrowedResult { mutable: true });
-    assert_eq!(
-        optional_edit.return_passing().unwrap(),
-        ReturnPassing::TaggedBorrow { mutable: true, scoped: false }
-    );
-    assert_eq!(visit.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: false, scoped: true });
-    assert_eq!(
-        visit_edit.return_passing().unwrap(),
-        ReturnPassing::TaggedBorrow { mutable: true, scoped: true }
-    );
+    assert_eq!(optional_edit.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: true });
     assert_eq!(cursor.return_passing().unwrap(), ReturnPassing::Copied);
     assert_eq!(
         graph
@@ -297,7 +244,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     assert_eq!(lookup.len(), 3);
     for expected in [
         ReturnPassing::TaggedSharedOwner,
-        ReturnPassing::TaggedBorrow { mutable: false, scoped: false },
+        ReturnPassing::TaggedBorrow { mutable: false },
         ReturnPassing::Copied,
     ] {
         let index = lookup.iter().position(|passing| *passing == expected).unwrap();
@@ -528,7 +475,7 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
         .unwrap();
     let method = &methods(&graph, &instance.name)[0];
     assert_eq!(method.parameters[0].passing().unwrap(), ParameterPassing::TaggedBorrow);
-    assert_eq!(method.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: true, scoped: false });
+    assert_eq!(method.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: true });
 }
 
 /// Every inherited guarantee survives and each mode has a distinct native digest.
@@ -628,17 +575,15 @@ fn direct_and_tagged_contracts_change_with_imported_threading() {
 
 /// Reject unsupported return and input shapes before lowering.
 #[test]
-fn invalid_scoped_forms_reject_before_generation() {
+fn invalid_interface_slots_reject_before_generation() {
     for source in [
         "interface IService { fn get(&self) -> ComOption<ComBox<INcString>>; }",
         "interface IService { fn get(&self) -> ComOption<ComWeak<INcString>>; }",
         "interface IService { fn get(&self) -> &mut INcString; }",
         "interface IService { fn get(&self) -> ComOption<&mut INcString>; }",
-        "interface IService { #[scoped] fn get(&self) -> &INcString; }",
-        "interface IService { #[scoped] fn get(&self) -> ComOption<u32>; }",
-        "interface IService { #[scoped] fn get(&self) -> u32; }",
+        "interface IService { fn get(&self) -> ComResult<&mut INcString, Status>; }",
+        "interface IService { fn get(&self) -> ComResult<ComOption<&mut INcString>, Status>; }",
         "interface IService { fn get(&self, bytes: &mut [u8]) -> ComOption<&INcString>; }",
-        "interface IService { #[scoped] fn get(&self, bytes: &mut [u8]) -> ComOption<&INcString>; }",
         "interface IService { fn accept(&self, child: &mut u32); }",
         "interface IService { fn accept(&self, child: &mut str); }",
         "interface IService { fn get(&self) -> ComOption<&str>; }",
@@ -656,17 +601,21 @@ fn invalid_scoped_forms_reject_before_generation() {
 fn interface_borrow_cases_follow_their_declared_positions() {
     let declarations = "interface IRead {} interface IEdit {}
         enum View { Read(&IRead), Edit(&mut IEdit), Count(u32) }
-        enum WithOwner { View(&IRead), Own(ComArc<IRead>) }";
+        enum WithOwner { View(&IRead), Own(ComArc<IRead>) }
+        enum WithEdit { Own(ComArc<IRead>), Edit(&mut IEdit), Read(&IRead) }";
     let valid = format!(
         "{declarations}
         interface IService {{
             fn read(&self, item: View);
             fn result(&mut self) -> View;
             fn result_or_owner(&self) -> WithOwner;
-            #[scoped] fn visit(&self) -> View;
+            fn edit_or_owner(&mut self) -> ComResult<WithEdit, Status>;
         }}"
     );
-    resolve(&valid).unwrap();
+    let graph = resolve(&valid).unwrap();
+    let service = methods(&graph, "IService");
+    assert_eq!(service[2].return_passing(), Some(ReturnPassing::TaggedBorrow { mutable: false }));
+    assert_eq!(service[3].return_passing(), Some(ReturnPassing::TaggedBorrow { mutable: true }));
     for invalid in [
         "enum Borrow<T> { View(&str) }",
         "enum Borrow<T> { View(&[T]) }",
@@ -674,8 +623,9 @@ fn interface_borrow_cases_follow_their_declared_positions() {
         "enum Borrow { Read(&IRead, u32) }",
         "enum Borrow { Read { item: &IRead } }",
         "interface IService { fn result(&self) -> View; }",
+        "interface IService { fn result(&self) -> ComResult<WithEdit, Status>; }",
         "interface IService { fn input(&self, input: WithOwner); }",
-        "interface IService { #[scoped] fn visit(&self) -> WithOwner; }",
+        "interface IService { fn result(&self, output: &mut [u8]) -> ComResult<WithOwner, Status>; }",
         "interface IService { fn input(&self, input: &View); }",
         "interface IService { fn input(&self, input: &[View]); }",
         "struct Data { nested: ComResult<View, u32> }",
@@ -686,20 +636,6 @@ fn interface_borrow_cases_follow_their_declared_positions() {
         );
         assert!(resolve(&source).is_err(), "{source}");
     }
-}
-
-/// The marker helper and an ordinary inherited method occupy distinct Rust namespaces.
-#[test]
-fn scoped_getter_coexists_with_inherited_with_prefix_method() {
-    let graph = resolve(
-        "interface IBase { fn with_caption(&self) -> u32; }
-         interface IDerived: IBase { #[scoped] fn caption(&self) -> ComOption<&INcString>; }",
-    )
-    .unwrap();
-    assert_eq!(
-        methods(&graph, "IDerived")[0].return_passing().unwrap(),
-        ReturnPassing::TaggedBorrow { mutable: false, scoped: true }
-    );
 }
 
 /// C signature encodes argument and output types and their native passing.
@@ -733,8 +669,6 @@ fn native_identity_distinguishes_slots_and_enum_data() {
         identities("fn get(&self) -> &INcString;"),
         identities("fn get(&mut self) -> &mut INcString;"),
         identities("fn get(&mut self) -> ComOption<&mut INcString>;"),
-        identities("#[scoped] fn get(&self) -> ComOption<&INcString>;"),
-        identities("#[scoped] fn get(&self) -> ComOption<&mut INcString>;"),
     ];
     for first in 0..differing.len() {
         for second in first + 1..differing.len() {

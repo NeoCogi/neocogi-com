@@ -24,7 +24,8 @@ struct ExampleObjectImplementation {
     extent: Cell<Extent>,
     /// The constructor supplies the sole receiver, retained as private producer state.
     events: example::notifications::ExtentDelivery,
-    /// Caption owned by the implementation, excluded from persistent dimensions.
+    /// Shared setters replace the caption independently of persisted dimensions.
+    /// Borrow the field only for replacement or retaining a snapshot.
     caption: RefCell<Option<ComArc<INcStringAbi>>>,
 }
 
@@ -46,12 +47,13 @@ impl IMeasured for ExampleObjectImplementation {
 }
 
 impl ExampleObject for ExampleObjectImplementation {
-    /// Keeps the caption field borrowed throughout the caller's visit.
-    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(ComResult<neocogi_com_sdk::ComOption<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
-        match self.caption.try_borrow() {
-            Ok(field) => callback(ComResult::Ok(field.as_ref().map(ComArc::as_com_ref).into())),
-            Err(_) => callback(ComResult::Err(NC_E_BUSY)),
-        }
+    /// Retain a snapshot while the field is stable. Release the field borrow
+    /// before returning the owner to code that may replace the caption.
+    fn caption(&self) -> ComResult<neocogi_com_sdk::ComOption<ComArc<INcStringAbi>>, NcStatus> {
+        ComResult::from_fn(|| {
+            let field = self.caption.try_borrow().map_err(|_| NC_E_BUSY)?;
+            Ok(field.as_ref().map(ComArc::try_clone).transpose()?.into())
+        })
     }
 
     /// Copies a caption through the read-only interface into private storage.
@@ -73,7 +75,7 @@ impl ExampleObject for ExampleObjectImplementation {
             let extent = self.extent.get();
             has_area.push(extent.width != 0 && extent.height != 0)?;
             orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
-            Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone().into())
+            self.caption().into_result()
         })
     }
 

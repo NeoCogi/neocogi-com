@@ -1011,7 +1011,7 @@ fn reject_attributes(attributes: &[Attribute]) -> syn::Result<()> {
     Ok(())
 }
 
-/// Extracts documentation while rejecting all other field or variant attributes.
+/// Extracts documentation while rejecting other method, field or variant attributes.
 fn parse_doc_only_attributes(attributes: &[Attribute]) -> syn::Result<Vec<String>> {
     attributes
         .iter()

@@ -102,11 +102,9 @@ reading a payload, and `Some` requires a valid present capability.
 
 At a method root, `ComOption<&I>`, `ComResult<&I, E>`, and authored enums can
 select a shared or mutable interface borrow in a variant with one positional
-field. Pass the complete enum as an input, ordinary result, or scoped result. An ordinary result borrows the receiver
-after the call. An ordinary mutable result requires `&mut self`. A `#[scoped]`
-result is delivered to a synchronous callback, so the implementation can keep a
-local owner or guard alive while the callback uses the borrow. In all three
-positions, the tag is the variant ordinal. For `ComOption<&I>` it selects
+field. Pass the complete enum as an input or a receiver-bound result.
+A mutable result requires `&mut self`. The tag is the variant ordinal.
+For `ComOption<&I>` it selects
 `None` (zero) or `Some` (one).
 
 <!-- checked-example: optional-interface-results -->
@@ -115,8 +113,6 @@ interface IItem {}
 interface ICatalog {
     fn item(&self) -> ComOption<&IItem>;
     fn item_mut(&mut self) -> ComOption<&mut IItem>;
-    #[scoped]
-    fn visit_item(&self) -> ComOption<&IItem>;
 }
 ```
 

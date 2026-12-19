@@ -18,9 +18,6 @@ interface IContainer {
     fn store(&mut self, child: ComBox<IValue>);
     /// Stores the child before providing it under the receiver borrow.
     fn store_and_read(&mut self, child: ComBox<IValue>) -> ComOption<&IValue>;
-    /// Visits a child borrowed from the implementation's local owner.
-    #[scoped]
-    fn visit_input(&self, child: ComBox<IValue>) -> ComOption<&IValue>;
     /// A stable child is reachable under the receiver's ordinary borrow.
     fn child(&self) -> ComOption<&IValue>;
     /// Provides the child exclusively while its owning parent is borrowed.
@@ -35,9 +32,8 @@ interface IContainer {
 interface IExclusiveChild {
     /// Keeps the borrow source exclusively borrowed through the result's last use.
     fn child_read(&mut self) -> ComOption<&IValue>;
-    /// Provides exclusive child access only inside the callback.
-    #[scoped]
-    fn child_visit(&mut self) -> ComOption<&mut IValue>;
+    /// Borrows the child exclusively until the result's last use.
+    fn child_mut(&mut self) -> ComOption<&mut IValue>;
 }
 
 /// A derived receiver can call the first base through its physical prefix.
@@ -64,25 +60,16 @@ interface ILocalLock: builtins::Sync {
     fn value(&self) -> u32;
 }
 
-/// A shared implementation provides a replaceable boxed child under a field guard.
-interface IGuardedCell {
-    /// Replaces the sole child owner once exclusive field access is available.
-    fn replace(&self, child: ComBox<ITransferCell>) -> ComResult<(), Status>;
-    /// Supplies exclusive child access only during synchronous callback delivery.
-    #[scoped]
-    fn child_mut(&self) -> ComResult<ComOption<&mut ITransferCell>, Status>;
+/// Exclusive receiver access protects the replaceable child.
+interface ICellOwner {
+    fn replace(&mut self, child: ComBox<ITransferCell>);
+    fn child_mut(&mut self) -> ComOption<&mut ITransferCell>;
 }
 
 /// A shared parent provides a child and transfers ownership through ordinary slots.
 interface ISharedParent: builtins::Send + builtins::Sync {
     fn exchange(&mut self, child: ComBox<IValue>) -> ComBox<IValue>;
     fn child(&self) -> &ITransferCell;
-}
-
-/// A Local receiver provides an independently held view of its own allocation.
-interface ISameAllocationBorrow {
-    #[scoped]
-    fn shared_view(&self) -> ComOption<&ISharedRead>;
 }
 
 interface ISharedRead: builtins::Send + builtins::Sync {
@@ -95,32 +82,12 @@ interface IChildFacets {
     fn transfer_child(&self) -> &ITransferCell;
 }
 
-/// The implementation relays the call's live mutable argument.
-interface IMutableRelay {
-    #[scoped]
-    fn relay_mut(&self, target: &mut IValue) -> ComOption<&mut IValue>;
-}
-
-/// The implementation relays the call's live shared argument.
-interface ISharedRelay {
-    #[scoped]
-    fn relay_read(&self, target: &IValue) -> ComResult<ComOption<&IValue>, Status>;
-}
-
-/// Two shared child borrows from the same parent authority.
-interface ISiblings {
-    fn relay_child(&self) -> &ISharedRelay;
-    fn value_child(&self) -> &IValue;
-}
-
 interface IIndependentOrdinary {
     fn outside_read(&mut self) -> &ISharedRead;
 }
 
-/// A scoped method can provide its argument or a separately owned container.
+/// The result borrows only the receiver, even when the caller supplies an exclusive view.
 interface IContainerInspector {
-    #[scoped]
     fn inspect_container(&self, input: &mut IValue) -> ComOption<&IContainer>;
-    #[scoped]
-    fn inspect_input(&self, input: ComOption<&mut IValue>) -> ComOption<&IValue>;
+    fn inspect_input(&self, input: ComOption<&mut IValue>) -> ComOption<u32>;
 }

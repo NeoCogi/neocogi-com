@@ -114,13 +114,10 @@ fn return_type(graph: &Generation<'_>, module: &ResolvedModule, method: &Method)
     let ty = method.return_payload();
     let kind = match passing {
         ReturnPassing::Unit | ReturnPassing::Copied | ReturnPassing::TaggedSharedOwner => return value_slot(graph, module, quote! { Value }, ty),
-        ReturnPassing::TaggedBorrow { scoped: false, .. } => return value_slot(graph, module, quote! { TaggedBorrowResult }, ty),
-        ReturnPassing::TaggedBorrow { scoped: true, .. } => return value_slot(graph, module, quote! { ScopedTaggedBorrow }, ty),
+        ReturnPassing::TaggedBorrow { .. } => return value_slot(graph, module, quote! { TaggedBorrowResult }, ty),
         ReturnPassing::SharedOwner | ReturnPassing::SharedObserver => {
             return value_slot(graph, module, quote! { Value }, &method.output);
         }
-        ReturnPassing::BorrowedResult { mutable: false } if method.is_scoped() => quote! { ScopedBorrowedInterfaceResult },
-        ReturnPassing::BorrowedResult { mutable: true } if method.is_scoped() => quote! { ScopedMutableBorrowedInterfaceResult },
         ReturnPassing::BorrowedResult { mutable: false } => quote! { BorrowedInterfaceResult },
         ReturnPassing::BorrowedResult { mutable: true } => quote! { MutableBorrowedInterfaceResult },
         ReturnPassing::BoxOwner => quote! { ExclusiveObject },

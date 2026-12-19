@@ -187,7 +187,7 @@ references, not to copied aggregate ownership.
 
 ## Resource and memory obligations
 
-Inline arguments, ordinary results, scoped payloads and typed buffers have
+Inline arguments, results and typed buffers have
 no SDK-local byte, count or depth cap. Every accepted closed type must have
 a finite checked codec for every active alternative. `ComValue::INLINE`
 promises prechecked encoding and decoding that validate contents without

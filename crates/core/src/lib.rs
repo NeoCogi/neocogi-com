@@ -72,7 +72,6 @@ pub use boxed::__NcBoxConstructor;
 /// Common allocation header and non-generic strong/weak lifetime operations.
 pub mod lifetime;
 mod raw_handle;
-mod scoped_result;
 mod weak;
 pub use weak::{ComWeak, NcSharedWeakBorrow, NcSharedWeakRaw};
 mod output;
@@ -99,7 +98,7 @@ pub use value::{
 #[cfg(feature = "alloc")]
 pub use value::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_buffer};
 pub use buffer::{NcCopyFromBufferOffset};
-pub use rust_interface::{ComRustInterface, ComInterfacePointer, __NcScopedPrefix};
+pub use rust_interface::{ComRustInterface, ComInterfacePointer};
 pub use data::{IID_INC_BYTES, IID_INC_STRING, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING};
 pub use serialize::ComSerialize;
 pub use deserialize::ComDeserialize;
@@ -152,6 +151,3 @@ pub use plugin_descriptor::{
 };
 
 pub use value_buffer::{EncodedInput, DecodedInput};
-
-#[doc(hidden)]
-pub use scoped_result::{NcScopedCallback, __NcScopedCall, __NcScopedCallbackState, __NcScopedCompletion, __nc_run_scoped_callback, __nc_scoped_implementation};

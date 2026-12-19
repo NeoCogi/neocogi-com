@@ -181,7 +181,7 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
             r#"
             struct Fixed { count: u32 }
             interface Service { fn read(&self) -> Fixed; }
-            interface Common { fn common(&self) -> u32; #[scoped] fn observe(&self) -> ComOption<&Service>; }
+            interface Common { fn common(&self) -> u32; fn observe(&self) -> ComOption<&Service>; }
         "#,
         ),
         (
@@ -314,8 +314,8 @@ impl Service for Source {{ fn read(&self) -> Fixed {{ Fixed {{ count: 40 }} }} }
 #[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComArc<ServiceAbi> }}
 impl Common for Controller {{
     fn common(&self) -> u32 {{ 11 }}
-    fn observe<R>(&self, callback: impl for<'a> FnOnce(ComOption<ComRef<'a, ServiceAbi>>) -> R) -> R {{
-        callback(ComOption::Some(self.source.as_com_ref()))
+    fn observe(&self) -> ComOption<ComRef<'_, ServiceAbi>> {{
+        ComOption::Some(self.source.as_com_ref())
     }}
 }}
 impl Tail for Controller {{ fn tail(&self) -> u32 {{ 29 }} }}
@@ -336,7 +336,7 @@ impl Client for Controller {{
     let controller = ::neocogi_com_sdk::ComArc::<ClientAbi>::new(Controller {{ source: source.clone() }});
     assert_eq!(controller.read(source.as_com_ref(), 2), Fixed {{ count: 42 }});
     assert_eq!(controller.common(), 11);
-    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| Option::<ComRef<'_, ServiceAbi>>::from(source).unwrap().read().count), 40);
+    assert_eq!(Option::<ComRef<'_, ServiceAbi>>::from(controller.observe()).unwrap().read().count, 40);
     assert_eq!(controller.query::<TailAbi>().unwrap().tail(), 29);
     assert_eq!(controller.query::<BranchAbi>().unwrap().common(), 11);
     assert_eq!(ClientAbi::INTERFACE_CHAIN[3..], [CommonAbi::INTERFACE_ID, BranchAbi::INTERFACE_ID, TailAbi::INTERFACE_ID]);

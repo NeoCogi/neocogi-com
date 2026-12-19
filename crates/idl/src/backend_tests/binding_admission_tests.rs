@@ -368,12 +368,10 @@ fn complete_method_results_keep_borrowed_aliases_and_real_calls() {
         enum Choice { Read(&Item), Own(ComArc<Item>) }
         interface Source<T> {
             fn get(&self, mode: u32) -> T;
-            #[scoped] fn visit(&self, mode: u32) -> T;
         }
         interface Parent<T>: Source<T> {}
         interface Partial<T> {
             fn get(&self, mode: u32) -> ComResult<T, Status>;
-            #[scoped] fn visit(&self, mode: u32) -> ComResult<T, Status>;
         }
         interface Mixed<T> { fn pick(&self, own: bool) -> T; }
     "#;
@@ -383,7 +381,6 @@ fn complete_method_results_keep_borrowed_aliases_and_real_calls() {
         use proof.value::Choice;
         interface Direct {
             fn get(&self, mode: u32) -> ComResult<ComOption<&Item>, Status>;
-            #[scoped] fn visit(&self, mode: u32) -> ComResult<ComOption<&Item>, Status>;
         }
         struct Handle { source: ComArc<proof::value::Mixed<ComResult<Choice, Status>>> }
     "#;
@@ -426,9 +423,6 @@ fn complete_method_results_keep_borrowed_aliases_and_real_calls() {
             ($contract:path) => {
                 impl $contract for Provider {
                     fn get(&self, mode: u32) -> Reply<'_> { self.reply(mode) }
-                    fn visit<R>(&self, mode: u32, callback: impl for<'a> FnOnce(Reply<'a>) -> R) -> R {
-                        callback(self.reply(mode))
-                    }
                 }
             }
         }
@@ -449,13 +443,6 @@ fn complete_method_results_keep_borrowed_aliases_and_real_calls() {
                     assert!(matches!(view.get(0), ComResult::Ok(ComOption::None)));
                     assert!(matches!(view.get(1), ComResult::Ok(ComOption::Some(item)) if item.number() == 37));
                     assert!(matches!(view.get(2), ComResult::Err(NC_E_BUSY)));
-                    for (mode, expected) in [(0, ComResult::Ok(0)), (1, ComResult::Ok(37)), (2, ComResult::Err(NC_E_BUSY))] {
-                        let actual = service::$marker::with_visit(view.as_com_ref(), mode, |result| {
-                            assert_ne!(mode, 2);
-                            match result { ComOption::Some(item) => item.number(), ComOption::None => 0 }
-                        });
-                        assert_eq!(actual, expected);
-                    }
                 }};
             }
             call!(DirectAbi);
@@ -465,10 +452,9 @@ fn complete_method_results_keep_borrowed_aliases_and_real_calls() {
             assert!(matches!(handle.source.pick(false), ComResult::Ok(value::Choice::Read(item)) if item.number() == 37));
             assert!(matches!(handle.source.pick(true), ComResult::Ok(value::Choice::Own(item)) if item.number() == 37));
             let interface = service::ClosedAbi::IDL_INTERFACE;
-            let [get, visit] = interface.methods else { panic!("two inherited methods") };
-            assert!(get.fallible && visit.fallible);
+            let [get] = interface.methods else { panic!("one inherited method") };
+            assert!(get.fallible);
             let MethodType::TaggedBorrowResult(ValueType::Named(payload)) = get.returns else { panic!("option") };
-            assert!(matches!(visit.returns, MethodType::ScopedTaggedBorrow(ValueType::Named(v)) if v.id == payload.id));
             let outer = interface.values.iter().find(|v| v.qualified_name.contains("ComResultInstance")).unwrap();
             assert!(outer.inline_schema.is_none());
             assert!(interface.value(payload.id).unwrap().inline_schema.is_none());
@@ -684,23 +670,16 @@ fn leaf_contract_changes_reach_transitive_rust_imports() {
     }
 }
 
-/// Independent bindings exercise scoped dispatch through live first-base borrows.
-/// Unrelated or secondary projections, unborrowed sources and escaping borrows fail.
+/// An independent caller reads an inherited receiver-bound borrow from
+/// a first-base prefix. Both Rust projections see the same object and status.
 #[test]
-fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
+fn independent_getters_preserve_the_receiver_borrow_and_checked_status() {
     let contract = "
         interface Borrow { fn value(&self) -> u32; fn get(&self) -> ComResult<&Borrow, Status>; }
-        interface Base {
-            #[scoped] fn tooltip(&self, visible: bool) -> ComResult<ComOption<&Borrow>, Status>;
-            #[scoped] fn checked(&self, state: u32) -> ComResult<ComOption<&Borrow>, Status>;
-            fn update(&self) -> ComResult<(), Status>;
-        }
-        interface Derived: Base { fn with_tooltip(&self) -> u32; }
-        interface Unrelated {}
-        interface Middle: Unrelated + Base {}
-        interface Secondary: Middle {}
+        interface Base { fn tooltip(&self, visible: bool) -> ComResult<ComOption<&Borrow>, Status>; }
+        interface Derived: Base { fn count(&self) -> u32; }
     ";
-    let fixture = Fixture::new("binding-scoped-live-source", contract, contract);
+    let fixture = Fixture::new("binding-inherited-borrow", contract, contract);
     fixture.select("");
     fixture.implementation(
         contract,
@@ -709,50 +688,29 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
         r#"
         use binding_helper::selected::*;
         pub use binding_helper::selected::{DerivedAbi, BorrowAbi};
-        use neocogi_com_sdk::{com_object, ComArc, ComOption, ComRef, NcStatus, NC_E_BUSY, NC_E_CLOSED};
-        use std::cell::RefCell;
+        use neocogi_com_sdk::{com_object, ComArc, ComOption, ComRef, ComResult, NcStatus, NC_E_BUSY};
 
         #[com_object(Borrow)] struct Tip(std::cell::Cell<u32>);
         impl Borrow for Tip {
             fn value(&self) -> u32 { self.0.get() }
-            fn get(&self) -> neocogi_com_sdk::ComResult<ComRef<'_, BorrowAbi>, NcStatus> {
-                // Each attempted borrow increments the counter before reporting contention.
+            fn get(&self) -> ComResult<ComRef<'_, BorrowAbi>, NcStatus> {
                 self.0.set(self.0.get() + 1);
-                neocogi_com_sdk::ComResult::Err(NC_E_BUSY)
+                ComResult::Err(NC_E_BUSY)
             }
         }
-        #[com_object(Derived, persist = false)] pub struct Probe(std::rc::Rc<RefCell<ComArc<BorrowAbi>>>);
+
+        #[com_object(Derived, persist = false)] pub struct Probe(ComArc<BorrowAbi>);
         impl Base for Probe {
-            fn tooltip<R>(&self, visible: bool, callback: impl for<'a> FnOnce(neocogi_com_sdk::ComResult<ComOption<ComRef<'a, BorrowAbi>>, NcStatus>) -> R) -> R {
-                match self.0.try_borrow() {
-                    Ok(tip) => callback(neocogi_com_sdk::ComResult::Ok(visible.then(|| tip.as_com_ref()).into())),
-                    Err(_) => callback(neocogi_com_sdk::ComResult::Err(NC_E_BUSY)),
-                }
-            }
-            fn checked<R>(&self, state: u32, callback: impl for<'a> FnOnce(neocogi_com_sdk::ComResult<ComOption<ComRef<'a, BorrowAbi>>, NcStatus>) -> R) -> R {
-                if state == 2 { return callback(neocogi_com_sdk::ComResult::Err(NC_E_CLOSED)); }
-                match self.0.try_borrow() {
-                    Ok(tip) => callback(neocogi_com_sdk::ComResult::Ok((state == 1).then(|| tip.as_com_ref()).into())),
-                    Err(_) => callback(neocogi_com_sdk::ComResult::Err(NC_E_BUSY)),
-                }
-            }
-            fn update(&self) -> neocogi_com_sdk::ComResult<(), NcStatus> {
-                neocogi_com_sdk::ComResult::from_fn(|| {
-                    let _tip = self.0.try_borrow_mut().map_err(|_| NC_E_BUSY)?;
-                    Ok(())
-                })
+            fn tooltip(&self, visible: bool) -> ComResult<ComOption<ComRef<'_, BorrowAbi>>, NcStatus> {
+                ComResult::Ok(visible.then(|| self.0.as_com_ref()).into())
             }
         }
         impl Derived for Probe {
-            fn with_tooltip(&self) -> u32 { 47 }
+            fn count(&self) -> u32 { self.0.value() }
         }
-        pub fn local() -> (ComArc<DerivedAbi>, std::rc::Rc<RefCell<ComArc<BorrowAbi>>>) {
-            let tip = std::rc::Rc::new(RefCell::new(::neocogi_com_sdk::ComArc::new(Tip(23.into()))));
-            (::neocogi_com_sdk::ComArc::new(Probe(tip.clone())), tip)
-        }
-        pub fn with_writer<R>(tip: &RefCell<ComArc<BorrowAbi>>, run: impl FnOnce() -> R) -> R {
-            let _tip = tip.borrow_mut();
-            run()
+        pub fn local() -> (ComArc<DerivedAbi>, ComArc<BorrowAbi>) {
+            let tip = ComArc::<BorrowAbi>::new(Tip(std::cell::Cell::new(23)));
+            (ComArc::new(Probe(tip.clone())), tip)
         }
         "#,
     );
@@ -761,95 +719,39 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
         "src/lib.rs",
         r#"
         mod value;
-        use value::{BaseAbi, DerivedAbi};
-        use neocogi_com_sdk::{NC_E_BUSY, NC_E_CLOSED};
-
-        #[test] fn scoped_calls() {
-            let (implementation, tip) = binding_implementation::local();
-            let derived = implementation.query::<DerivedAbi>().unwrap();
-            let base = derived.query::<BaseAbi>().unwrap();
-            let writer = derived.clone();
-            assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| Option::<neocogi_com_sdk::ComRef<'_, value::BorrowAbi>>::from(tip).unwrap().value()), neocogi_com_sdk::ComResult::Ok(23));
-
-            let source = derived.as_com_ref();
-
-            assert_eq!(BaseAbi::with_tooltip(source, true, |tip| {
-                assert_eq!(source.with_tooltip(), 47);
-                assert_eq!(writer.update(), neocogi_com_sdk::ComResult::Err(NC_E_BUSY));
-                Option::<neocogi_com_sdk::ComRef<'_, value::BorrowAbi>>::from(tip).unwrap().value()
-            }), neocogi_com_sdk::ComResult::Ok(23));
-            assert_eq!(writer.update(), neocogi_com_sdk::ComResult::Ok(()));
-            assert_eq!(BaseAbi::with_tooltip(source, false, |tip| assert!(matches!(tip, neocogi_com_sdk::ComOption::None))), neocogi_com_sdk::ComResult::Ok(()));
-            assert_eq!(BaseAbi::with_checked(source, 0, |tip| assert!(matches!(tip, neocogi_com_sdk::ComOption::None))), neocogi_com_sdk::ComResult::Ok(()));
-            assert_eq!(BaseAbi::with_checked(source, 1, |tip| Option::<neocogi_com_sdk::ComRef<'_, value::BorrowAbi>>::from(tip).unwrap().value()), neocogi_com_sdk::ComResult::Ok(23));
-            assert_eq!(BaseAbi::with_checked(source, 2, |_| panic!("unexpected failed delivery")), neocogi_com_sdk::ComResult::Err::<(), _>(NC_E_CLOSED));
-
-            binding_implementation::with_writer(&tip, || {
-                assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy delivery")), neocogi_com_sdk::ComResult::Err::<(), _>(NC_E_BUSY));
-                assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), neocogi_com_sdk::ComResult::Err::<(), _>(NC_E_BUSY));
-            });
-        }
-
-        #[test] fn independent_getters_return_the_same_checked_status() {
-            // Both Rust bindings call get through the exact pair borrowed from the implementation.
-            use neocogi_com_sdk::ComInterface;
+        #[test] fn same_checked_status() {
+            use neocogi_com_sdk::{ComInterface, ComResult, ComOption, NC_E_BUSY};
             assert_eq!(value::BorrowAbi::INTERFACE_ID, binding_implementation::BorrowAbi::INTERFACE_ID);
             let (implementation, tip) = binding_implementation::local();
-            let source = implementation.query::<BaseAbi>().unwrap();
-            let receipt = BaseAbi::with_tooltip(source.as_com_ref(), true, |direct| {
-                let direct = Option::<neocogi_com_sdk::ComRef<'_, value::BorrowAbi>>::from(direct).unwrap();
-                let checked = tip.borrow();
-                assert_eq!(direct.as_raw(), checked.as_raw().cast::<value::BorrowAbi>());
-                assert!(matches!(checked.get(), neocogi_com_sdk::ComResult::Err(NC_E_BUSY)));
-                assert!(matches!(direct.get(), neocogi_com_sdk::ComResult::Err(NC_E_BUSY)));
-                assert_eq!(direct.value(), 25);
-                73
-            });
-            assert_eq!(receipt, neocogi_com_sdk::ComResult::Ok(73));
+            let derived = implementation.query::<value::DerivedAbi>().unwrap();
+            let base = derived.query::<value::BaseAbi>().unwrap();
+            assert!(matches!(base.tooltip(false), ComResult::Ok(ComOption::None)));
+            let ComResult::Ok(ComOption::Some(direct)) = derived.tooltip(true) else { panic!("missing borrow") };
+            assert_eq!(direct.as_raw(), tip.as_raw().cast::<value::BorrowAbi>());
+            assert!(matches!(tip.get(), ComResult::Err(NC_E_BUSY)));
+            assert!(matches!(direct.get(), ComResult::Err(NC_E_BUSY)));
+            assert_eq!(direct.value(), 25);
+            assert_eq!(derived.count(), 25);
         }
         "#,
     );
     let result = fixture.cargo("test");
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let executed = String::from_utf8_lossy(&result.stdout);
-    assert!(
-        executed.contains("scoped_calls ... ok") && executed.contains("independent_getters_return_the_same_checked_status ... ok"),
-        "{executed}"
-    );
-    let imports = "
+    assert!(executed.contains("same_checked_status ... ok"), "{executed}");
+    fixture.write(
+        "src/lib.rs",
+        r#"
         mod value;
-        use value::{BaseAbi, BorrowAbi, UnrelatedAbi, SecondaryAbi};
-        use neocogi_com_sdk::{ComRef, ComArc};
-    ";
-    for (declaration, error) in [
-        (
-            "pub fn reject(source: ComRef<'_, SecondaryAbi>) { BaseAbi::with_tooltip(source, true, |_| ()); }",
-            "__NcScopedPrefix",
-        ),
-        (
-            "pub fn reject(source: ComRef<'_, UnrelatedAbi>) { BaseAbi::with_tooltip(source, true, |_| ()); }",
-            "__NcScopedPrefix",
-        ),
-        (
-            "pub fn reject(source: ComRef<'_, binding_implementation::DerivedAbi>) { BaseAbi::with_tooltip(source, true, |_| ()); }",
-            "E0271",
-        ),
-        (
-            "pub fn reject(source: ComArc<BaseAbi>) { BaseAbi::with_tooltip(source, true, |_| ()); }",
-            "E0308",
-        ),
-        (
-            "pub fn escape(source: ComRef<'_, BaseAbi>) -> neocogi_com_sdk::ComResult<neocogi_com_sdk::ComOption<ComRef<'static, BorrowAbi>>, neocogi_com_sdk::NcStatus> {
-             BaseAbi::with_tooltip(source, true, |borrow| borrow)
-         }",
-            "lifetime may not live long enough",
-        ),
-    ] {
-        fixture.write("src/lib.rs", &format!("{imports}{declaration}"));
-        let result = fixture.cargo("check");
-        let stderr = String::from_utf8_lossy(&result.stderr);
-        assert!(!result.status.success() && stderr.contains(error), "{stderr}");
-    }
+        use neocogi_com_sdk::{ComArc, ComOption, ComRef, ComResult, NcStatus};
+        pub fn escape(source: &ComArc<value::DerivedAbi>) -> ComResult<ComOption<ComRef<'static, value::BorrowAbi>>, NcStatus> {
+            source.tooltip(true)
+        }
+        "#,
+    );
+    let result = fixture.cargo("check");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success() && stderr.contains("lifetime may not live long enough"), "{stderr}");
 }
 
 /// Obligations follow actual emission for imports even without calls, qualified

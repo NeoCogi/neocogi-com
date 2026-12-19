@@ -105,10 +105,9 @@ fn check_borrow_metadata() {
             Some(MutableBorrowedInterface(borrow.iid)),
             MutableBorrowedInterfaceResult(borrow.iid),
         ),
-        ("borrow_visit", Shared, Some(TaggedBorrow(shared)), ScopedTaggedBorrow(shared)),
-        ("borrow_visit_mut", Shared, None, ScopedTaggedBorrow(exclusive)),
+        ("borrow_selected", Shared, Some(TaggedBorrow(shared)), TaggedBorrowResult(shared)),
         ("transfer_read", Shared, None, BorrowedInterfaceResult(transfer.iid)),
-        ("transfer_visit", Shared, None, ScopedTaggedBorrow(transferred)),
+        ("transfer_find", Shared, None, TaggedBorrowResult(transferred)),
     ];
     assert_eq!(rust.methods.len(), expected.len());
     let [derived, base] = IBorrowMethodsAbi::INTERFACE_CHAIN;

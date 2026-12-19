@@ -18,9 +18,9 @@ fn main() {
     };
     let mut bindings = neocogi_idl::generate_rust(&graph, "nc.tests.native_c_abi").unwrap();
     bindings.push_str(&format!("pub use {} as NativeBorrow;\n", input.rust_path()));
-    // Rust and C link the exact generated payload wires for both scoped
-    // borrowing and ordinary ownership. No erased result pointer is needed.
-    for (name, alias) in [("observed", "OptionalValueBorrow"), ("find", "OptionalValueOwner")] {
+    // Rust and C link the exact generated payload wires for both borrowed
+    // and owning results. No erased result pointer is needed.
+    for (name, alias) in [("direct_borrow", "OptionalValueBorrow"), ("find", "OptionalValueOwner")] {
         let method = capability.methods.iter().find(|method| method.name == name).unwrap();
         let neocogi_idl::IdlType::Named(returned) = &method.output else {
             panic!("{name} must return a closed enum")

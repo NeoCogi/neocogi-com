@@ -334,9 +334,8 @@ shared storage and take the needed field access inside the implementation. Use
 
 ## ABI rules
 
-- Ordinary `extern "C"` vtable slots return void. The caller supplies
-  a destination for every non-unit result. Scoped getters use a synchronous
-  callback and return a native status.
+- Generated NCIDL `extern "C"` slots return void. The caller supplies
+  a destination for every non-unit result.
 - Compatibility requires both generated interface ID and exact ABI signature.
 - Borrowed interface parameters provide access for the duration of the call.
 - Owners and borrows use the same generated Rust method wrapper. Derived
@@ -350,8 +349,8 @@ shared storage and take the needed field access inside the implementation. Use
   an owning view with the exact base table.
 - Plain methods expose the declared value directly. Plain unit requires no result slot. To report recoverable failures, declare
   `ComResult<T, Status>` and use `ComResult<T, NcStatus>` in Rust.
-- A scoped getter returning `ComOption<&I>` gives the synchronous callback
-  a `ComOption<ComRef<'_, IAbi>>`, including `ComOption::None` for absence.
+- An optional borrowed result `ComOption<&I>` gives the caller a
+  `ComOption<ComRef<'_, IAbi>>` tied to the receiver borrow.
 - Copied records and payload enums use generated checked wire layouts.
 - Variable-size values use call-scoped checked views that the receiver acquires;
   shared byte/string services can also cross as explicit COM owners.
@@ -369,69 +368,59 @@ descriptors; it does not serialize or hash contracts. Dynamic and monolithic
 assemblies therefore perform the same exact identity and signature checks
 without a validation-mode build setting.
 
-## Scoped borrows and explicit errors
+## Choosing a borrowed or owned result
 
-A scoped provider keeps the borrowed value live while it calls its continuation.
-Here the provider must report a conflicting mutable borrow, so the interface
-declares `ComResult`.
+A shelf can lend an item stored directly in the receiver. Rust ties the
+returned borrow to the receiver, including inside `ComOption`. A caller
+can inspect the item as long as the shelf remains borrowed.
 
-<!-- checked-example: scoped-contract -->
+<!-- checked-example: shelf-contract -->
 ```ncidl
-interface IItem {}
+interface IItem { fn count(&self) -> u32; }
 interface IShelf {
-    #[scoped]
-    fn item(&self) -> ComResult<ComOption<&IItem>, Status>;
+    fn item(&self) -> ComOption<&IItem>;
 }
 ```
 
-The provider passes the declared result to its continuation. The generated
-`with_item` helper gives the caller's closure the complete `ComOption`,
-including successful absence. Only `Some` grants a new borrow. A busy provider
-returns `ComResult::Err(NC_E_BUSY)` and the caller's closure never runs.
-
-<!-- checked-example: scoped-provider -->
+<!-- checked-example: shelf-provider -->
 ```rust,ignore
-use neocogi_com_sdk::{ComArc, ComOption, ComRef, ComResult, NcStatus, NC_E_BUSY, com_object};
-use std::{cell::RefCell, rc::Rc};
+use neocogi_com_sdk::{ComArc, ComOption, ComRef, com_object};
 
 #[com_object(IItem)]
 struct Item;
-impl IItem for Item {}
+impl IItem for Item {
+    fn count(&self) -> u32 { 42 }
+}
 
 #[com_object(IShelf, persist = false)]
-struct Shelf(Rc<RefCell<Option<ComArc<IItemAbi>>>>);
+struct Shelf(Option<ComArc<IItemAbi>>);
 
 impl IShelf for Shelf {
-    fn item<R>(
-        &self,
-        deliver: impl for<'a> FnOnce(ComResult<ComOption<ComRef<'a, IItemAbi>>, NcStatus>) -> R,
-    ) -> R {
-        let Ok(guard) = self.0.try_borrow() else {
-            return deliver(ComResult::Err(NC_E_BUSY));
-        };
-        deliver(ComResult::Ok(guard.as_ref().map(ComArc::as_com_ref).into()))
+    fn item(&self) -> ComOption<ComRef<'_, IItemAbi>> {
+        self.0.as_ref().map(ComArc::as_com_ref).into()
     }
 }
 ```
 
-The closure returns a value independent of the borrow. The helper reports
-the outcome through `ComResult<bool, NcStatus>`.
-
-<!-- checked-example: scoped-caller -->
+<!-- checked-example: shelf-caller -->
 ```rust,ignore
 #[test]
 fn check_shelf() {
-    let slot = Rc::new(RefCell::new(None));
-    let shelf = ComArc::<IShelfAbi>::new(Shelf(slot.clone()));
-    let occupied = || IShelfAbi::with_item(shelf.as_com_ref(), |item| matches!(item, ComOption::Some(_)));
-    assert_eq!(occupied(), ComResult::Ok(false));
-    *slot.borrow_mut() = Some(ComArc::new(Item));
-    assert_eq!(occupied(), ComResult::Ok(true));
+    let empty = ComArc::<IShelfAbi>::new(Shelf(None));
+    assert!(matches!(empty.item(), ComOption::None));
 
-    let _writer = slot.borrow_mut();
-    assert_eq!(IShelfAbi::with_item(shelf.as_com_ref(), |_| -> bool { panic!("busy") }), ComResult::Err(NC_E_BUSY));
+    let shelf = ComArc::<IShelfAbi>::new(Shelf(Some(ComArc::new(Item))));
+    let ComOption::Some(item) = shelf.item() else { panic!("missing item") };
+    assert_eq!(item.count(), 42);
 }
 ```
+
+If another handle can replace the item through `&self`, a temporary guard
+over that slot cannot back a returned borrow. For a shared item, declare
+`fn item(&self) -> ComResult<ComOption<ComArc<IItem>>, Status>;`. Take
+the field guard, use `try_clone()` on a present owner, and release the
+guard before returning. A caller can keep the previous item across a
+replacement. See the [caption implementation](../examples/com-plugin/src/lib.rs).
 
 ## Typed value serialization
 

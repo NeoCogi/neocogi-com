@@ -3,7 +3,7 @@
 /// Required independent C checks for the host, callable slots, arrays and shared lifetimes.
 pub const NATIVE_C_CASES: &[&str] = &[
     "c_output_getter_uses_fresh_wire_storage_and_separate_prefix_count",
-    "callable_slots::native_c_consumes_owned_optional_and_scoped_slots",
+    "callable_slots::native_c_consumes_owned_and_receiver_bound_slots",
     "callable_slots::native_c_checks_each_access_mode_and_releases_the_owned_case",
     "callable_slots::generated_callers_validate_native_c_result_protocols",
     "fixed_arrays::native_c_calls_portable_fixed_array_wires",

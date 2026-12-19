@@ -39,9 +39,9 @@ fn methods(declaration: &Declaration) -> &[Method] {
     &interface.methods
 }
 
-/// Authored delivery and the closed slot rule describe separate parts of a method.
+/// The public model distinguishes authored types from resolved passing rules.
 #[test]
-fn public_model_exposes_authored_delivery_and_resolved_passing() {
+fn public_model_exposes_receiver_bound_passing_after_resolution() {
     let source = r#"
         interface IItem {}
         interface ICatalog {
@@ -49,10 +49,6 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
             fn optional(&self, item: OPTIONAL<&IItem>) -> OPTIONAL<&IItem>;
             fn required_mut(&mut self, item: &mut IItem) -> &mut IItem;
             fn optional_mut(&mut self, item: OPTIONAL<&mut IItem>) -> OPTIONAL<&mut IItem>;
-            #[scoped]
-            fn visit(&self) -> OPTIONAL<&IItem>;
-            #[scoped]
-            fn visit_mut(&self) -> OPTIONAL<&mut IItem>;
         }
         interface ILookup<T> {
             fn lookup(&mut self, item: OPTIONAL<T>) -> OPTIONAL<T>;
@@ -61,11 +57,9 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
     "#;
     let expected = [
         ReturnPassing::BorrowedResult { mutable: false },
-        ReturnPassing::TaggedBorrow { mutable: false, scoped: false },
+        ReturnPassing::TaggedBorrow { mutable: false },
         ReturnPassing::BorrowedResult { mutable: true },
-        ReturnPassing::TaggedBorrow { mutable: true, scoped: false },
-        ReturnPassing::TaggedBorrow { mutable: false, scoped: true },
-        ReturnPassing::TaggedBorrow { mutable: true, scoped: true },
+        ReturnPassing::TaggedBorrow { mutable: true },
     ];
     for (import, name) in [
         ("", "ComOption"),
@@ -75,10 +69,6 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         let source = format!("{import}\n{}", source.replace("OPTIONAL", name));
         let parsed = parse_module(Path::new("proof/slots.ncidl"), &source).unwrap();
         let authored = methods(parsed.declaration("ICatalog").unwrap());
-        assert_eq!(
-            authored.iter().map(Method::is_scoped).collect::<Vec<_>>(),
-            [false, false, false, false, true, true]
-        );
         assert!(matches!(authored[1].output, IdlType::Named(_)));
         assert!(authored.iter().all(|method| method.return_passing().is_none()));
         assert!(authored.iter().flat_map(|method| &method.parameters).all(|input| input.passing().is_none()));
@@ -87,7 +77,6 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         let module = graph.module("proof.slots").unwrap();
         let closed = methods(module.declaration_model("ICatalog").unwrap());
         assert_eq!(closed.iter().map(Method::return_passing).collect::<Vec<_>>(), expected.map(Some));
-        assert!(closed[4].is_scoped());
         let IdlType::Named(output) = &closed[1].output else {
             panic!("optional result must keep its bound enum")
         };
@@ -130,7 +119,7 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
             .unwrap();
         let lookup = &methods(specialization)[0];
         assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::TaggedBorrow));
-        assert_eq!(lookup.return_passing(), Some(ReturnPassing::TaggedBorrow { mutable: true, scoped: false }));
+        assert_eq!(lookup.return_passing(), Some(ReturnPassing::TaggedBorrow { mutable: true }));
     }
 
     let local = graph(
@@ -262,7 +251,7 @@ fn optional_copied_values_and_borrowed_owned_values_cross_com() {
         include_str!("../examples/generic_values.ncidl"),
         "
         interface IVisit {
-            #[scoped] fn visit(&self, available: bool) -> ComResult<&IToken, Status>;
+            fn visit(&self, available: bool) -> ComResult<&IToken, Status>;
         }
         interface IDerivedVisit: IVisit {}
     "

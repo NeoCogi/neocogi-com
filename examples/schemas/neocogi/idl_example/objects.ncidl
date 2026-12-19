@@ -10,9 +10,8 @@ interface IMeasured {
 interface ExampleObject: IMeasured {
     /// Replaces the dimensions and notifies the observer after committing them.
     fn resize(&self, extent: Extent) -> ComResult<(), Status>;
-    /// Provides the optional transient caption while its field is borrowed.
-    #[scoped]
-    fn caption(&self) -> ComResult<ComOption<&INcString>, Status>;
+    /// Returns an independent owner so replacement cannot invalidate a previous caption.
+    fn caption(&self) -> ComResult<ComOption<ComArc<INcString>>, Status>;
     /// Copies a new transient caption, or clears it when no value was supplied.
     fn set_caption(&self, caption: ComOption<&INcString>) -> ComResult<(), Status>;
     /// Writes whether the extent has area, then portrait and landscape flags.

@@ -1,11 +1,6 @@
 //! Rust reference behavior for the proposed boxed ownership and borrow contract.
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-    sync::Mutex,
-    thread,
-};
+use std::{cell::Cell, sync::Mutex, thread};
 
 struct Panel {
     child: Option<Box<u32>>,
@@ -46,35 +41,25 @@ fn receiver_bound_child() {
     assert_eq!(panel.child(), Some(&5));
 }
 
-struct GuardedPanel {
-    // This implementation stays on its original thread when it provides its child.
-    _thread_local: Rc<()>,
-    child: RefCell<Box<u32>>,
-}
+struct Inspector(Box<Panel>);
 
-impl GuardedPanel {
-    fn with_child<R>(&self, callback: impl for<'borrow> FnOnce(&'borrow mut u32) -> R) -> R {
-        let mut child = self.child.borrow_mut();
-        callback(&mut child)
+impl Inspector {
+    fn inspect(&self, input: &mut u32) -> &Panel {
+        *input += 1;
+        &self.0
     }
 }
 
-fn callback_holds_field_guard() {
-    let panel = GuardedPanel {
-        _thread_local: Rc::new(()),
-        child: RefCell::new(Box::new(4)),
-    };
-    panel.with_child(|child| {
-        // Reentry through a separate shared reference to the parent still
-        // obeys the field's own replacement rules.
-        assert!(panel.child.try_borrow_mut().is_err());
-        thread::scope(|scope| {
-            scope.spawn(move || *child += 1);
-        });
+fn nested_result_releases_argument() {
+    let inspector = Inspector(Box::new(Panel { child: Some(Box::new(42)) }));
+    let mut input = Box::new(41);
+    let panel = inspector.inspect(&mut input);
+    drop(input);
+    let child = panel.child().unwrap();
+    thread::scope(|scope| {
+        assert_eq!(scope.spawn(move || *child).join().unwrap(), 42);
     });
-    let mut child = panel.child.try_borrow_mut().unwrap();
-    assert_eq!(**child, 5);
-    *child = Box::new(6);
+    drop(inspector);
 }
 
 fn transfer_requires_send() {
@@ -103,7 +88,7 @@ fn sharing_requires_sync() {
 
 fn main() {
     receiver_bound_child();
-    callback_holds_field_guard();
+    nested_result_releases_argument();
     transfer_requires_send();
     sharing_requires_sync();
 }

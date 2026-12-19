@@ -857,7 +857,7 @@ fn safety(runner: &Runner) -> Result<Value> {
                 required.extend([
                     "thread_safe_owner_and_scoped_borrows_preserve_lifetime",
                     "boxed_transfer_and_sharing_follow_independent_implementation_evidence",
-                    "scoped_mutable_result_holds_field_guard_through_joined_worker",
+                    "mutable_child_borrow_lasts_through_joined_worker",
                 ]);
             }
             targets.push((pure_abi_args(name), required));

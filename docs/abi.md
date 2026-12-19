@@ -152,16 +152,15 @@ preserve both non-null words. Optional borrowed interface slots carry an
 exact borrowed pair. Rust's `Option` layout stays internal to Rust.
 
 For generated methods the caller supplies a live receiver, writable and
-properly aligned result/count storage where declared, and an actual callback
-for a scoped getter. These pointers and any writable buffers respect Rust's
-aliasing rules. Result and count slots may start uninitialized.
+properly aligned result/count storage where declared. These pointers
+and any writable buffers respect Rust's aliasing rules. Result and count slots may start uninitialized.
 The caller grants exclusive aligned storage disjoint from each other and
 all inputs. Empty buffer data may be null. On ordinary return the provider
 has initialized every declared result and count. It never reads their old
 contents. For an error only the active error arm is initialized and all
 output counts are zero.
 
-A generated ordinary method borrow carries an existing typed `ComRaw<I>` pair. Its producer
+A generated method borrow carries an existing typed `ComRaw<I>` pair. Its producer
 supplies the exact view and the lifetime and access declared by the slot.
 The receiving side uses those words directly. Checked raw imports check both
 initialized words before reading either pointee.
@@ -253,40 +252,35 @@ object/table pair. Its declared interface signs the access and threading
 permissions. A copied case uses the ordinary checked representation. The
 decoder rejects an unknown tag before reading any payload. It checks both
 pointer words and the exact interface in a borrowed case. Borrowed cases
-transfer no ownership. An ordinary result can also transfer one strong
+transfer no ownership. A result can also transfer one strong
 `ComArc<I>` in a separate case.
 
 | Direction | Native slot | Lifetime |
 | --- | --- | --- |
 | Input | Enum passed by value | For the call |
-| Ordinary result | Pointer to enum written on return | Tied to the receiver |
-| Scoped result | Opaque context and `void (*callback)(void *context, EnumWire value)` | For the callback |
+| Result | Pointer to enum written on return | Tied to the receiver |
 
 The interface signature covers the selected enum declaration and direction.
 Each selected borrowed interface has its own signed threading permission. In `ComOption<&I>`, ordinal zero selects
 `None` and ordinal one selects the borrowed pair in `Some`. In
-`ComResult<&I, Status>`, either variant is a successful delivery. Only scoped delivery has a
-separate native return status.
+`ComResult<&I, Status>`, the success arm carries the receiver-bound
+borrow and the error arm carries only the status.
 
-A scoped implementation keeps the owner or field guard live through one
-synchronous ABI callback on the calling thread. Native success delivers the
-complete record once, including an application error. A negative native status
-requires zero deliveries. The Rust helper runs the user's callback on the
-plain value or the selected `Ok` payload with a fresh lifetime. For callback
-return type `R`, it returns `R` for a plain method and `ComResult<R, NcStatus>`
-for a fallible method. An error skips the user's callback. The implementation
-instantiates its generic continuation with a private completion value from
-the same invocation. The borrow cannot escape the callback, and any workers
-using it must join before it returns. Neither callback may unwind across the ABI.
+The contract crate expresses this lifetime on both the Rust implementation
+and caller. Rust ties the result to the receiver even when another argument
+is a borrow or a moved owner. A temporary field guard or local owner dropped
+on return cannot supply that lifetime. Store a moved owner in the receiver
+before lending its child, or return a copy or an independent owner instead.
+A native provider must uphold the same lifetime across the ABI.
 
 ### Explicit method results
 
-An ordinary generated NCIDL method returns **void**. For a non-unit
+Every generated NCIDL method returns **void**. For a non-unit
 declaration append exactly one pointer to its complete wire representation
 after all parameters. The receiver stays an opaque mutable pointer. Signed
 access and a live grant determine whether the method can mutate the target.
 
-| NCIDL output | Ordinary native destination | Meaning on return |
+| NCIDL output | Native destination | Meaning on return |
 | --- | --- | --- |
 | Omitted or `()` | None | Completed call |
 | `T`, including a fixed array | `*mut W` | One complete value in declaration order |
@@ -348,7 +342,7 @@ all permit output publication.
 - Before dispatch, prepare all inputs and writable storage. On local failure
   the caller drops any moved owners. After dispatch the provider owns all
   moved boxes, including on early rejection. Body side effects stand.
-- On an ordinary fallible call, input rejection, guard refusal and encoding
+- On a fallible call, input rejection, guard refusal and encoding
   failure must initialize Err before returning. Keep all counts zero.
   Stack-backed serialization and persistence methods follow this rule,
   including inherited methods. A busy gate writes `Err(NC_E_BUSY)`.
@@ -361,12 +355,10 @@ all permit output publication.
 - A checked caller rejects invalid preparation before dispatch or invalid
   completion after return. Drop acquired owners and discard all pending
   prefixes before reporting a local Err or panicking at a plain Rust call.
-  An ordinary borrowed result cannot accompany writable output buffers.
+  A borrowed result cannot accompany writable output buffers.
 
-Only `#[scoped]` methods use the synchronous callback and native status
-above. Their callback receives the same declared wire by value. Factory,
-descriptor, lifecycle, runtime service and fixed byte/string entry points
-retain their own documented protocols.
+Factory, descriptor, lifecycle, runtime service and fixed byte/string
+entry points retain their own documented protocols.
 
 Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
@@ -387,13 +379,6 @@ Rust method lookup uses `ComRustInterface::Wrapper`. The generated
 handle. The Rust-only wrapper references use zero-length slice metadata.
 Inherited lookup borrows the physical table prefix, uses the base
 interface's signed permissions and incurs no ownership traffic.
-
-A scoped getter's declaring ABI marker supplies a Rust helper accepting the
-same physical first-base inheritance path from a live shared or exclusive borrow. A hidden unsafe
-Rust witness certifies the offset-zero prefix and exact declaring marker. The
-helper casts the borrowed table pointer for dispatch, preserves its object
-address, and uses the synchronous guarded callback. Its native slot, ownership,
-status and lifetime rules follow the declaration.
 
 The former `ComClientInterface`, `NcClientPointer`, associated `Client<M>` and
 `IFooClient` names have been replaced without compatibility aliases. This is a
@@ -439,9 +424,8 @@ retaining. Clone and drop change the common header's strong count once.
 Both borrows leave the count unchanged. A `ComMut` can be moved or reborrowed
 for shared access.
 
-An ordinary unit method takes no result pointer and returns void.
-A scoped getter uses a synchronous callback. Every other ordinary method
-initializes its result slot before returning.
+A unit method takes no result pointer and returns void. Every non-unit
+method initializes its result slot before returning.
 Writable buffer arguments can already contain modified bytes on failure. Their
 publication rules are described under [Raw output parameter](#raw-output-parameter).
 Panics must not cross an `extern "C"` boundary.
@@ -624,7 +608,7 @@ The SDK's opt-in `testing` module supplies fixture probes for raw transfers,
 selection and reference counts. Its count probes report the count at the
 atomic step, capped at `UINT32_MAX`, and return zero for an incomplete record.
 With the allocation kept alive, selection returns the implementation's vtable
-for the exact interface without retaining. Plain and scoped method borrows
+for the exact interface without retaining. Method borrows
 carry the access granted by the live owner or guard.
 
 Suppose a concrete `Face` implements `IReadFace` and `IEditFace` with shared
@@ -783,7 +767,7 @@ an independent reference under the same rule. Boxed `query_ref` and `query_mut`
 use that rule and borrow the owner. A Shared owner can provide a borrowed Local facet
 without giving up its own permissions. A Local owner cannot select a Shared
 facet. Direct reborrows keep their interface, and inherited method lookup
-uses the base interface. Generated input, result and callback slots use their
+uses the base interface. Generated input and result slots use their
 declared interface. A Local receiver can return a Shared borrow when its owner
 or guard supplies the required access for the full lifetime of the result.
 
@@ -850,7 +834,7 @@ Explicit raw imports and by-value arguments retain checked conversion.
 The extent must fit in a Rust slice. Length zero
 permits a null element pointer and preserves the logical offset.
 
-Matched inline arguments, results, scoped payloads and buffer elements
+Matched inline arguments, results and buffer elements
 have no SDK byte, element or depth ceiling. `ComValue::INLINE` promises
 allocation-free, checked encoding and decoding independent of local limits.
 Plain copied slots additionally require `INFALLIBLE_INLINE` for valid data.
@@ -918,7 +902,7 @@ uint64_t *written
 
 `TWire` is the existing generated C-layout copied wire record, not necessarily
 native `T`. Boolean fields are `uint8_t`; payload enums have an explicit tag and
-selected wire payload. A method's ordinary result slot, if any,
+selected wire payload. A method's result slot, if any,
 is separate. For example, a snapshot getter can return its *required total size*
 while `written` is zero because supplied capacity was insufficient.
 
@@ -1874,7 +1858,9 @@ The interoperability contract requires a matching target C ABI, native ABI
 version, and exact generated signatures and wire obligations. Different
 SDK policies must accept the same representable matched inline data.
 During ABI v4 WIP rebuild every participant from the same revision after
-each change. Ordinary and scoped signature modes changed together.
+each change. Method modes 6 and 8 retain their existing encodings. Retired
+callback modes 7 and 9 and borrowed callback tag 35 must never be reused
+for a different contract within this ABI.
 Reject stale digests before dispatch. The readable version header alone
 cannot distinguish every incompatible WIP bootstrap table. The fixed
 header identifies the record before version validation. Only the documented C

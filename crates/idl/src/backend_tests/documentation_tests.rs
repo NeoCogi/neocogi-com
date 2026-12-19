@@ -188,7 +188,7 @@ fn definition_docs(attributes: &[syn::Attribute]) -> String {
     docs.text.join("\n")
 }
 
-/// Collects public wrapper methods and scoped helpers inside private binding scopes.
+/// Collects public wrapper methods inside private binding scopes.
 #[derive(Default)]
 struct Methods<'a>(Vec<&'a syn::ImplItemFn>);
 impl<'a> Visit<'a> for Methods<'a> {
@@ -211,27 +211,8 @@ impl Methods<'_> {
     }
 }
 
-/// The public scoped caller helper documents the callback panic boundary.
-#[test]
-fn scoped_caller_documents_the_callback_panic_boundary() {
-    let source = "interface Borrow {} interface Service {
-        #[scoped] fn borrow(&self) -> ComOption<&Borrow>;
-    }";
-    let module = crate::parse_module(Path::new("proof/scoped.ncidl"), source).unwrap();
-    let graph = crate::resolve_modules(vec![module]).unwrap();
-    let generated = crate::generate_rust(&graph, "proof.scoped").unwrap();
-    let file = syn::parse_file(&generated).unwrap();
-    let mut methods = Methods::default();
-    methods.visit_file(&file);
-    let docs = methods.docs("with_borrow");
-    let lines = docs.lines().map(str::trim).collect::<Vec<_>>();
-    assert!(lines.windows(3).any(|lines| lines == ["", "# Panics", ""]), "{docs}");
-    assert!(docs.contains("An uncaught panic in the Rust callback terminates the process"), "{docs}");
-    assert!(docs.contains("non-unwinding C callback boundary"), "{docs}");
-}
-
 /// Both ordinary surfaces describe each possible transfer, even when a second
-/// method reuses the first method's wire. Scoped delivery ends at the callback.
+/// method reuses the first method's wire.
 #[test]
 fn tagged_result_docs_distinguish_receiver_lifetime_and_active_ownership() {
     let source = r#"
@@ -244,7 +225,6 @@ fn tagged_result_docs_distinguish_receiver_lifetime_and_active_ownership() {
             fn owned(&self) -> ComOption<ComArc<Item>>;
             fn view(&self) -> ComOption<&Item>;
             fn views(&mut self) -> Views;
-            #[scoped] fn visit(&self) -> ComOption<&Item>;
         }
     "#;
     let module = crate::parse_module(Path::new("proof/results.ncidl"), source).unwrap();
@@ -292,13 +272,6 @@ fn tagged_result_docs_distinguish_receiver_lifetime_and_active_ownership() {
             assert!(!docs.contains("callback"), "{name}: {docs}");
         }
     }
-    let slot = slot_docs("visit");
-    let helper = methods.docs("with_visit");
-    assert!(slot.contains("until the callback returns"), "{slot}");
-    assert!(helper.contains("through the entire callback"), "{helper}");
-    for docs in [slot, helper] {
-        assert!(!docs.contains("receiver borrow") && !docs.contains("strong reference"), "{docs}");
-    }
 }
 
 /// The exact parsed ABI slot supplies expected physical types. Native-enum and
@@ -327,8 +300,6 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         }
         interface ExclusiveBorrows {
             fn borrowed_mut(&mut self) -> ComOption<&mut Owned>;
-            #[scoped]
-            fn scoped_mut(&self) -> ComOption<&mut Owned>;
         }
     "#;
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/physical.ncidl"), source).unwrap()]).unwrap();
@@ -362,13 +333,6 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             "borrowed_mut",
             "exclusive target access across all projections for the call",
             "receiver borrow bounds the lifetime of the entire enum",
-            "ordinal tag selects",
-        ),
-        (
-            "ExclusiveBorrowsVTable",
-            "scoped_mut",
-            "shared target access for the call",
-            "declared access until the callback returns",
             "ordinal tag selects",
         ),
     ] {

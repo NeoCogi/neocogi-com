@@ -268,7 +268,6 @@ fn generated_thunks_normalize_value_conversion_errors() {
             fn round_trip(&mut self, item: ComBox<IItem>, input: CustomCodec) -> ComResult<CustomCodec, Status>;
             fn produce(&self) -> ComResult<CustomCodec, Status>;
             fn fill(&self, output: &mut [CustomCodec]) -> ComResult<(), Status>;
-            #[scoped]
             fn visit(&self) -> ComResult<Selection, Status>;
         }
         "#,
@@ -408,9 +407,9 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 output.push(codec::CustomCodec {{ code: 7 }}).unwrap();
                 neocogi_com_sdk::ComResult::Ok(())
             }}
-            fn visit<R>(&self, deliver: impl for<'a> FnOnce(neocogi_com_sdk::ComResult<Selection<'a>, NcStatus>) -> R) -> R {{
+            fn visit(&self) -> neocogi_com_sdk::ComResult<Selection<'_>, NcStatus> {{
                 self.0.fetch_add(1, Ordering::SeqCst);
-                deliver(neocogi_com_sdk::ComResult::Ok(Selection::Copied(codec::CustomCodec {{ code: 7 }})))
+                neocogi_com_sdk::ComResult::Ok(Selection::Copied(codec::CustomCodec {{ code: 7 }}))
             }}
         }}
 
@@ -462,7 +461,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls + 1);
                 assert_eq!(drops.load(Ordering::SeqCst), 1);
 
-                // Return decoding, buffer acquisition and scoped success decoding
+                // Return decoding, buffer acquisition and tagged payload decoding
                 // can each fail locally after a successful implementation call.
                 codec::ENCODE_ERROR.with(|cell| cell.set(None));
                 codec::DECODE_ERROR.with(|cell| cell.set(Some(raw_error)));
@@ -470,8 +469,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 let mut buffer = neocogi_com_sdk::NcOutputBuffer::new();
                 assert_eq!(service.fill(buffer.output(0, 1)).into_result(), Err(expected));
                 assert!(buffer.is_empty());
-                let result = IServiceAbi::with_visit(service.as_com_ref(), |_| panic!("invalid success reached closure"));
-                assert_eq!(result.into_result(), Err::<(), _>(expected));
+                assert_eq!(service.visit().into_result().err(), Some(expected));
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls + 4);
             }}
             codec::DECODE_ERROR.with(|cell| cell.set(None));

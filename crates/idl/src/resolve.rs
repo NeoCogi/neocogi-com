@@ -1563,7 +1563,7 @@ fn validate_method_names(interface: &crate::Interface) -> Result<(), ResolutionE
     }
 }
 
-/// Validates ordinary signatures and generated output getters in vtable order.
+/// Validates method signatures and output buffer compatibility in vtable order.
 fn validate_methods(
     interface: &crate::Interface,
     entries: &[ModuleEntry],
@@ -1618,7 +1618,7 @@ fn validate_methods(
     }
 }
 
-/// Visits message storage without synthesizing callback methods or delivery parameters.
+/// Visits the stored fields of a record or each alternative of an enum.
 pub(crate) fn value_fields(declaration: &Declaration) -> Vec<&IdlType> {
     match &declaration.kind {
         DeclarationKind::Struct(record) => record.fields.iter().map(|field| &field.ty).collect(),
@@ -2213,16 +2213,6 @@ fn validate_parameter(
     }
 }
 
-/// Diagnoses an incompatible result shape for a scoped callback.
-pub(crate) fn scoped_result_shape_error(method: &Method, context: &str) -> ResolutionError {
-    source_error(
-        "EIDL062",
-        &method.span,
-        format!("{context}: #[scoped] requires an enum with a borrowed interface case"),
-        "a case needs one interface borrow as its sole tuple field",
-    )
-}
-
 /// Capabilities selected by the enum's own cases, before method direction.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct EnumCases {
@@ -2285,9 +2275,7 @@ fn classify_callable_enums(
                 if signature.return_passing() == Some(ReturnPassing::Copied) {
                     let cases = callable_enum_cases(&signature.output, entries, values, values_with_empty_arrays, &mut checked, diagnostics);
                     if let Some(mutable) = cases.borrow {
-                        if !signature.is_scoped() || !cases.shared_owner {
-                            result = Some(ReturnPassing::TaggedBorrow { mutable, scoped: signature.is_scoped() });
-                        }
+                        result = Some(ReturnPassing::TaggedBorrow { mutable });
                     } else if cases.shared_owner {
                         result = Some(ReturnPassing::TaggedSharedOwner);
                     }
@@ -2344,7 +2332,7 @@ fn callable_enum_cases(
     })
 }
 
-/// Validates result payload and distinguishes receiver-bound borrows from scoped callbacks.
+/// Validates each result payload and the receiver access required by any borrowed case.
 fn validate_result(
     method: &Method,
     entries: &[ModuleEntry],
@@ -2355,16 +2343,10 @@ fn validate_result(
     let ty = &method.output;
     let passing = method.return_passing();
     let span = type_span(ty).unwrap_or(&method.span);
-    let direct_scoped = method.is_scoped() && method.is_fallible() && matches!(passing, Some(ReturnPassing::BorrowedResult { .. }));
-    if method.is_scoped() && !direct_scoped && !matches!(passing, Some(ReturnPassing::TaggedBorrow { scoped: true, .. })) {
-        return Err(scoped_result_shape_error(method, context));
-    }
-    if !direct_scoped
-        && matches!(
-            passing,
-            Some(ReturnPassing::BorrowedResult { mutable: true, .. } | ReturnPassing::TaggedBorrow { mutable: true, scoped: false })
-        )
-        && method.receiver != crate::Receiver::Mutable
+    if matches!(
+        passing,
+        Some(ReturnPassing::BorrowedResult { mutable: true } | ReturnPassing::TaggedBorrow { mutable: true })
+    ) && method.receiver != crate::Receiver::Mutable
     {
         return Err(source_error(
             "EIDL062",
@@ -2713,17 +2695,9 @@ fn encode_methods(
     }
     encoder.u32(u32_len(methods.len(), &entries[scope.module].name, "method count")?);
     for method in methods {
-        // Uninstantiated templates have no directional passing yet. The
-        // authored annotation still distinguishes their callback contract.
-        // Retire modes 0 through 5. Sign the ordinary void convention and
-        // budget-independent matched conversion, including the delivery
-        // form and failure contract even when the native slot types coincide.
-        encoder.tag(match (method.is_scoped(), method.is_fallible()) {
-            (false, false) => 6,
-            (true, false) => 7,
-            (false, true) => 8,
-            (true, true) => 9,
-        });
+        // Preserve the existing plain and fallible method contracts. Retired
+        // modes 0–5, 7 and 9 must never identify a current signature.
+        encoder.tag(if method.is_fallible() { 8 } else { 6 });
         encoder.text(&method.name, &entries[scope.module].name)?;
         encoder.tag(match method.receiver {
             crate::Receiver::Shared => 0,
@@ -2752,8 +2726,7 @@ fn encode_methods(
             Some(ReturnPassing::TaggedSharedOwner) => Some(TypeTag::TaggedSharedOwner),
             Some(ReturnPassing::BorrowedResult { mutable: false }) => Some(TypeTag::SharedBorrowOut),
             Some(ReturnPassing::BorrowedResult { mutable: true }) => Some(TypeTag::MutableBorrowOut),
-            Some(ReturnPassing::TaggedBorrow { scoped: false, .. }) => Some(TypeTag::TaggedBorrowOut),
-            Some(ReturnPassing::TaggedBorrow { scoped: true, .. }) => Some(TypeTag::ScopedTaggedBorrow),
+            Some(ReturnPassing::TaggedBorrow { .. }) => Some(TypeTag::TaggedBorrowOut),
             _ => None,
         };
         if let Some(passing) = passing {
@@ -2817,8 +2790,7 @@ enum TypeTag {
     TaggedBorrowIn = 33,
     /// A tagged enum whose borrow carries the receiver's lifetime.
     TaggedBorrowOut = 34,
-    /// A tagged enum delivered with a callback-bounded lifetime.
-    ScopedTaggedBorrow = 35,
+    // Type tag 35 is retired.
     /// A read-only buffer with producer-valid, call-scoped elements.
     ProducerValidInput = 36,
     /// A fresh output whose producer supplies a valid reported prefix.

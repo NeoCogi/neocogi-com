@@ -8,10 +8,10 @@ use neocogi_com_sdk::{
     IUnknownVTable, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG,
 };
 use std::ffi::c_void;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicUsize, Ordering},
 };
 
@@ -180,9 +180,6 @@ impl IContainer for Container {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref).into()
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi>, callback: impl for<'borrow> FnOnce(ComOption<ComRef<'borrow, IValueAbi>>) -> R) -> R {
-        callback(ComOption::Some(child.as_com_ref()))
-    }
     /// The returned child keeps this receiver borrowed after native return.
     fn child(&self) -> ComOption<ComRef<'_, IValueAbi>> {
         self.child.as_ref().map(ComBox::as_com_ref).into()
@@ -263,8 +260,8 @@ impl IExclusiveChild for DerivedExclusiveChild {
         ComOption::Some(self.child.as_com_ref())
     }
 
-    fn child_visit<R>(&mut self, callback: impl for<'borrow> FnOnce(ComOption<ComMut<'borrow, IValueAbi>>) -> R) -> R {
-        callback(ComOption::Some(self.child.as_com_mut()))
+    fn child_mut(&mut self) -> ComOption<ComMut<'_, IValueAbi>> {
+        ComOption::Some(self.child.as_com_mut())
     }
 }
 
@@ -274,9 +271,9 @@ impl IDerivedExclusiveChild for DerivedExclusiveChild {
     }
 }
 
-/// The declaring marker consumes a reborrow of the derived borrow through its base prefix.
+/// Inherited methods borrow the derived receiver through its base prefix.
 #[test]
-fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results() {
+fn derived_mutable_borrow_uses_inherited_child_results() {
     let child = ComBox::<IValueAbi>::new(value());
     let mut owner = ComBox::<IDerivedExclusiveChildAbi>::new(DerivedExclusiveChild { child });
     let mut derived = owner.as_com_mut();
@@ -285,10 +282,8 @@ fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results() {
     derived.reset();
     assert_eq!(rust_option(derived.child_read()).unwrap().value(), 0);
 
-    IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |child| {
-        let mut child = rust_option(child).unwrap();
-        std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
-    });
+    let mut child = rust_option(derived.child_mut()).unwrap();
+    std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap());
     assert_eq!(rust_option(derived.child_read()).unwrap().value(), 73);
     derived.reset();
     assert_eq!(rust_option(derived.child_read()).unwrap().value(), 0);
@@ -299,9 +294,9 @@ fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results() {
     assert_eq!(rust_option(base.child_read()).unwrap().value(), 0);
 }
 
-/// A move into a unit method and ordinary or scoped borrows use the same transfer.
+/// Both unit and borrowing methods transfer the moved owner to the receiver.
 #[test]
-fn moved_inputs_support_receiver_and_scoped_borrows() {
+fn moved_inputs_support_receiver_bound_borrows() {
     let mut container = ComBox::<IContainerAbi>::new(Container { child: None });
     let first = value();
     let first_drops = first.drops.clone();
@@ -321,20 +316,6 @@ fn moved_inputs_support_receiver_and_scoped_borrows() {
     assert_eq!(first_drops.load(Ordering::SeqCst), 1);
     assert_eq!(next_drops.load(Ordering::SeqCst), 0);
 
-    // The scoped visit borrows a local owner only until its continuation ends.
-    // See implementation_local_borrow_ends_before_moved_input_drops in proof/ComProof/BorrowExamples.lean.
-    let local = value();
-    let local_drops = local.drops.clone();
-    let child = ComBox::<IValueAbi>::new(local);
-    assert_eq!(
-        IContainerAbi::with_visit_input(container.as_com_ref(), child, |borrow| {
-            let borrow = rust_option(borrow).unwrap();
-            assert_eq!(local_drops.load(Ordering::SeqCst), 0);
-            borrow.value()
-        }),
-        42
-    );
-    assert_eq!(local_drops.load(Ordering::SeqCst), 1);
     drop(container);
     assert_eq!(next_drops.load(Ordering::SeqCst), 1);
 }
@@ -750,154 +731,53 @@ fn boxed_transfer_and_sharing_follow_independent_implementation_evidence() {
     assert_eq!(*LOCK.try_lock().unwrap(), 19);
 }
 
-#[com_object(IGuardedCell, persist = false)]
-/// The local implementation borrows the state that owns its replaceable child.
-struct GuardedCell {
-    state: RefCell<GuardedState>,
-}
+#[com_object(ICellOwner, ownership = exclusive, persist = false)]
+struct CellOwner(Option<ComBox<ITransferCellAbi>>);
 
-/// The guarded parent state and the separately allocated child it owns.
-struct GuardedState {
-    child: Option<ComBox<ITransferCellAbi>>,
-}
-
-impl IGuardedCell for GuardedCell {
-    fn replace(&self, child: ComBox<ITransferCellAbi>) -> ComResult<(), NcStatus> {
-        let Ok(mut field) = self.state.try_borrow_mut() else {
-            return ComResult::Err(NC_E_BUSY);
-        };
-        let old = field.child.replace(child);
-        drop(field);
-        drop(old);
-        ComResult::Ok(())
+impl ICellOwner for CellOwner {
+    fn replace(&mut self, child: ComBox<ITransferCellAbi>) {
+        self.0 = Some(child);
     }
 
-    fn child_mut<R>(&self, callback: impl for<'borrow> FnOnce(ComResult<ComOption<ComMut<'borrow, ITransferCellAbi>>, NcStatus>) -> R) -> R {
-        match self.state.try_borrow_mut() {
-            Ok(mut field) => {
-                let mut child = field.child.as_mut().map(ComBox::as_com_mut);
-                callback(ComResult::Ok(child.as_mut().map(ComMut::as_com_mut).into()))
-            }
-            Err(_) => callback(ComResult::Err(NC_E_BUSY)),
-        }
+    fn child_mut(&mut self) -> ComOption<ComMut<'_, ITransferCellAbi>> {
+        self.0.as_mut().map(ComBox::as_com_mut).into()
     }
 }
 
-/// The callback reborrows the guarded child. Its worker joins before the parent
-/// guard ends, and a reentrant replacement drops the incoming owner.
+/// A Send-only child may be borrowed by a worker until its owning receiver is used again.
 #[test]
-fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
-    let implementation = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell {
-        state: RefCell::new(GuardedState { child: None }),
-    });
-    assert_eq!(
-        IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| assert!(matches!(borrow, ComOption::None))),
-        ComResult::Ok(())
-    );
+fn mutable_child_borrow_lasts_through_joined_worker() {
+    let mut implementation = ComBox::<ICellOwnerAbi>::new(CellOwner(None));
+    assert!(matches!(implementation.child_mut(), ComOption::None));
 
     let first = value();
     let drops = first.drops.clone();
     let mut child = ComBox::<IValueAbi>::new(first);
-    let initiator = std::thread::current().id();
     std::thread::scope(|scope| {
         let mut borrow = child.query_mut::<ITransferCellAbi>().unwrap();
         scope.spawn(move || borrow.set(43)).join().unwrap();
     });
     let child = child.query::<ITransferCellAbi>().unwrap();
     let first = child.as_raw();
-    implementation.replace(child).into_result().unwrap();
+    implementation.replace(child);
 
-    let second = value();
-    let rejected_drops = second.drops.clone();
-    let second = ComBox::<ITransferCellAbi>::new(second);
-    IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| {
-        let mut borrow = rust_option(borrow).unwrap();
-        assert_eq!(std::thread::current().id(), initiator);
-        assert_eq!(borrow.as_raw(), first);
-        assert_eq!(borrow.value(), 43);
-        assert_eq!(implementation.replace(second), ComResult::Err(NC_E_BUSY));
-        assert_eq!(rejected_drops.load(Ordering::SeqCst), 1);
-        assert!(matches!(
-            IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |_| ()),
-            ComResult::Err(NC_E_BUSY)
-        ));
-        std::thread::scope(|scope| {
-            let mut borrow = borrow.as_com_mut();
-            scope.spawn(move || borrow.set(84)).join().unwrap();
-        });
-        assert_eq!(borrow.value(), 84);
-    })
-    .into_result()
-    .unwrap();
-    assert_eq!(
-        IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| rust_option(borrow).unwrap().value()),
-        ComResult::Ok(84)
-    );
+    let mut borrow = rust_option(implementation.child_mut()).unwrap();
+    assert_eq!(borrow.as_raw(), first);
+    assert_eq!(borrow.value(), 43);
+    std::thread::scope(|scope| {
+        let mut worker = borrow.as_com_mut();
+        scope.spawn(move || worker.set(84)).join().unwrap();
+    });
+    assert_eq!(borrow.value(), 84);
+    assert_eq!(rust_option(implementation.child_mut()).unwrap().value(), 84);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     let replacement = value();
     let replacement_drops = replacement.drops.clone();
-    implementation.replace(ComBox::new(replacement)).into_result().unwrap();
+    implementation.replace(ComBox::new(replacement));
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert_eq!(replacement_drops.load(Ordering::SeqCst), 0);
     drop(implementation);
     assert_eq!(replacement_drops.load(Ordering::SeqCst), 1);
-}
-
-#[com_object(interfaces(ISameAllocationBorrow, ISharedRead))]
-struct SameAllocation {
-    #[com_persist(skip)]
-    owner: Arc<Mutex<Option<ComArc<ISharedReadAbi>>>>,
-    value: u32,
-}
-impl ISharedRead for SameAllocation {
-    fn value(&self) -> u32 {
-        self.value
-    }
-}
-impl ISameAllocationBorrow for SameAllocation {
-    fn shared_view<R>(&self, visit: impl for<'borrow> FnOnce(ComOption<ComRef<'borrow, ISharedReadAbi>>) -> R) -> R {
-        let owner = self.owner.lock().unwrap();
-        visit(owner.as_ref().map(ComArc::as_com_ref).into())
-    }
-}
-
-#[test]
-fn local_receiver_returns_a_borrow_of_an_independently_owned_facet() {
-    let owner_slot = Arc::new(Mutex::new(None));
-    let shared = ComArc::<ISharedReadAbi>::new(SameAllocation { owner: owner_slot.clone(), value: 42 });
-    let local = shared.query::<ISameAllocationBorrowAbi>().unwrap();
-    let weak = shared.downgrade();
-    let exact_shared = shared.as_raw();
-    *owner_slot.lock().unwrap() = Some(shared);
-
-    let invoking_thread = std::thread::current().id();
-    let raw_local = local.as_raw();
-    assert_eq!(
-        ISameAllocationBorrowAbi::with_shared_view(local.as_com_ref(), |borrow| {
-            let borrow = rust_option(borrow).unwrap();
-            assert_eq!(std::thread::current().id(), invoking_thread);
-            let raw_borrow = borrow.as_raw();
-            assert_eq!(raw_borrow, exact_shared);
-            assert_eq!(raw_borrow.object, raw_local.object);
-            assert_ne!(raw_borrow.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
-            std::thread::scope(|scope| {
-                scope
-                    .spawn(move || {
-                        assert_ne!(std::thread::current().id(), invoking_thread);
-                        borrow.value()
-                    })
-                    .join()
-                    .unwrap()
-            })
-        }),
-        42,
-    );
-
-    let retained_owner = owner_slot.lock().unwrap().take().unwrap();
-    drop(retained_owner);
-    assert!(weak.upgrade().unwrap().is_some());
-    drop(local);
-    assert!(weak.upgrade().unwrap().is_none());
 }
 
 #[com_object(IChildFacets, persist = false)]
@@ -929,228 +809,6 @@ fn local_shared_owner_borrows_two_interfaces_from_one_boxed_child() {
         assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), 42);
     });
     assert_eq!(transfer.value(), 42);
-}
-
-#[com_object(interfaces(IMutableRelay, ISharedRelay))]
-#[derive(Default)]
-struct Relay {
-    /// Borrowed throughout each shared delivery so its caller can observe the callback's extent.
-    #[com_persist(skip)]
-    delivery: Rc<RefCell<()>>,
-}
-
-impl IMutableRelay for Relay {
-    fn relay_mut<R>(&self, input: ComMut<'_, IValueAbi>, deliver: impl for<'borrow> FnOnce(ComOption<ComMut<'borrow, IValueAbi>>) -> R) -> R {
-        deliver(ComOption::Some(input))
-    }
-}
-
-impl ISharedRelay for Relay {
-    fn relay_read<R>(
-        &self,
-        input: ComRef<'_, IValueAbi>,
-        deliver: impl for<'borrow> FnOnce(ComResult<ComOption<ComRef<'borrow, IValueAbi>>, NcStatus>) -> R,
-    ) -> R {
-        let _active = self.delivery.borrow();
-        deliver(ComResult::Ok(ComOption::Some(input)))
-    }
-}
-
-/// An implementation can provide its incoming argument to another generated scoped call.
-#[com_object(ISharedRelay)]
-struct ForwardingRelay(ComArc<ISharedRelayAbi>);
-
-impl ISharedRelay for ForwardingRelay {
-    fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(ComResult<ComOption<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
-        // An inner success delivers its optional borrow while the source is live.
-        // A failure leaves the outer continuation available to report status.
-        let mut deliver = Some(deliver);
-        let result = ISharedRelayAbi::with_relay_read(self.0.as_com_ref(), input, |view| deliver.take().unwrap()(ComResult::Ok(view)));
-        match result {
-            ComResult::Ok(receipt) => receipt,
-            ComResult::Err(status) => deliver.unwrap()(ComResult::Err(status)),
-        }
-    }
-}
-
-#[test]
-fn implementation_forwards_its_argument_and_delivers_while_the_inner_callback_is_live() {
-    let delivery = Rc::new(RefCell::new(()));
-    let inner = ComArc::new(Relay { delivery: delivery.clone() });
-    let outer = ComArc::<ISharedRelayAbi>::new(ForwardingRelay(inner));
-    let input = copied_value_owner(value());
-    let result = ISharedRelayAbi::with_relay_read(outer.as_com_ref(), input.as_com_ref(), |view| {
-        let view = rust_option(view).unwrap();
-        assert!(delivery.try_borrow_mut().is_err());
-        assert_eq!(view.as_raw(), input.as_raw());
-        view.value()
-    });
-    assert_eq!(result, ComResult::Ok(42));
-    assert!(delivery.try_borrow_mut().is_ok());
-}
-
-/// Refuses after reading the argument directly or through another scoped method.
-#[com_object(ISharedRelay)]
-struct RefusingRelay {
-    /// Optional inner relay whose continuation reads the view before refusal.
-    inner: Option<ComArc<ISharedRelayAbi>>,
-    /// The input read performed before the implementation reports its error.
-    #[com_persist(skip)]
-    observed: Rc<Cell<Option<u32>>>,
-}
-
-impl ISharedRelay for RefusingRelay {
-    fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(ComResult<ComOption<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
-        if let Some(inner) = &self.inner {
-            let _ = ISharedRelayAbi::with_relay_read(inner.as_com_ref(), input, |view| self.observed.set(rust_option(view).map(|view| view.value())));
-        } else {
-            self.observed.set(Some(input.value()));
-        }
-        deliver(ComResult::Err(NC_E_BUSY))
-    }
-}
-
-#[test]
-fn scoped_refusal_keeps_inner_execution_and_releases_the_argument() {
-    /// Counts native deliveries, including absence.
-    unsafe extern "C" fn count_delivery<W>(context: *mut c_void, _: W) {
-        // SAFETY: Both calls supply exclusive access to the counter for this callback.
-        unsafe { *context.cast::<usize>() += 1 };
-    }
-
-    for inner_success in [false, true] {
-        let observed = Rc::new(Cell::new(None));
-        let inner = inner_success.then(|| ComArc::<ISharedRelayAbi>::new(Relay::default()));
-        let refusing = ComArc::<ISharedRelayAbi>::new(RefusingRelay { inner, observed: observed.clone() });
-        let relay = if inner_success { refusing } else { ComArc::new(ForwardingRelay(refusing)) };
-
-        let mut input = copied_value_owner(value());
-        let outer_callback_ran = Cell::new(false);
-        assert_eq!(
-            ISharedRelayAbi::with_relay_read(relay.as_com_ref(), input.as_com_ref(), |_| outer_callback_ran.set(true)),
-            ComResult::Err(NC_E_BUSY)
-        );
-        assert_eq!(observed.replace(None), Some(42));
-        assert!(!outer_callback_ran.get());
-
-        let receiver = relay.as_com_ref();
-        let argument = input.as_com_ref();
-        let raw = receiver.as_raw();
-        let mut deliveries = 0usize;
-        // SAFETY: Both handles supply the live signed borrows for the generated slot.
-        // The counter remains exclusively available throughout its synchronous call.
-        let status = unsafe { ((*raw.vtable).relay_read)(raw.object, argument.as_raw(), core::ptr::from_mut(&mut deliveries).cast(), count_delivery) };
-        assert_eq!(status, neocogi_com_sdk::NC_OK);
-        assert_eq!(deliveries, 1);
-        assert_eq!(observed.get(), Some(42));
-        input.set(57);
-        assert_eq!(input.value(), 57);
-    }
-}
-
-/// Obtains the scoped result through an ordinary getter on an owned receiver.
-#[com_object(ISharedRelay)]
-struct OrdinaryGetterRelay(ComBox<IContainerAbi>);
-
-impl ISharedRelay for OrdinaryGetterRelay {
-    fn relay_read<R>(&self, _input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(ComResult<ComOption<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
-        let child = self.0.child();
-        deliver(ComResult::Ok(child))
-    }
-}
-
-#[test]
-fn scoped_implementation_delivers_an_ordinary_getter_result() {
-    let input = copied_value_owner(value());
-    let child = copied_value_owner(value());
-    let expected = child.as_raw();
-    let relay = ComArc::<ISharedRelayAbi>::new(OrdinaryGetterRelay(ComBox::new(Container { child: Some(child) })));
-    for _ in 0..2 {
-        let result = ISharedRelayAbi::with_relay_read(relay.as_com_ref(), input.as_com_ref(), |view| {
-            let view = rust_option(view).unwrap();
-            assert_eq!(view.as_raw(), expected);
-            view.value()
-        });
-        assert_eq!(result, ComResult::Ok(42));
-    }
-}
-
-#[test]
-fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
-    let relay = ComArc::<IMutableRelayAbi>::new(Relay::default());
-    let mut parent = ComBox::<IContainerAbi>::new(Container { child: Some(ComBox::new(value())) });
-    let mut child = rust_option(parent.child_mut().into_result().unwrap()).unwrap();
-    let object = child.as_raw().object;
-    IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), child.as_com_mut(), |inner| {
-        let mut inner = rust_option(inner).unwrap();
-        assert_eq!(inner.as_raw().object, object);
-        inner.set(55);
-    });
-    assert_eq!(child.value(), 55);
-
-    let mut parent = ComBox::<IDerivedExclusiveChildAbi>::new(DerivedExclusiveChild { child: ComBox::new(value()) });
-    let origin = std::thread::current().id();
-    IExclusiveChildAbi::with_child_visit(parent.as_com_mut(), |outer| {
-        let mut outer = rust_option(outer).unwrap();
-        IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), outer.as_com_mut(), |inner| {
-            let mut inner = rust_option(inner).unwrap();
-            inner.set(61);
-        });
-        assert_eq!(outer.value(), 61);
-
-        std::thread::scope(|scope| {
-            let worker = outer.as_com_mut();
-            scope
-                .spawn(move || {
-                    let worker_id = std::thread::current().id();
-                    assert_ne!(worker_id, origin);
-                    let worker_relay = ComArc::<IMutableRelayAbi>::new(Relay::default());
-                    IMutableRelayAbi::with_relay_mut(worker_relay.as_com_ref(), worker, |inner| {
-                        let mut inner = rust_option(inner).unwrap();
-                        assert_eq!(std::thread::current().id(), worker_id);
-                        inner.set(73);
-                    });
-                })
-                .join()
-                .unwrap();
-        });
-        assert_eq!(outer.value(), 73);
-    });
-    assert_eq!(rust_option(parent.child_read()).unwrap().value(), 73);
-}
-
-#[com_object(ISiblings, ownership = exclusive, persist = false)]
-struct Siblings {
-    relay: ComArc<ISharedRelayAbi>,
-    value: ComBox<IValueAbi>,
-}
-
-impl ISiblings for Siblings {
-    fn relay_child(&self) -> ComRef<'_, ISharedRelayAbi> {
-        self.relay.as_com_ref()
-    }
-    fn value_child(&self) -> ComRef<'_, IValueAbi> {
-        self.value.as_com_ref()
-    }
-}
-
-#[test]
-fn scoped_borrow_from_receiver_sibling() {
-    let parent = ComBox::<ISiblingsAbi>::new(Siblings {
-        relay: ComArc::new(Relay::default()),
-        value: ComBox::new(value()),
-    });
-    let receiver = parent.relay_child();
-    let child = parent.value_child();
-    assert_ne!(receiver.as_raw().object, child.as_raw().object);
-    assert_eq!(
-        ISharedRelayAbi::with_relay_read(receiver, child, |inner| {
-            let inner = rust_option(inner).unwrap();
-            assert_eq!(inner.as_raw(), child.as_raw());
-            inner.value()
-        }),
-        ComResult::Ok(42)
-    );
 }
 
 #[com_object(ISharedRead)]
@@ -1187,108 +845,48 @@ fn ordinary_result_borrows_static_owner() {
     assert_eq!(EXTERNAL_OWNER.get().unwrap().value(), 123);
 }
 
-struct GuardState {
-    child: ComArc<ISharedReadAbi>,
-}
-
-// The helper takes the whole guarded state on each read.
-fn read_whole_guard(state: &GuardState) -> u32 {
-    state.child.value()
-}
-
-#[com_object(ISameAllocationBorrow, persist = false)]
-struct SharedProjection {
-    state: RefCell<GuardState>,
-    signal: Arc<std::sync::Barrier>,
-}
-
-impl ISameAllocationBorrow for SharedProjection {
-    fn shared_view<R>(&self, callback: impl for<'b> FnOnce(ComOption<ComRef<'b, ISharedReadAbi>>) -> R) -> R {
-        let mut owner_guard = self.state.borrow_mut();
-        let guard: &mut GuardState = &mut owner_guard;
-        std::thread::scope(|scope| {
-            let existing: &GuardState = &*guard;
-            let gate = self.signal.clone();
-            let reader = scope.spawn(move || {
-                gate.wait();
-                let n = read_whole_guard(existing);
-                gate.wait();
-                n
-            });
-            let result = callback(ComOption::Some(guard.child.as_com_ref()));
-            assert_eq!(reader.join().unwrap(), 42);
-            result
-        })
-    }
-}
-
-#[test]
-fn shared_guard_projection_overlaps_whole_guard_reader() {
-    let signal = Arc::new(std::sync::Barrier::new(2));
-    let receiver = ComArc::<ISameAllocationBorrowAbi>::new(SharedProjection {
-        state: RefCell::new(GuardState { child: ComArc::new(ExternalRead(42)) }),
-        signal: signal.clone(),
-    });
-    let result = ISameAllocationBorrowAbi::with_shared_view(receiver.as_com_ref(), |child| {
-        let child = rust_option(child).unwrap();
-        signal.wait();
-        let actual = child.value();
-        signal.wait();
-        actual
-    });
-    assert_eq!(result, 42);
-}
-
 /// Keeps the container independent of the mutable argument supplied by its caller.
 #[com_object(IContainerInspector)]
 struct ContainerInspector(ComBox<IContainerAbi>);
 
 impl IContainerInspector for ContainerInspector {
-    fn inspect_container<R>(&self, input: ComMut<'_, IValueAbi>, deliver: impl for<'a> FnOnce(ComOption<ComRef<'a, IContainerAbi>>) -> R) -> R {
+    fn inspect_container(&self, input: ComMut<'_, IValueAbi>) -> ComOption<ComRef<'_, IContainerAbi>> {
         assert_eq!(input.value(), 42);
-        deliver(ComOption::Some(self.0.as_com_ref()))
+        ComOption::Some(self.0.as_com_ref())
     }
 
-    fn inspect_input<R>(&self, input: ComOption<ComMut<'_, IValueAbi>>, deliver: impl for<'a> FnOnce(ComOption<ComRef<'a, IValueAbi>>) -> R) -> R {
-        let ComOption::Some(input) = input else { return deliver(ComOption::None) };
+    fn inspect_input(&self, input: ComOption<ComMut<'_, IValueAbi>>) -> ComOption<u32> {
+        let ComOption::Some(input) = input else { return ComOption::None };
         std::thread::scope(|scope| {
             let sibling = input.as_com_ref();
             let worker = scope.spawn(move || sibling.value());
-            let answer = deliver(ComOption::Some(input.as_com_ref()));
-            assert_eq!(worker.join().unwrap(), 42);
-            answer
+            let answer = input.value();
+            assert_eq!(worker.join().unwrap(), answer);
+            ComOption::Some(answer)
         })
     }
 }
 
 #[test]
-fn scoped_argument_and_nested_ordinary_getter_use_their_actual_borrows() {
+fn nested_result_borrows_receiver_and_releases_input() {
     let mut input = ComBox::<IValueAbi>::new(value());
     let child = ComBox::<IValueAbi>::new(value());
     let child_address = child.as_raw().object;
     let container = ComBox::<IContainerAbi>::new(Container { child: Some(child) });
     let container_address = container.as_raw().object;
     let inspector = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(container));
-    let answer = IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |view| {
-        let view = rust_option(view).unwrap();
-        assert_eq!(view.as_raw().object, container_address);
-        let child = rust_option(view.child());
-        assert_ne!(child.unwrap().as_raw().object, container_address);
-        assert_eq!(child.unwrap().as_raw().object, child_address);
-        child.unwrap().value()
-    });
-    assert_eq!(answer, 42);
-    assert_eq!(
-        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), ComOption::Some(input.as_com_mut()), |view| rust_option(view)
-            .unwrap()
-            .value()),
-        42
-    );
-
-    IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), ComOption::None, |view| assert!(matches!(view, ComOption::None)));
-    let empty = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(ComBox::new(Container { child: None })));
-    assert!(IContainerInspectorAbi::with_inspect_container(empty.as_com_ref(), input.as_com_mut(), |view| {
-        matches!(rust_option(view).unwrap().child(), ComOption::None)
-    }));
+    let view = rust_option(inspector.inspect_container(input.as_com_mut())).unwrap();
     input.set(73);
+    assert_eq!(view.as_raw().object, container_address);
+    let child = rust_option(view.child()).unwrap();
+    assert_ne!(child.as_raw().object, container_address);
+    assert_eq!(child.as_raw().object, child_address);
+    assert_eq!(child.value(), 42);
+    assert_eq!(inspector.inspect_input(ComOption::Some(input.as_com_mut())), ComOption::Some(73));
+    assert_eq!(inspector.inspect_input(ComOption::None), ComOption::None);
+
+    let empty = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(ComBox::new(Container { child: None })));
+    input.set(42);
+    let view = rust_option(empty.inspect_container(input.as_com_mut())).unwrap();
+    assert!(matches!(view.child(), ComOption::None));
 }

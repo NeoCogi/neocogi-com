@@ -1,7 +1,7 @@
 //! Stable status-code representation and built-in neocogi-com-sdk error categories.
 //!
-//! In services and scoped calls a negative native status signals failure.
-//! Ordinary NCIDL slots return void and can carry a status as data. [`NcStatus`] preserves unknown extension codes.
+//! In service calls a negative native status signals failure.
+//! NCIDL method slots return void and can carry a status as data. [`NcStatus`] preserves unknown extension codes.
 //! Inside a tagged `ComResult::Err`, the tag determines the outcome and the
 //! status is data, regardless of sign.
 

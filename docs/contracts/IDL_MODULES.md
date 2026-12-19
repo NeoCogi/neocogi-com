@@ -67,14 +67,13 @@ monolithic builds.
 | `#[persistence(default)]` | Struct | Keeps the Rust `Default` value for absent fields. JSON can omit any named field. NCB can omit only a trailing suffix. Present fields must be valid. |
 | `#[dense]` | Fieldless enum with unsigned representation | Requires consecutive discriminants starting at zero and generates `COUNT` and `ALL`. |
 | `#[names(snake_case)]` | Dense enum | Also generates `NAMES` and `canonical_name()`. Labels need not be unique. |
-| `#[scoped]` | Method with a direct or tagged interface borrow | Delivers through a synchronous callback so an implementation can keep a temporary guard alive during use. Supports a declared status result. |
 
-Declaration versions and numbered ID overrides are rejected.
-Thread guarantees use `builtins::Send` and
+Methods accept documentation only. Declaration versions and numbered ID
+overrides are rejected. Thread guarantees use `builtins::Send` and
 `builtins::Sync` bounds. `#[threading]` is rejected. Rust implementation
 macros such as `#[com_object]` and `#[plugin]` belong in Rust files.
-See [method results](#interface-borrows-and-method-results) for an example
-with a callback and [the source grammar](#source-language) for enum examples.
+See [method results](#interface-borrows-and-method-results) for borrowing
+rules and [the source grammar](#source-language) for enum examples.
 
 ## Generated source provenance
 
@@ -112,7 +111,6 @@ original source parts with the same file or directory module root. A retained
 source part supplies its exact path and text, including for a directory module
 with just one source file. Binding indexes belong to one compilation.
 
-Use `Method::is_scoped()` to read the authored delivery annotation.
 `Method::return_passing()` and `Parameter::passing()` return the normalized
 slot rules for validated closed methods. Parsed declarations and retained open
 templates return `None` from those passing queries. For example, a resolved
@@ -335,47 +333,41 @@ interface Catalog {
     fn item(&self) -> ComOption<&IItem>;
     fn item_mut(&mut self) -> ComOption<&mut IItem>;
     fn use_item(&self, item: ComOption<&mut IItem>);
-    #[scoped]
-    fn tooltip(&self) -> ComOption<&INcString>;
+    fn tooltip(&self) -> ComResult<ComOption<ComArc<INcString>>, Status>;
 }
 ```
 
 Shared `&I` and exclusive `&mut I` lower to `ComRef` and `ComMut` in
 generated Rust. A borrowed enum case contains one positional interface
-borrow. The signed tag selects the case's complete payload. An ordinary
-borrowed return carries the borrow of its receiver after native return. A
-mutable receiver that returns a shared borrow still stays mutably borrowed.
-Any ordinary result with a mutable case requires a mutable receiver.
+borrow. The signed tag selects the case's complete payload. A result with
+a mutable case requires `&mut self`. Even a shared result from `&mut self`
+keeps the receiver exclusively borrowed through its last use.
 
-A `#[scoped]` method delivers its result through a synchronous callback.
-The implementation invokes a lifetime-generic `FnOnce` with the declared
-result while the borrow source and any guard are live. For a plain return,
-the declaring marker's `with_...` helper passes the whole value to the user
-callback and returns its output `R`. For `ComResult<T, Status>`, the helper
-passes only the `Ok` payload and returns `ComResult<R, NcStatus>`. Either
-kind of error skips the user callback. The callback's output cannot contain
-the borrow it receives. First-base prefix witnesses preserve the original
-physical view.
+The generated Rust trait and caller tie a returned borrow to the receiver.
+A provider can lend a stable field. When an alias can replace that field
+through `&self`, a temporary guard protects the field only while held.
+In the example, `tooltip` returns an independent owner so the caller can
+keep the string even if another handle replaces the tooltip.
 
-An open interface template checks the result shape even when unused. A
-bound parameter can supply the complete result or a sole tuple field after
-substitution. The closed method checks the selected interfaces and access.
+A generic parameter can supply the complete result or a sole tuple field.
+The compiler checks the selected interfaces and access after substitution.
 For example, `ISource<T>` with `fn get(&self) -> T;` accepts
 `ISource<ComResult<ComOption<&IItem>, Status>>` with the same result rules
-as a direct declaration. This also works with `#[scoped]`. Inspection
-retains the complete argument and its declaration identity. Its Rust alias
+as a direct declaration. Inspection retains the complete argument and
+its declaration identity. Its Rust alias
 binds the borrow lifetime and has no inline storage schema. Each actual use
 is checked independently. A field or phantom value argument still cannot
 store that borrowed result.
-Receiver-bound and scoped borrowed results can accompany boxed inputs. The
-receiver borrow bounds use of an ordinary result. The actual borrow source keeps the
-target live and supplies the signed access and threading permissions for that
-lifetime. It can be a field of the receiver or other storage that lives long
-enough. A scoped callback can borrow from an implementation-local box during synchronous
-delivery. A borrowed result requires a method without writable output buffers.
 
-A required `ComArc<I>` result transfers one strong owner. An ordinary enum
-result can transfer one shared owner from a case with a single `ComArc<I>`
+A borrowed result can accompany a moved boxed input. The actual borrow
+source must keep the target live with the declared access and threading
+permissions for the entire receiver borrow. A provider can store the box
+in the receiver before borrowing it. A borrow into a local box dropped
+on return is invalid. A method returning a borrow cannot also take
+writable output buffers.
+
+A required `ComArc<I>` result transfers one strong owner. An enum result
+can transfer one shared owner from a case with a single `ComArc<I>`
 tuple field. It writes the enum tag and the active payload. Copied, unit
 and borrowed cases carry only their declared data or borrow. A direct boxed
 result transfers the sole owner. A borrowed case transfers no ownership.
@@ -443,19 +435,18 @@ can change read-only specializations too. Nominal interface IDs are unchanged.
 Interfaces have no implementation-role discriminator in their canonical encoding.
 The canonical signature covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
-A method mode byte signs plain ordinary (6), plain scoped (7), explicit
-status ordinary (8) or explicit status scoped (9) delivery. Modes 0 through
-5 are retired. Open templates retain their authored type and use modes 6
-and 7. Closed methods select their mode after substitution. The new modes
-sign both ordinary void return and the requirement to handle representable
-matched inline values independently of private conversion limits, including
-scoped payloads. An unchanged IID alone cannot establish compatibility.
+The mode byte is 6 for a plain method and 8 for a method with a bundled
+outer status result. Modes 0 through 5, 7 and 9 are retired. Open templates
+retain their authored type and use mode 6. Closed methods select the mode
+after substitution. Both modes require void native return and delivery of
+representable matched inline values independently of private conversion
+limits. An unchanged IID alone cannot establish compatibility.
 Local method metadata exposes `fallible` alongside the success return type.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
 Tag 32 signs an enum result whose active case can move one shared owner.
-Tags 33, 34 and 35 sign a borrowed enum input, receiver-bound output, and
-scoped delivery, respectively. Each refers to the closed enum that declares
-the interface and access mode of every borrowed case.
+Tags 33 and 34 sign borrowed enum inputs and receiver-bound enum results,
+respectively. Each refers to the closed enum declaring the interface and
+access mode of every borrowed case. Tag 35 is retired.
 A `ComArc<I>` owner carries the two addresses in the
 [native shared-owner layout](../abi.md#interface-identity-and-calls). A
 `ComBox<I>` input passes its two-word owner by value. Rebuild contracts,
@@ -797,13 +788,12 @@ is shared by ordinary borrowed-message methods and typed stream delivery.
 In ordinary tagged value positions, the bundled `ComOption<T>` follows enum rules.
 Copied payloads allow copied arguments/results, and owned payloads require
 borrowing the complete enum. Root interface results follow their declared owner
-or scoped borrow transfer contract.
+or receiver-bound borrow contract.
 A method can borrow an entire tagged value with `&ComOption<ComArc<I>>`.
 Decoding it into an owned value retains a present capability. At a method root,
 `ComOption<&I>`, `ComResult<&I, E>`, and authored enums share one rule. A borrowed
 case contains a single positional interface borrow. The entire enum is
-passed by value as a method argument, written as a receiver-bound result,
-or delivered to a synchronous callback by a `#[scoped]` method. See
+passed by value as an input or written as a receiver-bound result. See
 [interface borrows](#interface-borrows-and-method-results) and
 [generic value ownership](IDL_GENERIC_VALUES.md#copied-and-owned-optional-values).
 Regenerate contracts and rebuild consumers after signature changes; contract
@@ -1025,9 +1015,6 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   transformation takes explicit readable input plus separate output. This does
   not grant mutable access to an object or retained collection. See
   [directional copied output](COM_OUTPUT_BUFFERS.md).
-- Only scoped methods use a callback and native status. A successful
-  delivery runs that native callback once, even for a declared error.
-  Native refusal runs it zero times.
 - The bundled `neocogi.lang` `ComOption<T>` and `ComResult<T, E>` use the
   generic Rust types defined in Core. The bound declarations supply the closed
   nominal identities and local value metadata. At method roots,
@@ -1349,7 +1336,6 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
 | Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Writes the two-word interface pair on success. |
 | Receiver-bound enum result | The implementation can return a reference tied to the receiver borrow. A mutable case requires a mutable receiver. A separate case may return a shared owner. | Writes the enum's signed tag and active union case on success. |
-| `#[scoped]` enum result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Native success delivers the tagged value once. A negative native status makes no delivery. A delivered status error skips the user callback. Successful absence reaches the user callback. |
 
 An NCIDL record or enum can own `ComBox<I>` directly or through sequences,
 arrays, named values and closed generics. The generated Rust aggregate is
@@ -1365,8 +1351,8 @@ These remain implementation-side Rust choices. The interface declares the borrow
 its lifetime. Declaring `ComResult<T, Status>` lets an implementation report a guard conflict such as
 `NC_E_BUSY`. An implementation allowing synchronous reentry avoids blocking on a guard
 held by the outer call. It can use a fallible borrow, or end its guard
-before calling out when the result does not depend on that guard. A guarded
-borrow uses `#[scoped]` if the guard can live only through synchronous delivery.
+before calling out when the result does not depend on that guard. A temporary guard
+cannot support a borrow that outlives the guard.
 
 `ComArc` and `ComWeak` can cross a thread only with both signed `Send` and
 `Sync`. `ComBox` and `ComMut` require `Send` to transfer and `Sync` for shared

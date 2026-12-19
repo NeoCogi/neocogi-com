@@ -1,13 +1,17 @@
-//! A worker that uses a callback reference must be scoped inside that callback.
+//! A receiver borrowed by a worker must outlive the worker's thread scope.
 
-fn with_child<R>(callback: impl for<'borrow> FnOnce(&'borrow mut u32) -> R) -> R {
-    callback(&mut 42)
+struct Panel(Box<u32>);
+
+impl Panel {
+    fn child_mut(&mut self) -> &mut u32 {
+        &mut self.0
+    }
 }
 
 fn start_in_outer_scope() {
     std::thread::scope(|outer| {
-        with_child(|child| {
-            outer.spawn(move || *child += 1).join().unwrap(); // ERROR E0521
-        });
+        let mut panel = Panel(Box::new(42));
+        let child = panel.child_mut(); // ERROR E0597
+        outer.spawn(move || *child += 1);
     });
 }

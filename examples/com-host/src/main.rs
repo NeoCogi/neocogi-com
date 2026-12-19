@@ -2,7 +2,7 @@
 
 #[path = "../support/notification_channel.rs"]
 mod notification_channel;
-use neocogi_com_sdk::{ComResult, RuntimeHandle, RegisteredPlugin, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NC_E_BUSY, guid_from_qualified_name};
+use neocogi_com_sdk::{ComResult, RuntimeHandle, RegisteredPlugin, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, ComOption, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc_with_context, save_arc};
 use neocogi_com_sdk::serialization::{Format, ISerializationPluginAbi, Limits};
 use neocogi_com_sdk::NcValueRef;
@@ -47,52 +47,35 @@ fn main(runtime: RuntimeHandle) {
         .create(Extent { width: 20, height: 10 }, NcValueRef::new(&binding).unwrap())
         .into_result()
         .expect("typed object construction");
-    assert_eq!(
-        ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))),
-        ComResult::Ok(())
-    );
+    assert!(matches!(object.caption(), ComResult::Ok(ComOption::None)));
     let first = NcString::from_utf8_str("initial caption");
+    object.set_caption(ComOption::Some(first.as_com_ref())).into_result().unwrap();
+    drop(first);
+    let ComOption::Some(initial) = object.caption().into_result().unwrap() else {
+        panic!("missing initial caption")
+    };
+
+    // The getter transfers an owner. Another alias can replace or clear the
+    // field immediately, even while this host still reads the old caption.
+    let alias = object.clone();
     let replacement = "Café — 冬";
     let second = NcString::from_utf8_str(replacement);
-    object.set_caption(neocogi_com_sdk::ComOption::Some(first.as_com_ref())).into_result().unwrap();
-    let alias = object.clone();
-    let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
-        // An independent owner can call the implementation, but it cannot replace the
-        // caption while the callback holds a shared borrow of the field.
-        assert_eq!(
-            alias.set_caption(neocogi_com_sdk::ComOption::Some(second.as_com_ref())),
-            ComResult::Err(NC_E_BUSY)
-        );
-        assert_eq!(alias.extent(), Extent { width: 20, height: 10 });
-        Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption)
-            .unwrap()
-            .to_string()
-            .unwrap()
-    })
-    .into_result()
-    .unwrap();
-    assert_eq!(caption, "initial caption");
-    alias.set_caption(neocogi_com_sdk::ComOption::Some(second.as_com_ref())).into_result().unwrap();
-    let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
-        Option::<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::INcStringAbi>>::from(caption)
-            .unwrap()
-            .to_string()
-            .unwrap()
-    })
-    .into_result()
-    .unwrap();
-    assert_eq!(caption, replacement);
-    alias.set_caption(neocogi_com_sdk::ComOption::None).into_result().unwrap();
-    assert_eq!(
-        ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(matches!(caption, neocogi_com_sdk::ComOption::None))),
-        ComResult::Ok(())
-    );
+    alias.set_caption(ComOption::Some(second.as_com_ref())).into_result().unwrap();
+    drop(second);
+    assert_eq!(initial.to_string().unwrap(), "initial caption");
+    assert_eq!(alias.extent(), Extent { width: 20, height: 10 });
+    let ComOption::Some(current) = object.caption().into_result().unwrap() else {
+        panic!("missing replacement caption")
+    };
+    alias.set_caption(ComOption::None).into_result().unwrap();
+    assert!(matches!(object.caption(), ComResult::Ok(ComOption::None)));
+    assert_eq!(current.to_string().unwrap(), replacement);
     // Exercise optional-owner absence and grouped publication across the loaded image.
     let mut has_area = neocogi_com_sdk::NcOutputBuffer::new();
     let mut orientation = neocogi_com_sdk::NcOutputBuffer::new();
     assert!(matches!(
         object.layout_info(has_area.output(0, 1), orientation.output(0, 2)),
-        ComResult::Ok(neocogi_com_sdk::ComOption::None)
+        ComResult::Ok(ComOption::None)
     ));
     assert_eq!(has_area.as_slice(), [true]);
     assert_eq!(orientation.as_slice(), [false, true]);

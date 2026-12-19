@@ -64,28 +64,21 @@ mod tests {
         }
     }
 
-    /// Keeps a direct borrow live only during synchronous delivery.
+    /// Provides a direct borrow of the stored token for the receiver lifetime.
     #[com_object(IDerivedVisit, persist = false)]
     struct Visitor(ComArc<ITokenAbi>);
     impl IDerivedVisit for Visitor {}
     impl IVisit for Visitor {
-        fn visit<R>(
-            &self,
-            available: bool,
-            callback: impl for<'a> FnOnce(ComResult<neocogi_com_sdk::ComRef<'a, ITokenAbi>, NcStatus>) -> R,
-        ) -> R {
-            callback(if available { ComResult::Ok(self.0.as_com_ref()) } else { ComResult::Err(neocogi_com_sdk::NC_OK) })
+        fn visit(&self, available: bool) -> ComResult<neocogi_com_sdk::ComRef<'_, ITokenAbi>, NcStatus> {
+            if available { ComResult::Ok(self.0.as_com_ref()) } else { ComResult::Err(neocogi_com_sdk::NC_OK) }
         }
     }
 
     #[test]
-    fn inherited_scoped_result_only_calls_the_user_for_a_borrow() {
+    fn inherited_getter_preserves_a_borrow_and_an_explicit_zero_error() {
         let owner = ComArc::<IDerivedVisitAbi>::new(Visitor(ComArc::new(Token)));
-        assert_eq!(IVisitAbi::with_visit(owner.as_com_ref(), true, |token| token.value()), ComResult::Ok(42));
-        assert_eq!(
-            IVisitAbi::with_visit(owner.as_com_ref(), false, |_| -> u32 { panic!("no borrow") }),
-            ComResult::Err(neocogi_com_sdk::NC_OK)
-        );
+        assert_eq!(owner.visit(true).into_result().unwrap().value(), 42);
+        assert!(matches!(owner.visit(false), ComResult::Err(neocogi_com_sdk::NC_OK)));
     }
 
     /// Both absence and presence survive copied results, owned snapshots, and typed COM storage.

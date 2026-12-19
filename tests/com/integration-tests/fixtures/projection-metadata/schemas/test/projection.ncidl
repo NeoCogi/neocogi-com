@@ -38,11 +38,7 @@ interface IBorrowMethods: ILookup<&mut IBorrow> + builtins::Send + builtins::Syn
     fn borrow_read(&self) -> &IBorrow;
     fn borrow_find(&self, arg: &IBorrow) -> ComOption<&IBorrow>;
     fn borrow_write(&mut self, arg: &mut IBorrow) -> &mut IBorrow;
-    #[scoped]
-    fn borrow_visit(&self, arg: ComOption<&IBorrow>) -> ComOption<&IBorrow>;
-    #[scoped]
-    fn borrow_visit_mut(&self) -> ComOption<&mut IBorrow>;
+    fn borrow_selected(&self, arg: ComOption<&IBorrow>) -> ComOption<&IBorrow>;
     fn transfer_read(&self) -> &ITransferBorrow;
-    #[scoped]
-    fn transfer_visit(&self) -> ComOption<&ITransferBorrow>;
+    fn transfer_find(&self) -> ComOption<&ITransferBorrow>;
 }

@@ -254,10 +254,10 @@ fn reject_stale(current: &DeclarationIdentity, previous: &'static [u8; 32], sign
     assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(pair, &expected) }, Err(NC_E_ABI_VERSION));
 }
 
-/// Each delivery mode must change its own signature. Separate modules avoid
-/// passing because a neighbouring slot happened to change the module digest.
+/// Isolated contracts distinguish the current slots from both the old
+/// status-returning slots and the retired callback versions of the getters.
 #[test]
-fn status_returning_drafts_fail_for_every_delivery_mode() {
+fn retired_status_and_callback_slots_fail_exact_admission() {
     for (module, source, interface, iid, previous, current) in [
         (
             "unit",
@@ -301,29 +301,28 @@ fn status_returning_drafts_fail_for_every_delivery_mode() {
         ),
         (
             "view",
-            "interface IView { #[scoped] fn visit(&self) -> ComOption<&IView>; }",
+            "interface IView { fn visit(&self) -> ComOption<&IView>; }",
             "IView",
             "56a06b09-73ea-5997-9b60-58a7f4da38d8",
-            &[
-                70, 92, 125, 190, 146, 241, 168, 254, 146, 166, 65, 134, 34, 26, 222, 237, 43, 90, 239, 121, 199, 241, 70, 129, 30, 73, 232, 234, 65, 226, 221,
-                78,
-            ],
             &[
                 51, 69, 89, 31, 192, 49, 54, 209, 24, 183, 207, 237, 200, 57, 207, 238, 191, 206, 49, 155, 22, 38, 109, 140, 147, 243, 253, 132, 104, 192, 149,
                 189,
             ],
+            &[
+                102, 93, 175, 76, 155, 77, 182, 16, 240, 238, 96, 232, 119, 21, 67, 214, 57, 28, 37, 11, 22, 77, 89, 30, 29, 235, 142, 158, 0, 204, 63, 115,
+            ],
         ),
         (
             "checkedview",
-            "interface ICheckedView { #[scoped] fn visit(&self) -> ComResult<ComOption<&ICheckedView>, Status>; }",
+            "interface ICheckedView { fn visit(&self) -> ComResult<ComOption<&ICheckedView>, Status>; }",
             "ICheckedView",
             "cf20447c-1725-5d70-b43c-b92a43977b7a",
             &[
-                117, 182, 113, 99, 19, 27, 7, 166, 130, 210, 73, 60, 16, 68, 65, 141, 220, 64, 118, 229, 93, 96, 222, 147, 114, 128, 12, 23, 216, 69, 240, 32,
-            ],
-            &[
                 100, 214, 192, 230, 5, 32, 210, 31, 161, 151, 84, 134, 30, 82, 206, 100, 240, 104, 54, 187, 106, 83, 38, 181, 207, 213, 196, 222, 166, 97, 144,
                 185,
+            ],
+            &[
+                11, 17, 4, 127, 145, 240, 163, 49, 59, 19, 151, 203, 112, 122, 82, 146, 236, 144, 32, 84, 250, 66, 3, 121, 174, 196, 41, 172, 40, 157, 82, 2,
             ],
         ),
     ] {

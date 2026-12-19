@@ -939,20 +939,15 @@ fn rejects_constructor_attributes() {
     assert!(error.to_string().contains("only documentation attributes"));
 }
 
-/// The scoped callback annotation applies once per method and takes no arguments.
+/// Only documentation may annotate a method. Reject the old callback
+/// annotation even when the method previously qualified for it.
 #[test]
-fn admits_only_bare_scoped_method_annotations() {
-    let path = Path::new("proof/scoped.ncidl");
-    assert!(parse_module(path, "interface Probe { #[scoped] fn visit(&self) -> ComOption<&IUnknown>; }").is_ok());
-    for (attributes, diagnostic) in [
-        ("#[scoped()]", "use the bare #[scoped]"),
-        ("#[scoped = true]", "use the bare #[scoped]"),
-        (r#"#[scoped = ""]"#, "use the bare #[scoped]"),
-        ("#[scoped] #[scoped]", "duplicate #[scoped]"),
-    ] {
-        let source = format!("interface Probe {{ {attributes} fn visit(&self) -> ComOption<&IUnknown>; }}");
+fn rejects_removed_method_attributes() {
+    let path = Path::new("proof/methods.ncidl");
+    for attribute in ["#[scoped]", "#[scoped()]", r#"#[scoped = ""]"#, "#[scoped] #[scoped]", "#[unknown]"] {
+        let source = format!("interface Probe {{ {attribute} fn visit(&self) -> ComOption<&IUnknown>; }}");
         let error = parse_module(path, &source).unwrap_err();
-        assert!(error.to_string().contains(diagnostic), "{source}: {error}");
+        assert!(error.to_string().contains("only documentation attributes"), "{source}: {error}");
     }
     assert!(parse_module(path, "#[scoped] interface Probe {}").is_err());
 }

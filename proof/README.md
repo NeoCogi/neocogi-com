@@ -39,7 +39,7 @@ dotnet fsi --warnaserror+ --exec proof/ABI_V4_CONSTRAINTS.fsx
 | Lean model | What the F# examples check |
 | --- | --- |
 | [Wire](ComProof/Wire.lean) and [Output](ComProof/Output.lean) | Declared errors, active result cases, separate factory status, two-word transport for borrowed references and owners, checked conversion from raw pairs and owner borrows, preservation of a transferred view or its cleanup obligation, and grouped output publication after the first-result and prefix checks |
-| [Borrow](ComProof/Borrow.lean), [call dependencies](ComProof/BorrowCall.lean), [Borrow examples](ComProof/BorrowExamples.lean), and [Boxed](ComProof/Boxed.lean) | Signed receiver and result-case permissions, required and optional scoped delivery, actual borrow sources, the order in which borrowers and workers can enter and finish, an invocation receipt after a scoped edge ends, and transfer or destruction of an idle boxed owner |
+| [Borrow](ComProof/Borrow.lean), [call dependencies](ComProof/BorrowCall.lean), [Borrow examples](ComProof/BorrowExamples.lean), and [Boxed](ComProof/Boxed.lean) | Receiver reservations, signed result permissions, required and optional borrows, joined workers, and transfer or destruction of an idle boxed owner |
 | [Shared](ComProof/Shared.lean) and [Shared custody](ComProof/SharedCustody.lean) | Bounded local counts and terminal expiration, allocation-indexed weak acquisition, signed selection and budget gates, typed and erased result settlement, and pending-credit conservation and one-time promotion completion across interleavings |
 
 The script evaluates wire and output decisions and checks each transition or
@@ -59,7 +59,7 @@ lists the Rust obligations, including
 pointer validity and layout, lexical scope, and atomic ordering. The native
 tests exercise the Rust implementation.
 
-Every ordinary native method returns void. Normal return initializes the
+Every generated NCIDL method returns void. Normal return initializes the
 declared result in the caller's exclusive slot. Plain unit has no slot. A
 bundled root `ComResult<T, Status>` initializes one tagged value, including
 on refusal. Only this root admits recoverable failure. The proof starts at
@@ -82,9 +82,9 @@ internally. The caller ignores every count on a tagged error.
 
 The allocation-indexed [custody model](ComProof/SharedCustody.lean) uses the
 original pair or weak control for each count operation. The [call model](ComProof/BorrowCall.lean)
-reserves the receiver and the actual implementation borrow source. The executable controls
-include independent and sibling sources, relays through ordinary and callback
-results, and workers joined while a result remains live.
+reserves the receiver and the actual implementation borrow source. The
+examples include nested getters, a separate static owner, early release of
+input arguments, and workers joined while a result remains live.
 
 ## Find the proof from the Rust code
 
@@ -95,11 +95,11 @@ point back to the named Lean definitions and theorems.
 
 | Behavior | Lean statement | Rust implementation |
 | --- | --- | --- |
-| A usable whole-value writer excludes every other live claim in the same valid tree | [Borrow](ComProof/Borrow.lean) `Step.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [arc.rs](../crates/core/src/arc.rs) |
-| An acquired ordinary result keeps the receiver borrowed, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_source_access` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
+| A usable whole-value writer excludes every other live claim in the same valid tree | [Borrow](ComProof/Borrow.lean) `BorrowStep.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [arc.rs](../crates/core/src/arc.rs) |
+| A returned reference keeps the receiver borrowed, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_source_access` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | An owner cannot move or drop until dependent borrows end | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `destroyed_is_terminal` | Consuming `ComBox::{into_raw, query}`, its `Drop` in [boxed.rs](../crates/core/src/boxed.rs), and `NcBoxedLifetimeState::release` in [lifetime.rs](../crates/core/src/lifetime.rs) |
-| A direct reborrow keeps its interface mode. Same-place selection may weaken it. A result edge recovers its exact declaring slot, invocation, borrow source, access and delivery. | [Borrow](ComProof/Borrow.lean) `BorrowOrigin.same_place`, `BorrowOrigin.result_matches_grant`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [arc.rs](../crates/core/src/arc.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), [`local_shared_owner_borrows_two_interfaces_from_one_boxed_child`](../tests/com/integration-tests/exclusive_com.rs) and [`scoped_mutable_result_holds_field_guard_through_joined_worker`](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
-| Reachable borrows retain their issuance evidence. A callback returns only after workers using its reference finish. Shared siblings can end independently. | [Borrow](ComProof/Borrow.lean) `Valid`, `Trace.preserves`, `finishing_with_live_read_child`, [Boxed](ComProof/Boxed.lean) `reachable_borrows_valid`, and [shared callback examples](ComProof/BorrowExamples.lean) | [Compiler probes for workers using a reference from the callback](../tests/com/integration-tests/interface_wrapper_type_checks.rs) and the [standard Rust example for an independent sibling](ComProof/BorrowExamples.lean) |
+| A direct reborrow keeps its interface mode. Same-place selection may weaken it. A result edge recovers its exact declaring slot, invocation, borrow source, access and signed mode. | [Borrow](ComProof/Borrow.lean) `BorrowOrigin.same_place`, `BorrowOrigin.result_matches_grant`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [arc.rs](../crates/core/src/arc.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), [`local_shared_owner_borrows_two_interfaces_from_one_boxed_child`](../tests/com/integration-tests/exclusive_com.rs) and [`mutable_child_borrow_lasts_through_joined_worker`](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
+| Shared siblings can end independently. A child with a live worker cannot end. | [Borrow](ComProof/Borrow.lean) `Valid`, `Trace.preserves`, `ending_exclusive`, `finishing_with_live_read_child` and [Boxed](ComProof/Boxed.lean) `reachable_borrows_valid` | [Joined workers](tests/pass.rs), [worker lifetime check](tests/fail/outer_scope.rs) |
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | Strong clone, same-exact query and child clone retain the source pair. Dynamic query selects a signed facet on that allocation. Refusal preserves all counts. | [Shared custody](ComProof/SharedCustody.lean) `CloneStrong`, `StrongAcquisition.rejected`, `successful_query_retains_original`, `StepAt.retain_counts`, `face_views_share_one_owner_domain` | [Shared handle](../crates/core/src/arc.rs) and [common header](../crates/core/src/lifetime.rs) |
 | Signed strong and weak queries can weaken permissions; `ComArc`/`ComWeak` transfer requires both `Send` and `Sync` while `as_com_ref` uses `Sync`. Each successful query acquires an independent owner of the same allocation. Downgrade retains one weak credit on the same control and carries the strong producer’s signed membership into the typed observer. Weak selection also works after expiration. | [Shared](ComProof/Shared.lean) `canTransferShared`, `canTransferShared_weakens`, `canTransferShared_implies_canSend`, and [Shared custody](ComProof/SharedCustody.lean) `Downgrade.observer`, `expired_weak_query_preserves_control` | [`ComArc::query`](../crates/core/src/arc.rs), [`ComWeak::query`](../crates/core/src/weak.rs), [`signed_weak_promotion_keeps_the_last_strong_owner_on_the_worker`](../tests/com/integration-tests/implementation_state.rs), [`final_shared_weak_frees_the_expired_allocation_on_another_thread`](../crates/core/src/lifetime/tests.rs) |
@@ -123,9 +123,9 @@ point back to the named Lean definitions and theorems.
 | Each typed weak upgrade requests the handle’s fixed interface. Two calls on one live observer can publish two independent owners of the same view, even when the counts repeat. Terminal expiration skips lookup. | [Shared custody](ComProof/SharedCustody.lean) `FinishPromotion.from_acquisition`, `FinishPromotion.handoff_effect`, `FinishPromotion.rollback_effect`, `FinishPromotion.no_replay`, `typed_promotion_cannot_reject`, `interleaved_promotions_cannot_replay`, and `downgraded_observer_live_and_expired` | `ComWeak::upgrade` in [weak.rs](../crates/core/src/weak.rs), [promotion and rollback tests](../crates/core/src/lifetime/tests.rs), [alternate-table round trip](../tests/com/integration-tests/interface_wrappers.rs), and [cross-image invocation](../tests/com/integration-tests/plugin_abi_admission.rs) |
 | A generated method can store, drop, or return a moved box. Returning or forwarding the same box preserves both incoming words and removes the sole owner from local cleanup. The caller publishes it after all companion buffers validate, or drops it once on the first error. | [Boxed](ComProof/Boxed.lean) `moved_pairs_settle_once`, `returned_input_leaves_locals`, `returned_input_published`, and `returned_input_released_on_buffer_error` | [Boxed owner](../crates/core/src/boxed.rs) with [stored and forwarded inputs](../tests/com/integration-tests/exclusive_com.rs) and [returned-input success and failure](../tests/com/integration-tests/foundation_values.rs) |
 | Moving an owner requires an idle borrow tree. A tagged error leaves the success arm inactive. Rust fixtures check cross-call forwarding, storage across errors and exact drop counts. | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `Step.transfer`, [Wire](ComProof/Wire.lean) `method_error_skips_success` | [`forwarded_owners_drop_or_remain_stored_after_error`](../tests/com/integration-tests/exclusive_com.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
-| A moved input can supply a receiver-bound borrow after being stored or a scoped borrow while still local. | [Borrow examples](ComProof/BorrowExamples.lean) | `moved_inputs_support_receiver_and_scoped_borrows` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
-| The generated continuation completes its own call with one ABI delivery, including absence, on success. Native refusal ends the call before delivery. A tagged application error reaches the ABI callback once and skips the user callback. Successful absence runs the user closure without a new borrow grant. The C interoperability test exercises Rust callback entry and reentry through an existing receiver. A present callback and its workers finish against the same grant. | [Call dependencies](ComProof/BorrowCall.lean) `Deliver`, `Resume.forwarded_pair`, `NormalReturn`, `normal_return_delivery`, `NormalReturn.skips_user_iff`, `finish_needs_no_dependents` | [Scoped result helper](../crates/core/src/scoped_result.rs), [inherited required callback](../crates/idl/tests/fixtures/standard_library.rs) and [generated callback controls](../tests/com/integration-tests/exclusive_com.rs) |
-| A derived mutable borrow reaches an ordinary or scoped borrow source through its first base. | [Borrow examples](ComProof/BorrowExamples.lean) | Runtime test in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and compiler probes in [interface_wrapper_type_checks.rs](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
+| Storing a moved box in the receiver can provide a reference for the receiver lifetime. An argument alone cannot. | [Borrow examples](ComProof/BorrowExamples.lean) and [Borrow](ComProof/Borrow.lean) `BorrowOrigin.result_within_receiver` | [Moved inputs and receiver borrows](../tests/com/integration-tests/exclusive_com.rs) and [input lifetime check](tests/fail/return_argument_borrow.rs) |
+| The receiver reservation survives a present result. Method arguments end on return. | [Call dependencies](ComProof/BorrowCall.lean) `Return.present_matches`, `RustSteps.preserves_reservations`, `finish_needs_no_dependents` | `nested_result_borrows_receiver_and_releases_input` and `ordinary_result_borrows_static_owner` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
+| A derived mutable borrow reaches both inherited child getters through its first base. | [Borrow examples](ComProof/BorrowExamples.lean) | `derived_mutable_borrow_uses_inherited_child_results` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and [compiler probes](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 
 ## Proof boundary
 
@@ -144,103 +144,54 @@ Neither supplies a drop-in Lean proof of this native ownership and worker
 contract.
 
 `BorrowOrigin.result_matches_grant` recovers the declaration and live grant from a
-result edge. The declaration fixes the receiver access, ordinary or scoped
-delivery, fallibility and successful cases. The selected case supplies its
+result edge. The declaration fixes receiver access, fallibility and
+successful cases. The selected case supplies its
 access, threading evidence, IID and digest. The `NativeAccess` examples use
 one method and three invocations. Ordinals 0 and 1 select Read and Edit
 respectively. Ordinal 2 transfers the provider’s cloned credit once and
 leaves the original owner live after release. An owning alternative
-excludes the entire enum from scoped returns and borrowed inputs. The grant
+excludes the entire enum from borrowed inputs. The grant
 binds the incoming object and table, the actual selected borrow source, and the
 calling receiver to the invocation. Two slots can return different signed
 facets at one child path. A second invocation of the same slot needs its own
 grant. Receiver-bound results reserve the borrow taken on the receiver,
-including the inherited callback through an exclusive first base.
+including an exclusive borrow through an inherited base slot.
 
-[BorrowCall](ComProof/BorrowCall.lean) models the invocation using stable live
-edge identities. Beginning a call reserves the receiver and separately reborrows
-each present interface argument with the access declared for that parameter.
-Immediate access dependencies leave a source with its declared access, shared
-access, or no access, according to whether it has zero claims, shared readers,
-or one writer. The preservation proof follows these dependencies through call
-entry, argument release, nested callbacks, and return. A lifetime-only edge
-keeps its source live without reserving access.
-An absent optional argument creates no edge. Returning from the method ends its
-borrow of each argument’s source, even when the callback receives an unrelated
-field. Generated Rust methods take `ComMut<'_, I>` by value. Passing a named
-`arg` moves that wrapper. Passing `arg.as_com_mut()` creates a shorter reborrow
-and lets the caller use `arg` after the call. The proof tracks access to the
-borrow source. Rust tracks whether the named local has moved.
-The implementation can share a mutable input between a local worker and the
-callback. That worker must join before the method returns. The same Rust steps
-describe the implementation and its callback. They use the borrows visible to
-the code running each step. An ordinary getter can provide its receiver’s child
-from either place. Its argument reservations end when the getter returns. Its
-receiver reservation stays live through the child’s last use. For example, the
-implementation can call `self.0.child()` and pass that borrow to the scoped
-continuation. After the callback returns, ending the getter result releases
-its receiver reservation. The generated Rust examples exercise these calls.
-The compiler controls reject capturing a reserved input or returning a scoped
-child from the callback.
-An implementation can also pass its own borrowed argument to another scoped
-method. The inner method reserves that argument for its fresh invocation. The
-modeled forwarding path passes the exact object and table from its callback to
-the outer continuation. The outer implementation can keep a shared worker
-borrow across delegation and join it after the inner method returns.
-The caller uses that view while both methods are active. The model forwards
-the inner callback's pair directly. A forwarding implementation can also use
-that temporary reference itself, for example by passing a reborrow to a scoped worker
-and joining before the inner callback returns. The model does not execute
-statements inside the intermediate callback. The outer callback
-returns first, then the inner callback and method return, then the outer method
-releases its arguments and receiver. Each implementation can name its own
-private edges. A borrow held by the caller’s callback stays in that Rust scope.
-Passing it to another method supplies that method’s own receiver or argument
-reservation. A separately invoked getter needs its own source. An implementation
-can make scoped calls before and after delivering absence, or before deciding
-to return an error. Its normal return requires that its own private borrows have
-ended. The user closure runs for a successful value, including optional absence.
-A tagged application error skips the closure.
+[BorrowCall](ComProof/BorrowCall.lean) models invocations with stable edge
+identities. Entry reserves the receiver and separately reborrows each
+present interface argument according to its declared access. An absent
+optional argument creates no edge. A source with shared readers permits
+more readers. An exclusive reservation prevents other use until it ends.
 
-The ordinary getter is a single model step from receiver reservation to
-return. A Rust getter can call another scoped method before returning its
-own child. That inner execution lies outside the ordinary getter rule.
-An explicitly fallible ordinary getter can return `ComResult::Err(status)`
-for any signed payload. The models exercise two such invocations of the
-same slot inside one callback and verify that both release their reservations.
-A plain getter has no recoverable error path. Caller panic and non-returning
-provider contract violations lie outside normal continuation.
+Rust passes `ComMut<'_, I>` by value. Passing a named handle moves it.
+Passing `arg.as_com_mut()` creates a shorter reborrow. Any workers using
+a method argument must join before the provider returns. The caller can
+then reuse a reborrowed argument even while a child result remains live.
+A nested getter retains its own receiver, so the caller ends the inner
+result before ending the outer one.
 
-The result depends on the receiver reservation and its actual borrow source. A receiver-derived field
-uses its reservation once. A sibling or independent object has its own
-borrow source edge. Edges retain their actual place, object, available mode and
-signed permissions. An exclusive guard may take shared field access while a
-whole-guard reader remains live. It must wait for that reader to finish
-before issuing an exclusive field borrow. A move, return or join consults the
-dependencies of the edge it ends.
+`Return` models a single initialized method result. A required borrow
+needs a live pair. An optional getter can return absence. A declared
+error can carry any status code, including zero. Absence and errors
+release the receiver immediately. A plain getter has no recoverable
+error path. Caller panics and non-returning provider violations are
+outside the normal return model.
 
-[BorrowCall](ComProof/BorrowCall.lean) models lawful native return in
-`NormalReturn`. A native refusal carries zero ABI deliveries for that invocation,
-and previously completed nested calls retain their own history. Success carries
-exactly one delivery. An error skips the user even for `Err(NC_OK)`.
-A successful optional absence can run user code without opening a new
-result borrow. A required result admits no absence. The event list records
-all ABI deliveries for that call. The frame’s `delivered` field records
-only present borrows, including those of nested calls. The single-tree
-[borrow examples](ComProof/BorrowExamples.lean) use an invocation receipt to
-preserve first-entry authority after the borrow ends.
-A present result requires the implementation’s matching grant and its live
-reservation through callback return. The generated Rust continuation has one fresh completion
-permission per invocation. The Rust compiler probes exercise that construction.
-Rust and handwritten native implementations supply synchronous execution and the
-no-unwind boundary. Worker completion and physical aliasing across independent
-roots remain premises.
+The single-tree [borrow examples](ComProof/BorrowExamples.lean) project
+from a receiver or its fields. The multi-root call model also permits an
+independent owner when the provider proves that it lives for the entire
+receiver borrow. In `ordinary_result_borrows_static_owner`, an exclusive
+receiver supplies a shared reference from a static owner. The result
+requires both the receiver reservation and access to the actual owner.
+Workers using the result must join before either dependency can end.
+The implementation supplies physical aliasing guarantees across separate
+roots, actual worker completion, and the no-unwind boundary.
 
 The boxed proof assumes every valid route to the value derives from its sole
 owner or a genuine reborrow. The transition system tracks that contractual
 authority. A copied native address carries no authority. Generated Rust
 bindings and native implementations still have to establish readable storage,
-valid pointer provenance, exact layout and callback threading. The shared
+valid pointer provenance, exact layout and thread permissions. The shared
 model checks transitions at their abstract linearization points and proves
 shared-handle transfer weakening (`canTransferShared_weakens`) separately from
 aggregate allocation counts. It leaves Rust atomic ordering and allocator
@@ -308,7 +259,7 @@ fixed. Rust tests cover the combined worker transfer, projection and destruction
 
 `Wire.lean` uses one shape classifier for checked conversions from raw pairs.
 A generated required borrow carries both words of the exact view declared by its
-slot. For an optional ordinary result or scoped delivery, tag zero
+slot. For an optional borrowed result, tag zero
 selects absence. The producer supplies tag zero or tag one and both words
 of the selected view. The declared slot and its producer or borrow source establish
 authority, as in
@@ -357,5 +308,5 @@ suites check those boundaries and these cases.
 - Borrowed weak value decoding (`ComWeak::decode_value`) and concrete expired-allocation free checks. [`checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts`](../tests/com/integration-tests/weak_com.rs), [`shared_identity_rejection_frees_the_final_expired_weak`](../crates/core/src/lifetime/tests/from_raw.rs).
 - Weak release while the destructor holds the implicit weak, and competing explicit weak drops. [`last_explicit_weak_drop_during_destruction_keeps_storage_live`](../crates/core/src/lifetime/tests.rs), [`concurrent_explicit_weak_releases_free_once`](../crates/core/src/lifetime/tests.rs).
 - Caller preparation and settlement of every moved input before a thunk
-  returns. [`scoped_preparation_failure_settles_the_moved_owner_locally`](../tests/com/integration-tests/support/output_completion_fixture.rs), [`boxed_inputs_drop_on_early_rejection`](../tests/com/integration-tests/exclusive_com.rs).
+  returns. [`input_preparation_failure_settles_the_moved_owner_locally`](../tests/com/integration-tests/support/output_completion_fixture.rs), [`boxed_inputs_drop_on_early_rejection`](../tests/com/integration-tests/exclusive_com.rs).
 - Exact signed lookup, acquisition without leaks, and rejected transfer release at the original address. [Shared lifetime tests](../crates/core/src/lifetime/tests.rs), [factory and typed transfer tests](../crates/core/src/factory_result.rs).

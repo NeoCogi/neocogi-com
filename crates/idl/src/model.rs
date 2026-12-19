@@ -262,8 +262,6 @@ pub struct Method {
     pub output: IdlType,
     /// A resolved method-root application of the bundled `ComResult<T, Status>`.
     pub(crate) fallible: bool,
-    /// An explicitly scoped callback result.
-    pub(crate) scoped: bool,
     /// Native passing selected once for an admitted closed method result.
     pub(crate) return_passing: Option<ReturnPassing>,
 }
@@ -312,11 +310,6 @@ impl Method {
     /// Parsed methods and open templates keep their authored output until substitution.
     pub const fn is_fallible(&self) -> bool {
         self.fallible
-    }
-
-    /// Reports whether the source declares callback delivery with `#[scoped]`.
-    pub const fn is_scoped(&self) -> bool {
-        self.scoped
     }
 
     /// Returns the resolved success-passing rule independently of status projection.
@@ -389,8 +382,7 @@ impl OwnerBorrowKind {
 }
 
 /// Shape of a successful payload. [`Method::is_fallible`] determines whether
-/// the wire wraps it in a tagged result and [`Method::is_scoped`] selects
-/// delivery by callback instead of an ordinary result slot.
+/// the wire wraps it in a tagged result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReturnPassing {
     /// Plain unit has no output. Explicit status results encode unit as a zero byte.
@@ -405,17 +397,15 @@ pub enum ReturnPassing {
     BoxOwner,
     /// One retained shared weak control token.
     SharedObserver,
-    /// A borrowed pair lasting for the receiver borrow or the scoped callback.
+    /// A borrowed pair lasting for the receiver borrow.
     BorrowedResult {
         /// The result grants whole-value exclusive access.
         mutable: bool,
     },
-    /// An enum with a borrowed case, tied to the receiver or its callback.
+    /// An enum with a borrowed case, tied to the receiver.
     TaggedBorrow {
         /// At least one case requires exclusive access.
         mutable: bool,
-        /// Delivery holds the source borrow through a synchronous callback.
-        scoped: bool,
     },
 }
 

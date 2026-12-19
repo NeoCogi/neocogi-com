@@ -21,8 +21,8 @@ four-word type information. Reject stale signatures before calling any slot.
    and handwritten peer. For plain unit omit the result pointer. Otherwise
    keep a final `*mut W` and initialize its active value on every normal
    return. `fn get(&self) -> T` remains a direct Rust return. Even a negative
-   plain `Status` is data. Keep the dedicated status protocols for scoped
-   callbacks, runtime services and factory acquisition.
+   plain `Status` is data. Keep the dedicated status protocols for runtime
+   services and factory acquisition.
 2. Replace `NcMethodResult<W>` with `ValueResult<W, NcStatus>`.
    Use `ValueResult::ok` and `ValueResult::err` to initialize the tag and
    one union arm. Take owner transfers once. Preserve declared Err codes.
@@ -38,8 +38,17 @@ four-word type information. Reject stale signatures before calling any slot.
    and calls to `ValueCost::maximum`. Reserve `FIXED_COST` for exact costs
    in bounded traversals. Keep explicit limits for acquisition of indirect
    data through `NcValueRef::new_with_budget` and `to_owned_with_budget`.
-4. Refresh interface fingerprints and downstream schemas. Modes 6–9 replace
-   2–5, including scoped contracts. Class GUIDs incorporating changed
+4. Remove `#[scoped]`. Migrate each former callback slot to the same void
+   return and result pointer as other NCIDL methods. Remove the context and
+   callback parameters and call the generated method directly. A returned
+   borrow must last for the receiver borrow. For replaceable fields behind
+   temporary guards, return an owned value or copy the data. For example,
+   `ExampleObject.caption` now returns an optional `ComArc<INcString>`.
+   Callers can retain the previous caption across replacement. Rebuild
+   users of the removed `with_...` helpers, method metadata and callback types.
+5. Refresh interface fingerprints and downstream schemas. Modes 6 and 8
+   retain their encodings. Modes 7 and 9 and tag 35 are retired.
+   Class GUIDs incorporating changed
    signatures also change. Register readers for historical classes that must
    remain loadable. Data-only files require no general format migration.
 
@@ -103,8 +112,8 @@ Use `ComBox` as a sole owner with owner-dependent borrows. Replace former
 boxed observers with an owner-mediated lookup or a shared owner with a weak
 observer, depending on when the application must destroy the value. Shared
 implementations use shared receivers and synchronize mutable fields explicitly.
-A direct borrowed output now uses the receiver's lifetime. Mark access
-through a temporary guard with `#[scoped]` and deliver through a callback.
+A borrowed output uses the receiver lifetime, including a borrow inside
+a returned enum.
 
 A boxed argument moves at the call. Rust implementations take `ComBox<IAbi>` in
 declaration order and can forward it through an ordinary call. A native
@@ -187,7 +196,7 @@ Generated methods and native restore each transfer an owner on success.
 The host puts a raw owner in the native restore output slot and the SDK adopts
 and projects it to the requested interface. A shared-owner enum result writes the enum tag and the active case. An
 owning case contains the two-word owner.
-Borrowed enum inputs, ordinary outputs, and scoped callback arguments use
+Borrowed enum inputs and outputs use
 the signed ordinal tag and the active union case of the declared enum. Bind the factory once with `bind_root::<T>()`
 and call `acquire()` on that handle for each independent factory reference.
 Shared fields in borrowed aggregate wires use `NcSharedBorrow` from an exact
@@ -199,7 +208,7 @@ incoming table will fail identity validation.
 Selection reads the original allocation's interface tables. It takes no reference.
 An owning query retains once after successful exact selection. Clone and drop
 operate directly on the shared header. Boxed drop uses the boxed metadata after
-dependent borrows end. A scoped or ordinary method borrow grants dispatch for its
+dependent borrows end. A method borrow grants dispatch for its
 declared lifetime.
 
 Several facets of one concrete object carry the same original allocation

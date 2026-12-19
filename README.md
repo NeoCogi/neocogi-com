@@ -62,6 +62,19 @@ the implementation; the SDK's `runtime` feature supplies API wrappers for its op
 Default SDK features provide `std` and macros. Reduced-feature users can select
 `alloc` or use the core without standard-library support.
 
+## NCIDL
+
+The [NCIDL reference](docs/contracts/IDL_MODULES.md) describes interface
+methods, typed ownership and generated Rust bindings. A borrowed result
+stays valid for the receiver borrow. Use an owned result when the caller
+needs to keep the value independently.
+
+**TODO** Explore typed closure parameters (`Fn`, `FnMut` and `FnOnce`) for
+synchronous calls, including lending a guarded value for the duration of
+a callback. Specify invocation counts, capture lifetimes, thread and panic
+rules, and how a caller-owned context and trampoline cross the ABI.
+Closure parameters are not supported yet.
+
 ## Working on the repository
 
 Repository checks use the unpublished Rust [`xtask`](tools/xtask/README.md).

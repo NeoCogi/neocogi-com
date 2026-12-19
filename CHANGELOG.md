@@ -12,13 +12,16 @@ Use the SDK release tags for the full historical ABI specifications.
   The IDL compiler no longer exposes `Module::warnings`,
   `ResolvedModule::warnings()`, `Diagnostic::severity` or `DiagnosticSeverity`.
 
-- **ABI v4 WIP** Ordinary NCIDL methods return void and initialize one
-  caller-owned wire slot for every non-unit result. Only the bundled root
-  `ComResult<T, Status>` declares recoverable failure. Scoped callbacks keep
-  their native status. Both forms have new signatures. Matched inline
-  conversion is independent of SDK limits. Plain output buffers require
-  preparation and converted input slices require a status result.
-  [Migrate handwritten peers](docs/guides/ABI_MIGRATION.md#migrating-earlier-v4-wip-bindings),
+- **ABI v4 WIP** All generated NCIDL methods return void and initialize one
+  caller-owned wire slot for every non-unit result. The compiler rejects
+  `#[scoped]`. Remove its callback and context parameters, native status
+  return and Rust helper. Borrowed results use the receiver lifetime.
+  The example caption getter returns a shared string owner. Method modes
+  6 and 8 keep their encodings. Modes 7 and 9 and tag 35 are retired.
+  Only the bundled root `ComResult<T, Status>` declares recoverable failure.
+  Matched inline conversion is independent of SDK limits. Plain output
+  buffers require preparation and converted input slices require a status
+  result. [Migrate handwritten peers](docs/guides/ABI_MIGRATION.md#migrating-earlier-v4-wip-bindings),
   regenerate bindings and rebuild all participants together.
 - Generic interfaces now accept a complete borrowed status result supplied
   through a type parameter and still reject it in stored values.

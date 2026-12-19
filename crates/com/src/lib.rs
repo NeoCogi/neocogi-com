@@ -65,10 +65,9 @@
 //! Matched inline values have no private traversal limit. Explicit acquisition
 //! of indirect data can still use a shared [`ValueBudget`].
 //!
-//! Ordinary native methods return void. A non-unit method initializes a
+//! Generated NCIDL methods return void. A non-unit method initializes a
 //! caller-supplied wire result on every normal return. Only a bundled outer
 //! [`ComResult`] with [`NcStatus`] as its error reports recoverable failure.
-//! Scoped getters deliver their value synchronously by callback.
 //!
 //! [`ComSerialize`] and [`ComDeserialize`] traverse statically typed values through
 //! [`serialization::ISerializerAbi`] and [`serialization::IDeserializerAbi`] COM
@@ -205,12 +204,5 @@ pub use neocogi_com::{EncodedInput, DecodedInput};
 pub use neocogi_com::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
 #[cfg(feature = "alloc")]
 pub use neocogi_com::NcOutputBuffer;
-
-#[doc(hidden)]
-pub use neocogi_com::{NcScopedCallback, __NcScopedCall, __NcScopedCallbackState, __NcScopedCompletion, __nc_run_scoped_callback, __nc_scoped_implementation};
-
-/// Compile-time physical-prefix witnesses for generated scoped getter helpers.
-#[doc(hidden)]
-pub use neocogi_com::__NcScopedPrefix;
 
 pub use neocogi_com::{NcRawSharedBorrow, NcRawSharedOwner, NcSharedBorrow};

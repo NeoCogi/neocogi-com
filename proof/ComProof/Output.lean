@@ -16,7 +16,7 @@ result transfers. Plain unit and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
 before this group model. A delivered application error skips the group.
 Only a plain success or the success arm of an explicit status result can publish buffers.
-Borrowed and scoped returns require a method without writable outputs. The implementation contract
+Borrowed returns require a method without writable outputs. The implementation contract
 initializes the exact required or present owner on success, and the absent tag
 for absent shared success. A declared error leaves the success arm unread. The model proves when the caller reads and settles that
 owner. Rust and C tests check the actual storage and owner destruction.
