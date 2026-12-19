@@ -30,7 +30,7 @@ fn recursive_model_installation_is_private_to_the_compiler() {
         ("pub fn bad() { source().templates.clear(); }", "E0616"),
         ("pub fn bad() { let mut m = source(); m.declarations = m.declarations().to_vec(); }", "E0616"),
         (
-            "pub fn bad() { let m = source(); let _ = Module { name: m.name, sources: m.sources, warnings: m.warnings, externals: m.externals, imports: m.imports, declarations: vec![], templates: vec![] }; }",
+            "pub fn bad() { let m = source(); let _ = Module { name: m.name, sources: m.sources, externals: m.externals, imports: m.imports, declarations: vec![], templates: vec![] }; }",
             "E0451",
         ),
         ("pub fn bad() { let m = source(); let _ = Module { name: m.name.clone(), ..m }; }", "E0451"),

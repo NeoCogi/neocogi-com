@@ -57,40 +57,6 @@ fn declaration_names_and_exact_signatures_define_compatibility() {
     );
 }
 
-/// Neither old spelling nor the ignored integer may influence identity or compatibility.
-#[test]
-fn deprecated_versions_do_not_enter_module_or_closed_contract_signatures() {
-    for source in [
-        "struct Value { count: u32 }",
-        "enum Value: u8 { Empty = 0, Ready = 7 }",
-        "bitenum Value: u8 { ACTIVE = 1 }",
-        "interface Value { fn read(&self) -> u32; }",
-        "struct Value<T> { count: T } struct Closed { value: Value<u32> }",
-        "enum Value<T> { Empty, Present(T) } struct Closed { value: Value<u32> }",
-        "interface Value<T> { fn read(&self) -> T; } interface Closed: Value<u32> {}",
-    ] {
-        for explicit in [false, true] {
-            let uuid = "9be73186-f123-47bc-8140-4a57825eeb21";
-            let current = if explicit { format!("#[id(\"{uuid}\")] {source}") } else { source.to_owned() };
-            let expected = graph(&current);
-            let expected = expected.module("proof.fingerprints").unwrap();
-            assert!(expected.warnings().is_empty());
-            for version in [0, 1, 2, u32::MAX] {
-                let old = if explicit {
-                    format!("#[version({version})] #[id({version}, \"{uuid}\")] {source}")
-                } else {
-                    format!("#[version({version})] {source}")
-                };
-                let actual = graph(&old);
-                let actual = actual.module("proof.fingerprints").unwrap();
-                assert_eq!(expected.abi_fingerprint, actual.abi_fingerprint, "{old}");
-                assert_eq!(expected.declaration_identities(), actual.declaration_identities(), "{old}");
-                assert_eq!(actual.warnings().len(), if explicit { 2 } else { 1 });
-            }
-        }
-    }
-}
-
 /// Resolved free identities and parameter ordinals ignore imports, source parts and binder spelling.
 #[test]
 fn template_free_names_use_resolved_identity() {

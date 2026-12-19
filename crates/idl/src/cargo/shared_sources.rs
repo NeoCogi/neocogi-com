@@ -204,7 +204,6 @@ impl SharedSources {
             parsed.push(module);
         }
         let resolved = crate::resolve_modules(parsed).map_err(BuildError::Resolve)?;
-        super::emit_warnings(&resolved);
         let mut paths = RustModulePaths::from_validated_modules(paths);
         if let Some(path) = &self.sdk_path {
             paths.set_sdk_path(path).map_err(|source| BuildError::Idl(source.to_string()))?;

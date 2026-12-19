@@ -242,10 +242,8 @@ for schema, coordinates, path resolution and macro-expansion limits.
 
 The resolver gives IDL declarations a UUID derived from their exact qualified name,
 or the explicit UUID from `#[id("UUID")]`. Ordinary declarations need no
-identity attribute. Deprecated `#[version(N)]` attributes and numbered
-`#[id(N, "UUID")]` forms are ignored with `WIDL001` warnings; only the UUID
-is retained. Parser callers can inspect `Module::warnings`; Cargo helpers
-report the warnings during the build. The typed backend embeds that
+identity attribute. The compiler rejects declaration versions and numbered
+ID overrides. The typed backend embeds that
 identity directly in the generated ABI. The declaration signature includes
 the module fingerprint and declaration UUID; runtime calls compare those exact
 identity/signature bytes.

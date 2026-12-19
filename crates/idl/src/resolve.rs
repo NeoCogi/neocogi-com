@@ -65,8 +65,6 @@ pub struct ResolvedModule {
     name: crate::ModuleName,
     /// Original source parts with their logical module and exact paths.
     sources: Vec<SourceFile>,
-    /// Nonfatal diagnostics retained for build integrations.
-    warnings: Vec<Diagnostic>,
     /// External module declarations retained from the compiler's source inventory.
     externals: Vec<crate::ExternalModule>,
     /// Imports that still name declarations after specialization.
@@ -96,11 +94,6 @@ impl ResolvedModule {
     /// Borrows the original source parts in normalized path order.
     pub fn sources(&self) -> &[SourceFile] {
         &self.sources
-    }
-
-    /// Borrows the nonfatal source diagnostics preserved by the compiler.
-    pub fn warnings(&self) -> &[Diagnostic] {
-        &self.warnings
     }
 
     /// Borrows external module declarations in canonical module-name order.
@@ -466,7 +459,6 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
             ResolvedModule {
                 name: entry.module.name,
                 sources: entry.module.sources,
-                warnings: entry.module.warnings,
                 externals: entry.module.externals,
                 imports: entry.module.imports,
                 definitions: entry.module.declarations,

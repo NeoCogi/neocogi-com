@@ -146,7 +146,6 @@ fn assemble_module<'a>(name: ModuleName, parts: impl IntoIterator<Item = ModuleS
     parts.sort_by(|(left, _), (right, _)| left.cmp(right));
 
     let mut sources: Vec<SourceFile> = Vec::with_capacity(parts.len());
-    let mut warnings = Vec::new();
     let mut externals = BTreeMap::<String, ExternalModule>::new();
     let mut imports = Vec::new();
     let mut declarations = BTreeMap::<String, Declaration>::new();
@@ -166,7 +165,6 @@ fn assemble_module<'a>(name: ModuleName, parts: impl IntoIterator<Item = ModuleS
         crate::nesting::admit_tokens(&tokens).map_err(|error| ParseError::from(Diagnostic::from_syn(&source_file, error)))?;
         let mut syntax = syn::parse2::<ModuleSyntax>(tokens).map_err(|error| ParseError::from(Diagnostic::from_syn(&source_file, error)))?;
         syntax.attach_source(&source_file);
-        warnings.extend(syntax.warnings);
         // A dependency is a module-level fact, so repeating it in another
         // part is an error rather than an instruction to merge two edges.
         for external in syntax.externals {
@@ -197,11 +195,9 @@ fn assemble_module<'a>(name: ModuleName, parts: impl IntoIterator<Item = ModuleS
         return Err(ParseError::from(Diagnostic::new("EIDL004", "an IDL module must declare at least one ABI item")));
     }
 
-    warnings.sort_by(Diagnostic::stable_cmp);
     Ok(Module {
         name,
         sources,
-        warnings,
         externals: externals.into_values().collect(),
         imports: canonical_imports(imports),
         declarations: declarations.into_values().collect(),
@@ -233,8 +229,6 @@ fn canonical_imports(imports: Vec<Import>) -> Vec<Import> {
 
 /// Parsed top-level source before its path-derived module name is attached.
 struct ModuleSyntax {
-    /// Nonfatal attribute diagnostics before source paths are attached.
-    warnings: Vec<Diagnostic>,
     /// External module dependencies retained for graph construction.
     externals: Vec<ExternalModule>,
     /// One source-bearing import per declaration name.
@@ -246,9 +240,6 @@ struct ModuleSyntax {
 impl ModuleSyntax {
     /// Attaches one source path recursively to every retained syntax range.
     fn attach_source(&mut self, source: &SourceFile) {
-        for warning in &mut self.warnings {
-            warning.attach_source(source);
-        }
         for external in &mut self.externals {
             external.span.attach(source);
         }
@@ -267,7 +258,6 @@ impl Parse for ModuleSyntax {
         let mut externals = Vec::new();
         let mut imports = Vec::new();
         let mut declarations = Vec::new();
-        let mut warnings = Vec::new();
         let mut declaration_names = HashMap::new();
 
         while !input.is_empty() {
@@ -303,8 +293,7 @@ impl Parse for ModuleSyntax {
             } else {
                 return Err(input.error("expected `extern`, `use`, `struct`, `enum`, `bitenum`, or `interface`"));
             };
-            let mut metadata = parse_attributes(attributes, context)?;
-            warnings.append(&mut metadata.warnings);
+            let metadata = parse_attributes(attributes, context)?;
             let Parsed { value: declaration, span } = if input.peek(Token![struct]) {
                 parse_struct(metadata, input)?
             } else if input.peek(Token![enum]) {
@@ -321,12 +310,7 @@ impl Parse for ModuleSyntax {
             declarations.push(declaration);
         }
 
-        Ok(Self {
-            warnings,
-            externals,
-            imports,
-            declarations,
-        })
+        Ok(Self { externals, imports, declarations })
     }
 }
 
@@ -915,8 +899,6 @@ enum AttributeContext {
 /// Fully parsed common declaration attributes.
 #[derive(Clone)]
 struct Attributes {
-    /// Accepted deprecated syntax, drained before constructing semantic declarations.
-    warnings: Vec<Diagnostic>,
     /// Documentation lines retained for generated APIs and tools.
     docs: Vec<String>,
     /// Optional UUID override; ordinary declarations need no identity attribute.
@@ -931,7 +913,6 @@ struct Attributes {
 
 /// Parses common attributes and rejects ambiguous or inapplicable combinations.
 fn parse_attributes(attributes: Vec<Attribute>, context: AttributeContext) -> syn::Result<Attributes> {
-    let mut warnings = Vec::new();
     let mut docs = Vec::new();
     let mut id = None;
     let mut persistence = PersistencePolicy::Automatic;
@@ -941,30 +922,11 @@ fn parse_attributes(attributes: Vec<Attribute>, context: AttributeContext) -> sy
     for attribute in attributes {
         if attribute.path().is_ident("doc") {
             docs.push(parse_doc_attribute(&attribute)?);
-        } else if attribute.path().is_ident("version") {
-            // Parse the former integer grammar without storing or interpreting it.
-            // Even zero and large literals are inert; identity uses names alone.
-            attribute.parse_args::<LitInt>()?;
-            warnings.push(
-                Diagnostic::warning("WIDL001", "declaration versions are deprecated and ignored")
-                    .primary(&SourceSpan::from_parser(attribute.span()), "remove this version attribute")
-                    .note("use distinct named types for different semantic contracts"),
-            );
         } else if attribute.path().is_ident("id") {
             if id.is_some() {
                 return Err(syn::Error::new_spanned(attribute, "duplicate explicit ID"));
             }
-            let uuid = match attribute.parse_args::<IdArguments>()? {
-                IdArguments::Current(uuid) => uuid,
-                IdArguments::Deprecated(uuid) => {
-                    warnings.push(
-                        Diagnostic::warning("WIDL001", "the version argument of `id` is deprecated and ignored")
-                            .primary(&SourceSpan::from_parser(attribute.span()), "keep only the UUID argument")
-                            .note("write #[id(\"UUID\")]"),
-                    );
-                    uuid
-                }
-            };
+            let uuid = attribute.parse_args::<LitStr>()?;
             id = Some(NcGuid::from_uuid_bytes(parse_uuid(&uuid)?));
         } else if attribute.path().is_ident("threading") && matches!(context, AttributeContext::Interface) {
             return Err(syn::Error::new_spanned(
@@ -999,37 +961,12 @@ fn parse_attributes(attributes: Vec<Attribute>, context: AttributeContext) -> sy
     }
 
     Ok(Attributes {
-        warnings,
         docs,
         explicit_id: id,
         persistence,
         dense,
         enum_names,
     })
-}
-
-/// Explicit identity spelling; a former integer argument has no semantic storage.
-enum IdArguments {
-    /// Current UUID-only syntax.
-    Current(LitStr),
-    /// Accepted numbered syntax requiring a migration warning.
-    Deprecated(LitStr),
-}
-
-impl Parse for IdArguments {
-    /// Consumes a deprecated integer when present, retaining only its UUID.
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let deprecated = input.peek(LitInt);
-        if deprecated {
-            input.parse::<LitInt>()?;
-            input.parse::<Token![,]>()?;
-        }
-        let uuid = input.parse::<LitStr>()?;
-        if !input.is_empty() {
-            return Err(input.error("`id` accepts one UUID string"));
-        }
-        Ok(if deprecated { Self::Deprecated(uuid) } else { Self::Current(uuid) })
-    }
 }
 
 /// Parses one mutually exclusive construction policy without ambiguous boolean states.

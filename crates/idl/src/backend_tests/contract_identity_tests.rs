@@ -34,7 +34,7 @@ fn peer(name: &str, graph: &ResolvedModules) -> String {
     source
 }
 
-/// Deprecated integers, explicit overrides and unannotated peers make real calls.
+/// Explicit overrides and unannotated peers make real calls.
 /// Transitive same-layout edits reject by SHA; distinct semantic names reject by IID.
 #[test]
 fn versionless_peers_negotiate_exact_transitive_contracts() {
@@ -42,18 +42,11 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
     let interface = "interface Clock { fn read(&self) -> Duration; }";
     let plain = graph(value, interface);
     let iid = plain.module("proof.clock").unwrap().declaration("Clock").unwrap().id;
-    let legacy = graph(&format!("#[version(19)] {value}"), &format!("#[version(44)] #[id(72, \"{iid}\")] {interface}"));
     let explicit = graph(value, &format!("#[id(\"{iid}\")] {interface}"));
     let changed = graph("struct Duration { milliseconds: u32 }", interface);
     let renamed = graph(value, "interface ClockMilliseconds { fn read(&self) -> Duration; }");
     let mut source = "extern crate self as identity_consumer;\n".to_owned();
-    for (name, graph) in [
-        ("plain", plain),
-        ("legacy", legacy),
-        ("explicit", explicit),
-        ("changed", changed),
-        ("renamed", renamed),
-    ] {
+    for (name, graph) in [("plain", plain), ("explicit", explicit), ("changed", changed), ("renamed", renamed)] {
         source.push_str(&peer(name, &graph));
     }
     source.push_str(
@@ -83,15 +76,14 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
         #[test]
         fn exact_identity_calls() {
             let root = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Clock);
-            let peer = root.query::<legacy::clock::ClockAbi>().unwrap();
+            let peer = root.query::<explicit::clock::ClockAbi>().unwrap();
             assert_eq!(peer.read().ticks, 41);
             assert_eq!(root.query::<plain::clock::ClockAbi>().unwrap().read().ticks, 41);
-            assert_eq!(root.query::<explicit::clock::ClockAbi>().unwrap().read().ticks, 41);
 
-            let identity = legacy::clock::ClockAbi::INTERFACE_ID;
+            let identity = explicit::clock::ClockAbi::INTERFACE_ID;
             assert_eq!(identity, plain::clock::ClockAbi::INTERFACE_ID);
-            assert_eq!(legacy::clock::ClockAbi::INTERFACE_CHAIN, [identity]);
-            let reflected = legacy::clock::ClockAbi::IDL_INTERFACE.identity;
+            assert_eq!(explicit::clock::ClockAbi::INTERFACE_CHAIN, [identity]);
+            let reflected = explicit::clock::ClockAbi::IDL_INTERFACE.identity;
             assert_eq!(identity, NcInterfaceId::new(reflected.iid, NcAbiDigest::from_static(reflected.abi_signature)));
             // SAFETY: the queried owner keeps its exact vtable and identity live.
             let actual = unsafe { *(*peer.as_raw().vtable).unknown.interface_id };
@@ -118,11 +110,11 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
     );
 }
 
-/// Both supported Cargo build routes surface source diagnostics and emit callable bindings.
+/// Both Cargo build routes reject retired attributes before emitting bindings.
 /// Reusing one scratch consumer bounds disk usage; the build script changes between routes.
 #[test]
-fn cargo_build_apis_report_deprecated_versions_without_rejecting_calls() {
-    let consumer = Consumer::new("identity-warning-consumer");
+fn cargo_build_apis_reject_numbered_declarations() {
+    let consumer = Consumer::new("identity-number-consumer");
     let root = consumer.directory.path();
     let manifest = root.join("Cargo.toml");
     let mut source = fs::read_to_string(&manifest).unwrap();
@@ -134,69 +126,34 @@ fn cargo_build_apis_report_deprecated_versions_without_rejecting_calls() {
     // ignores package ownership and uses its explicitly supplied Rust location.
     source = source.replace(
         "[package]\n",
-        &format!("[package]\nlinks={:?}\n", crate::cargo::contract_links_name("proof.warnings")),
+        &format!("[package]\nlinks={:?}\n", crate::cargo::contract_links_name("proof.numbers")),
     );
     fs::write(manifest, source).unwrap();
     fs::create_dir_all(root.join("schemas/proof")).unwrap();
-    fs::write(
-        root.join("schemas/proof/warnings.ncidl"),
-        r#"
-        #[version(1)] struct Value { count: u32 }
-        #[id(7, "9be73186-f123-47bc-8140-4a57825eeb21")]
-        interface Reader { fn read(&self) -> Value; }
-    "#,
-    )
-    .unwrap();
-    fs::write(
-        root.join("src/lib.rs"),
-        r#"
-        extern crate self as identity_warning_consumer;
-        mod contract { include!(env!("BINDINGS")); }
-        #[neocogi_com_sdk::com_object(contract::Reader)] struct Reader;
-        impl contract::Reader for Reader {
-            fn read(&self) -> contract::Value {
-                contract::Value { count: 17 }
-            }
-        }
-        #[test] fn warning_contract_call() {
-            let reader = ::neocogi_com_sdk::ComArc::<contract::ReaderAbi>::new(Reader);
-            assert_eq!(reader.read().count, 17);
-        }
-    "#,
-    )
-    .unwrap();
-    for build in [
-        r#"neocogi_idl::cargo::Module::new("schemas", "proof/warnings.ncidl")
-            .rust_path("identity_warning_consumer::contract").build().unwrap()"#,
-        r#"neocogi_idl::cargo::SharedSources::new("schemas")
-            .module("proof.warnings", "identity_warning_consumer::contract").build().unwrap().remove(0)"#,
+    for (build, attribute) in [
+        (
+            r#"neocogi_idl::cargo::Module::new("schemas", "proof/numbers.ncidl").rust_path("identity_number_consumer::contract")"#,
+            "#[version(1)]",
+        ),
+        (
+            r#"neocogi_idl::cargo::SharedSources::new("schemas").module("proof.numbers", "identity_number_consumer::contract")"#,
+            r#"#[id(7, "9be73186-f123-47bc-8140-4a57825eeb21")]"#,
+        ),
     ] {
+        fs::write(root.join("schemas/proof/numbers.ncidl"), format!("{attribute} interface Reader {{}}")).unwrap();
         fs::write(
             root.join("build.rs"),
-            format!(
-                r#"
-            fn main() {{
-                let output = {build};
-                println!("cargo::rustc-env=BINDINGS={{}}", output.include.display());
-            }}
-        "#
-            ),
+            format!("fn main() {{ if let Err(e) = {build}.build() {{ panic!(\"{{e}}\"); }} }}"),
         )
         .unwrap();
         let output = Command::new("cargo")
-            .args(["test", "--offline", "--manifest-path"])
+            .args(["check", "--offline", "--manifest-path"])
             .arg(root.join("Cargo.toml"))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{build}:\n{stderr}");
-        assert!(stderr.contains("warning[WIDL001]: declaration versions are deprecated and ignored"), "{stderr}");
-        assert!(
-            stderr.contains("warning[WIDL001]: the version argument of `id` is deprecated and ignored"),
-            "{stderr}"
-        );
-        assert!(stderr.contains("proof/warnings.ncidl:"), "{stderr}");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.lines().any(|line| line == "test warning_contract_call ... ok"), "{stdout}");
+        assert!(!output.status.success(), "{build}");
+        assert!(stderr.contains("error[EIDL001]") && stderr.contains("proof/numbers.ncidl:"), "{stderr}");
+        assert!(stderr.contains(attribute), "{stderr}");
     }
 }

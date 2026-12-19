@@ -987,10 +987,9 @@ fn validates_explicit_identity_attributes() {
     }
 }
 
-/// Deprecated integers are discarded while warnings retain each exact source location.
+/// Both retired spellings are syntax errors, including in otherwise valid templates.
 #[test]
-fn deprecated_versions_are_ignored_and_reported_for_every_declaration_kind() {
-    use neocogi_idl::DiagnosticSeverity;
+fn declaration_versions_and_numbered_ids_are_rejected() {
     for declaration in [
         "struct Value { width: u32 }",
         "struct Value<T> { width: T }",
@@ -1001,39 +1000,24 @@ fn deprecated_versions_are_ignored_and_reported_for_every_declaration_kind() {
         "interface Value<T> {}",
     ] {
         let path = Path::new("proof/deprecated.ncidl");
-        let ordinary = parse_module(path, declaration).unwrap();
-        assert!(ordinary.warnings.is_empty());
+        let uuid = "9be73186-f123-47bc-8140-4a57825eeb21";
         for version in ["0", "1", "7", "999999999999999999999999999999999999999999"] {
-            let source = format!("// café\n#[version({version})]\n{declaration}");
-            let parsed = parse_module(path, &source).unwrap();
-            assert!(parsed.declarations()[0].explicit_id.is_none());
-            assert_eq!(parsed.warnings.len(), 1);
-            let warning = &parsed.warnings[0];
-            assert_eq!(warning.severity, DiagnosticSeverity::Warning);
-            assert_eq!(warning.code, "WIDL001");
-            assert_eq!(warning.labels[0].span.path(), "proof/deprecated.ncidl");
-            assert_eq!(warning.labels[0].span.start().line, 2);
-            assert_eq!(warning.labels[0].span.start().column, 1);
-            assert!(
-                warning
-                    .to_string()
-                    .contains("warning[WIDL001]: declaration versions are deprecated and ignored")
-            );
-            let uuid = "9be73186-f123-47bc-8140-4a57825eeb21";
-            let source = format!("#[version({version})]\n#[id({version}, \"{uuid}\")]\n{declaration}");
-            let parsed = parse_module(path, &source).unwrap();
-            assert_eq!(parsed.declarations()[0].explicit_id.unwrap().to_string(), uuid);
-            assert_eq!(parsed.warnings.len(), 2);
-            assert!(parsed.warnings.iter().all(|warning| warning.severity == DiagnosticSeverity::Warning));
-            assert_eq!(parsed.warnings[1].labels[0].span.start().line, 2);
-            assert!(parsed.warnings[1].message.contains("version argument of `id` is deprecated and ignored"));
+            for attribute in [format!("#[version({version})]"), format!("#[id({version}, \"{uuid}\")]")] {
+                let source = format!("// café\n{attribute}\n{declaration}");
+                let ParseError::Source(error) = parse_module(path, &source).unwrap_err() else {
+                    panic!("expected a source diagnostic for {attribute}");
+                };
+                assert_eq!(error.code, "EIDL001");
+                assert_eq!(error.labels[0].span.path(), "proof/deprecated.ncidl");
+                assert_eq!(error.labels[0].span.start().line, 2);
+            }
         }
     }
 }
 
-/// A source-part merge preserves every warning in source order independently of discovery order.
+/// Multi-part parsing reports the first invalid declaration in canonical path order.
 #[test]
-fn deprecation_warnings_keep_their_source_parts() {
+fn rejected_versions_retain_their_source_part() {
     let first = ModuleSource {
         path: Path::new("proof/deprecated/a.ncidl"),
         text: "#[version(1)] struct First { value: u32 }",
@@ -1042,12 +1026,12 @@ fn deprecation_warnings_keep_their_source_parts() {
         path: Path::new("proof/deprecated/z.ncidl"),
         text: "#[version(2)] interface Last {}",
     };
-    let forward = parse_module_parts(Path::new("proof/deprecated"), &[first, second]).unwrap();
-    let reverse = parse_module_parts(Path::new("proof/deprecated"), &[second, first]).unwrap();
-    assert_eq!(forward.warnings, reverse.warnings);
-    assert_eq!(forward.warnings.len(), 2);
-    assert_eq!(forward.warnings[0].labels[0].span.path(), "proof/deprecated/a.ncidl");
-    assert_eq!(forward.warnings[1].labels[0].span.path(), "proof/deprecated/z.ncidl");
+    for parts in [[first, second], [second, first]] {
+        let ParseError::Source(error) = parse_module_parts(Path::new("proof/deprecated"), &parts).unwrap_err() else {
+            panic!("expected a source diagnostic");
+        };
+        assert_eq!(error.labels[0].span.path(), "proof/deprecated/a.ncidl");
+    }
 }
 
 /// Confirms independent source parts compose one canonically ordered module.

@@ -410,11 +410,8 @@ Ordinary IDL declarations derive nominal identity from their exact qualified
 names. `#[id("UUID")]` overrides that identity; declaration versions are absent.
 Exact SHA-256 signatures detect typed contract changes automatically. Express
 semantic distinctions outside the IDL's structural model with distinct named
-types or interfaces. The migration removes `#[version(N)]` and the numeric
-argument of `#[id(N, "UUID")]` from contract data. Both deprecated spellings
-are accepted with source-located `WIDL001` warnings and ignore their integers.
-Remove them to clear the warnings; regenerate bindings and rebuild hosts/implementations
-together. Old and new generated identities/signatures are incompatible.
+types or interfaces. The compiler rejects numeric declaration versions. An
+explicit ID takes exactly one UUID string.
 
 The IDL resolver computes the module fingerprint before target Rust compilation. It
 covers declaration names and identities, record fields, enum representations and

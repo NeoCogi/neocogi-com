@@ -195,11 +195,9 @@ impl DiagnosticLabel {
 /// One stable source-aware IDL compiler diagnostic.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Diagnostic {
-    /// Whether the diagnostic rejects compilation or reports an accepted construct.
-    pub severity: DiagnosticSeverity,
     /// Stable machine-readable diagnostic code.
     pub code: String,
-    /// Concise description of the violated rule or accepted deprecated syntax.
+    /// Concise description of the violated rule.
     pub message: String,
     /// Source annotations, with exactly one primary label when source exists.
     pub labels: Vec<DiagnosticLabel>,
@@ -207,40 +205,14 @@ pub struct Diagnostic {
     pub notes: Vec<String>,
 }
 
-/// Whether a compiler diagnostic rejects input or accompanies successful parsing.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DiagnosticSeverity {
-    /// A violated contract or syntax rule that prevents compilation.
-    Error,
-    /// Accepted source that should be migrated, without affecting ABI identity.
-    Warning,
-}
-
 impl Diagnostic {
     /// Creates one diagnostic without a source location.
     pub(crate) fn new(code: &str, message: impl Into<String>) -> Self {
         Self {
-            severity: DiagnosticSeverity::Error,
             code: code.to_owned(),
             message: message.into(),
             labels: Vec::new(),
             notes: Vec::new(),
-        }
-    }
-
-    /// Creates a nonfatal diagnostic retained separately from contract data.
-    pub(crate) fn warning(code: &str, message: impl Into<String>) -> Self {
-        Self {
-            severity: DiagnosticSeverity::Warning,
-            ..Self::new(code, message)
-        }
-    }
-
-    /// Attaches the parsed part to labels before owned diagnostics leave the worker.
-    pub(crate) fn attach_source(&mut self, source: &SourceFile) {
-        for label in &mut self.labels {
-            label.span.attach(source);
-            label.source = Some(source.clone());
         }
     }
 
@@ -318,11 +290,7 @@ fn split_encoded_code(message: &str) -> (&str, &str) {
 impl fmt::Display for Diagnostic {
     /// Renders stable compiler-style locations, snippets, labels, and notes.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let severity = match self.severity {
-            DiagnosticSeverity::Error => "error",
-            DiagnosticSeverity::Warning => "warning",
-        };
-        writeln!(formatter, "{severity}[{}]: {}", self.code, self.message)?;
+        writeln!(formatter, "error[{}]: {}", self.code, self.message)?;
         let mut labels = self.labels.iter().collect::<Vec<_>>();
         labels.sort_by(|left, right| {
             let style = match (left.style, right.style) {

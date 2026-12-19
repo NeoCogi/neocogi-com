@@ -69,9 +69,8 @@ monolithic builds.
 | `#[names(snake_case)]` | Dense enum | Also generates `NAMES` and `canonical_name()`. Labels need not be unique. |
 | `#[scoped]` | Method with a direct or tagged interface borrow | Delivers through a synchronous callback so an implementation can keep a temporary guard alive during use. Supports a declared status result. |
 
-The parser still accepts `#[version(N)]` and `#[id(N, "UUID")]` on
-declarations. Both emit `WIDL001` and ignore the number. Keep just the UUID
-for an explicit ID. Thread guarantees use `builtins::Send` and
+Declaration versions and numbered ID overrides are rejected.
+Thread guarantees use `builtins::Send` and
 `builtins::Sync` bounds. `#[threading]` is rejected. Rust implementation
 macros such as `#[com_object]` and `#[plugin]` belong in Rust files.
 See [method results](#interface-borrows-and-method-results) for an example
@@ -850,10 +849,7 @@ interface IWidget {}
 
 The explicit UUID does not change the diagnostic name. The example remains
 named `neocogi.ui.core.IWidget`. The current `#[id]` spelling takes one UUID string;
-duplicate overrides are rejected. Deprecated `#[version(N)]` attributes and the
-number in `#[id(N, "UUID")]` are accepted but ignored, with a source-located
-`WIDL001` warning for every occurrence. Their integers never enter semantic
-identity or fingerprints, even when they differ between consumers.
+duplicate overrides are rejected.
 
 Different authored declarations across one resolved module graph must have
 distinct nominal UUIDs. Reusing a UUID reports `EIDL012`, including when a value
@@ -897,12 +893,9 @@ and uses are unchanged. Field, variant and method member names retain their
 contract meaning. Independently built plugins may use different supported
 compilers and flags, but must agree on the exact transitive contract.
 
-This supersedes the mandatory declaration-version policy from 0.1.0. Remove
-`#[version(N)]` and replace `#[id(N, "UUID")]` with `#[id("UUID")]` to clear
-deprecation warnings. `Module::warnings` retains structured nonfatal diagnostics
-for parser API callers; both Cargo build helpers emit them through
-`cargo::warning`. Warnings retain original source-part coordinates and do not
-enter generated contract data. Malformed attribute syntax and duplicate explicit
+When migrating older contracts, remove `#[version(N)]` and replace
+`#[id(N, "UUID")]` with `#[id("UUID")]`. The parser rejects both retired
+forms at the source location. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Regenerate the bindings and rebuild hosts, implementations and consumers

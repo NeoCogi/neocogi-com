@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- NCIDL rejects `#[version(N)]` and `#[id(N, "UUID")]`. Remove the version
+  and retain only `#[id("UUID")]` for an explicit identity. This preserves
+  the identity and signatures of the previously accepted declarations.
+  The IDL compiler no longer exposes `Module::warnings`,
+  `ResolvedModule::warnings()`, `Diagnostic::severity` or `DiagnosticSeverity`.
+
 - **ABI v4 WIP** Ordinary NCIDL methods return void and initialize one
   caller-owned wire slot for every non-unit result. Only the bundled root
   `ComResult<T, Status>` declares recoverable failure. Scoped callbacks keep
