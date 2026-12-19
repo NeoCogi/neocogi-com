@@ -355,21 +355,46 @@ fn rust_save_allocates_one_caller_buffer_after_codec_finish() {
 #[test]
 fn historical_type_id_selects_only_its_registered_reader() {
     use core::sync::atomic::{AtomicUsize, Ordering};
+    use neocogi_com_sdk::{NcGuid, persistence::IPersistableAbi};
+
+    #[com_object(persist = "nc.tests.SignedReference")]
+    struct SignedReference {
+        value: ComArc<IPersistableAbi>,
+    }
+
+    // NCB saved by 79291169 from the graph below. The signed IPersistable
+    // field changed the root class GUID when the return ABI changed. The
+    // reference and its scalar target still have the same wire shape.
+    const HISTORICAL: &[u8] = &[
+        78, 67, 66, 1, 3, 0, 0, 0, 2, 0, 0, 0, 16, 0, 0, 0, 27, 21, 48, 128, 181, 105, 88, 142, 175, 199, 163, 136, 16, 236, 226, 72, 16, 0, 0, 0, 181, 252,
+        51, 53, 202, 122, 80, 190, 158, 46, 95, 109, 135, 117, 14, 80, 2, 0, 0, 0, 3, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0,
+        0, 0, 0, 1, 0, 0, 0, 41, 0, 0, 0, 3, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    ];
     static OLD_READS: AtomicUsize = AtomicUsize::new(0);
 
     /// Uses the current field layout while recording selection of the alias.
     unsafe extern "C" fn read_old(reader: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
         OLD_READS.fetch_add(1, Ordering::Relaxed);
         // SAFETY: the caller provides the exact scoped reader and writable owner result.
-        unsafe { read_arc_for::<Value>(reader, out) }
+        unsafe { read_arc_for::<SignedReference>(reader, out) }
     }
 
     let runtime = neocogi_com_host::initialize_runtime();
     let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
     registry.register_arc::<Value>().unwrap();
-    let alias = guid_from_qualified_name("nc.tests.SharedValue.old");
+    registry.register_arc::<SignedReference>().unwrap();
+    let format = neocogi_com_serialization::ncb::format(Limits::default());
+    let limits = GraphLimits::default();
+    let source = ComArc::<IUnknown>::new(SignedReference {
+        value: ComArc::<IPersistableAbi>::new(Value { data: 41 }),
+    });
+    // The saved type list contains SharedValue first, then SignedReference.
+    let alias = NcGuid::from_uuid_bytes(HISTORICAL[36..52].try_into().unwrap());
+    assert_ne!(alias, source.com_typeid().guid);
+    assert_eq!(restore_arc::<IUnknown>(&format, &registry, HISTORICAL, limits).unwrap_err(), NC_E_NOT_FOUND);
     let row = NcArcReadEntry {
-        type_info: __ComSharedInner::<Value>::type_info(),
+        type_info: __ComSharedInner::<SignedReference>::type_info(),
         saved_alias: alias,
         input_schema: core::ptr::null(),
         input_schema_len: 0,
@@ -377,7 +402,7 @@ fn historical_type_id_selects_only_its_registered_reader() {
     };
     let provider = NcPersistenceConstructors {
         size: core::mem::size_of::<NcPersistenceConstructors>(),
-        plugin_id: guid_from_qualified_name("nc.tests.SharedValue.provider"),
+        plugin_id: guid_from_qualified_name("nc.tests.SignedReference.provider"),
         arcs: &row,
         arc_count: 1,
         boxes: core::ptr::null(),
@@ -388,18 +413,10 @@ fn historical_type_id_selects_only_its_registered_reader() {
     unsafe { registry.import_static(&provider) }.unwrap();
     assert_eq!(unsafe { registry.import_static(&provider) }, Err(NC_E_INVALID_ARG));
 
-    let format = neocogi_com_serialization::ncb::format(Limits::default());
-    let limits = GraphLimits::default();
-    let source = ComArc::<IUnknown>::new(Value { data: 41 });
     let current = save_arc(&format, &registry, &source, limits).unwrap();
     restore_arc::<IUnknown>(&format, &registry, &current, limits).unwrap();
     assert_eq!(OLD_READS.load(Ordering::Relaxed), 0);
-    let mut historical = current.clone();
-    // NCB starts with its marker and the document, type list and GUID array
-    // counts. The first leaf in the type list is the only class GUID.
-    assert_eq!(&historical[16..32], &source.com_typeid().guid.to_uuid_bytes());
-    historical[16..32].copy_from_slice(&alias.to_uuid_bytes());
-    let value = restore_arc::<IUnknown>(&format, &registry, &historical, limits).unwrap();
+    let value = restore_arc::<IUnknown>(&format, &registry, HISTORICAL, limits).unwrap();
     assert_eq!(value.com_typeid(), source.com_typeid());
     assert_eq!(OLD_READS.load(Ordering::Relaxed), 1);
     assert_eq!(save_arc(&format, &registry, &value, limits).unwrap(), current);

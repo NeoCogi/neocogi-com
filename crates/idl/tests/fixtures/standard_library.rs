@@ -175,7 +175,7 @@ mod tests {
         let mut out = core::mem::MaybeUninit::uninit();
         // SAFETY: initialized raw tag storage and live object/table are valid;
         // the inactive None payload need not be inspected for this invalid tag.
-        assert_eq!(unsafe { ((*view.vtable).number)(view.object, raw, out.as_mut_ptr()) }, NC_E_INVALID_TAG);
+        assert_eq!(unsafe { neocogi_com_sdk::decode_inline::<MaybeCount>(&raw) }, Err(NC_E_INVALID_TAG));
         let (mut raw, _storage) = MaybeFlag::None.encode_value(&mut Default::default()).unwrap();
         raw.tag = 9;
         // SAFETY: one initialized raw enum element is readable for the import.
@@ -192,7 +192,8 @@ mod tests {
             // SAFETY: the tag is valid i64 storage and an uninspected union has
             // no field-validity invariant. The None decoder must not read it.
             let absent = absent.assume_init();
-            assert_eq!(((*view.vtable).number)(view.object, absent, out.as_mut_ptr()), neocogi_com_sdk::NC_OK);
+            ((*view.vtable).number)(view.object, absent, out.as_mut_ptr());
+            assert_eq!(neocogi_com_sdk::decode_inline::<MaybeCount>(out.assume_init_ref()), Ok(ComOption::None));
         }
     }
 

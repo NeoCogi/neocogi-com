@@ -224,7 +224,7 @@ fn acquired_first_output_is_discarded_when_a_later_output_fails() {
 }
 
 #[test]
-fn count_shape_capacity_and_budget_fail_without_exposing_output() {
+fn invalid_count_shape_or_capacity_fails_without_exposing_output() {
     // Identity outputs still reject unrepresentable regions before trying allocation.
     let mut numeric = NcOutputBuffer::<u64>::new();
     assert_eq!(numeric.output(0, usize::MAX).prepare().err().unwrap(), NC_E_OUT_OF_RANGE);
@@ -307,13 +307,13 @@ fn largest_boolean_array_validates_in_place() {
     const N: usize = core::mem::size_of::<Large>();
     #[cfg(not(miri))]
     const {
-        assert!(N == MAX_VALUE_COUNT - 2)
+        assert!(N == 1_000_001)
     };
     let mut out = NcOutputBuffer::<Large>::new();
     for (last, expected) in [(1, Ok(())), (2, Err(NC_E_INVALID_ARG))] {
         let mut prepared = out.output(0, 1).prepare().unwrap();
         let ptr = prepared.as_mut_ptr();
-        // SAFETY: the single prepaid array consists entirely of raw boolean
+        // SAFETY: the single reserved array consists entirely of raw boolean
         // bytes. Initialize all of them before reporting its one-element prefix.
         let result = unsafe {
             let bytes = ptr.cast::<u8>();
@@ -340,8 +340,6 @@ fn largest_boolean_array_validates_in_place() {
             assert_eq!(copy.len(), 1);
         }
     }
-    let mut excessive = NcOutputBuffer::<[bool; MAX_VALUE_COUNT]>::new();
-    assert!(matches!(excessive.output(0, 1).prepare(), Err(NC_E_OUT_OF_RANGE)));
 }
 
 /// Both sides of the copy preserve inactive payloads. Only the initialized
@@ -402,6 +400,7 @@ fn stored_unit_requires_conversion_even_when_forwarded() {
     let mut out = NcOutputBuffer::<Element>::new();
     let mut prepared = out.output(0, 1).prepare().unwrap();
     let mut written = 0;
+    let probe = Probe::start(Some(0));
     // SAFETY: reborrow one writable raw slot with an independent count.
     unsafe {
         let writer = NcOutputWriter::<Element>::from_call(0, prepared.as_mut_ptr(), 1, &mut written).unwrap();
@@ -422,5 +421,6 @@ fn stored_unit_requires_conversion_even_when_forwarded() {
         *prepared.written_ptr() = written;
         prepared.acquire_from_call().unwrap().publish();
     }
+    assert_eq!(probe.finish().attempts, 0);
     assert_eq!(out.as_slice(), &[ComOption::Some(())]);
 }

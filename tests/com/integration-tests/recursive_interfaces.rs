@@ -182,13 +182,13 @@ static FOREIGN_EXCHANGE: consumer::IExchangeVTable = consumer::IExchangeVTable {
 unsafe extern "C" fn foreign_accept(
     object: *mut core::ffi::c_void,
     value: neocogi_com_sdk::ComRaw<consumer::IValueAbi>,
-    output: *mut neocogi_com_sdk::NcMethodResult<u8>,
-) -> NcStatus {
+    output: *mut neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>,
+) {
     // SAFETY: the caller provides a live pair with a readable table. The adapter
     // must establish the producer's signed revision before entering its thunk.
     let value = match unsafe { ComRef::<producer::IValueAbi>::try_from_raw(value.cast()) } {
         Ok(value) => value,
-        Err(status) => return status,
+        Err(status) => return unsafe { output.write(neocogi_com_sdk::ValueResult::err(status)) },
     };
     unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.accept)(object, value.as_raw(), output) }
 }
@@ -196,22 +196,18 @@ unsafe extern "C" fn foreign_accept(
 /// Publishes one owned, readable value with deliberately incompatible metadata.
 unsafe extern "C" fn foreign_produce(
     object: *mut core::ffi::c_void,
-    output: *mut neocogi_com_sdk::NcMethodResult<neocogi_com_sdk::NcRawSharedOwner<consumer::IValueAbi>>,
-) -> NcStatus {
+    output: *mut neocogi_com_sdk::ValueResult<neocogi_com_sdk::NcRawSharedOwner<consumer::IValueAbi>, neocogi_com_sdk::NcStatus>,
+) {
     let mut value = core::mem::MaybeUninit::uninit();
     // SAFETY: The fixture retains the source and provides a fresh typed output.
-    let status = unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.produce)(object, value.as_mut_ptr()) };
-    if status.is_err() {
-        return status;
-    }
+    unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.produce)(object, value.as_mut_ptr()) };
     // SAFETY: the producer delivered one complete tagged result. Transfer it
     // once. The consumer validates the selected owner's exact interface.
     let result = match unsafe { value.assume_init().take() } {
-        Ok(owner) => neocogi_com_sdk::NcMethodResult::ok(owner.cast()),
-        Err(status) => neocogi_com_sdk::NcMethodResult::err(status),
+        Ok(owner) => neocogi_com_sdk::ValueResult::ok(owner.cast()),
+        Err(status) => neocogi_com_sdk::ValueResult::err(status),
     };
     unsafe { output.write(result) };
-    status
 }
 
 #[test]

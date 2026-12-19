@@ -129,8 +129,8 @@ A returned shared owner may occupy the only tuple field of an enum case.
 For example, `ComResult<ComArc<IItem>, Status>` transfers one owner for
 `ComResult::Ok(owner)` and writes the raw application status for `ComResult::Err(status)`.
 Authored enums follow the same rule. The native out record has a signed
-tag and a union with one record per case. A failure in the outer call
-status leaves the tagged result unread.
+tag and a union with one record per case. Every normal ordinary return
+initializes the tag and active fields, including an early error.
 
 Generated aliases and authored enum specializations retain deterministic
 specialization names. In ordinary value slots, the C record is
@@ -143,8 +143,10 @@ elements in fixed arrays and call buffers.
 
 For `fn read(&self) -> ComResult<u32, Status>`, Rust receives
 `ComResult<u32, NcStatus>` directly. Both variants arrive in the tagged
-output. A delivered `ComResult::Err(NC_OK)` remains an error. A negative
-native status leaves the output unread and produces `ComResult::Err(status)`.
+output. A delivered `ComResult::Err(NC_OK)` remains an error. The ordinary
+slot returns void. A provider rejection writes an error into that same
+`ValueResult<u32, NcStatus>` record. A local caller failure produces Err
+without reading an uninitialized result.
 A nested result or a result with another error type remains ordinary data.
 A plain method has no generated error wrapper.
 
@@ -322,7 +324,7 @@ bytes. The origin proof stops at nominal references rather than unfolding fields
 
 `ComOption<()>` and other unit-containing closed values use the ordinary checked
 unit byte codec. They can occupy copied method positions when every other field
-is copied. This data identity is distinct from a plain method's status-only unit result;
+is copied. This data identity is distinct from a plain method's void unit return;
 see the [recursive value rules](RECURSIVE_VALUE_CONTRACT.md).
 
 ## Free types across Cargo dependencies

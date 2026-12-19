@@ -543,22 +543,20 @@ theorem settle_rejected_factory_transfer (ready : FactoryTransferReady call comm
   exact ⟨_, _, ⟨.settle openCall (by decide), ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
 
 /-- A generated method returns a typed strong owner. A successful optional
-slot carries a tag and its active payload. Failure leaves the slot unread. -/
+slot carries a tag and its active payload. A declared error carries only its code. -/
 structure TypedSharedCall where
   /-- Whether the declared shared slot permits absence. -/
   optional : Bool
-  /-- Native status returned by dispatch. -/
-  status : Int32
-  /-- The declared result slot, available after successful native status. -/
-  read : Unit → (Wire.OwnerSlot.shared optional).ResultWire
+  /-- The declared delivery supplies an error or a reader for the active owner. -/
+  result : Wire.Delivery (Unit → (Wire.OwnerSlot.shared optional).ResultWire)
   /-- Companion outputs in caller acquisition order. -/
   prefixes : List Output.Prefix
   /-- The producer declares the credit moved by this call's active slot. -/
   transfers : Wire.PresentPair → Shared.State → Prop
 
-/-- Status and any optional absence select the typed owner before companion buffers. -/
+/-- The outer tag and any optional absence select the typed owner before companion buffers. -/
 def TypedSharedCall.readResult (call : TypedSharedCall) : Wire.ResultCompletion :=
-  Wire.completeNativeOwner (.shared call.optional) call.status call.read
+  call.result.complete (Wire.completeNativeOwner (.shared call.optional))
 
 /-- The generated caller keeps the typed result local until the whole group is ready. -/
 def TypedSharedCall.completion (call : TypedSharedCall) : Output.Completion :=
@@ -1326,7 +1324,7 @@ return carries the implementation's selected table on key 7. Key 8 holds its own
 private def typedOriginal : Wire.PresentPair := ⟨7, 11⟩
 
 private def typedCall : TypedSharedCall :=
-  ⟨true, 1, fun () => some typedOriginal, [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
+  ⟨true, .value (fun () => some typedOriginal), [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
 
 private theorem typed_ready : TypedTransferReady typedCall sharedBacking typedOriginal (world 1) :=
   ⟨rfl, rfl, by decide, Or.inl rfl⟩
@@ -1349,13 +1347,13 @@ example : typedSuccess.completion = .success (some (.owned (.shared typedOrigina
     TypedTransferStep typedSuccess sharedBacking 4 typedOriginal .inFlight (world 1) .published (world 1) :=
   publish_typed_output ⟨rfl, rfl, typed_ready.counted, typed_ready.backing⟩ shortPrefix_valid
 
-/-- Absence still checks the bad buffer. Negative status keeps the slot
-unread and skips buffers. Neither outcome can settle an owner. -/
+/-- Absence still checks the bad buffer. A declared error skips the
+owner arm and the buffers. Neither outcome can settle an owner. -/
 example :
-    let absent := { typedCall with read := fun () => none }
-    let failed := { typedCall with status := -5 }
+    let absent := { typedCall with result := .value (fun () => none) }
+    let failed := { typedCall with result := .error (-5) }
     absent.completion = .failure (.element 7) none ∧
-      failed.completion = .failure (.result (.native 5)) none ∧
+      failed.completion = .failure (.result (.application (-5))) none ∧
       (∀ next, ¬ TypedTransferStep absent sharedBacking 4 typedOriginal .inFlight (world 1) .released next) ∧
       (∀ next, ¬ TypedTransferStep failed sharedBacking 4 typedOriginal .inFlight (world 1) .released next) := by
   refine ⟨rfl, rfl, ?_, ?_⟩

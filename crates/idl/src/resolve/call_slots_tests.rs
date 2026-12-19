@@ -47,7 +47,7 @@ fn bare_str_reports_position_specific_source_errors() {
     }
 
     // A declared result enum stores its payload. A bare Result name has
-    // no special meaning in NCIDL. Rust adds call failure to every method.
+    // no special meaning in NCIDL. Only the bundled root status result declares failure.
     for source in [
         "struct Slot<T> { value: T }\nstruct Use { label: Slot<str> }",
         "enum Result<T> { Ok(T), Err }\ninterface Reader { fn read(&self) -> Result<str>; }",
@@ -321,7 +321,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     );
 }
 
-/// Every method has a status channel, including methods with writable buffers.
+/// Plain methods with writable buffers reserve their storage before dispatch.
 #[test]
 fn writable_output_methods_support_plain_success_types() {
     for returns in ["", " -> ()", " -> u32", " -> ComOption<ComArc<INcString>>"] {
@@ -741,4 +741,26 @@ fn native_identity_distinguishes_slots_and_enum_data() {
             assert_ne!(differing[first].1, differing[second].1);
         }
     }
+}
+
+/// Detect allocations implied by the closed element before generating a
+/// plain slot. A status result can report failure on either side of dispatch.
+#[test]
+fn converted_readable_slices_require_a_recoverable_method_after_substitution() {
+    let types = "enum Mode: u8 { Off = 0, On = 1 } bitenum Flags: u8 { ONE = 1 } struct Data { modes: [Mode; 2] }";
+    for element in ["()", "ComOption<()>", "Mode", "Flags", "Data", "[Data; 2]"] {
+        for contract in [
+            format!("interface I {{ fn read(&self, items: &[{element}]); }}"),
+            format!("interface IRead<T> {{ fn read(&self, items: &[T]); }} interface I: IRead<{element}> {{}}"),
+        ] {
+            let source = format!("{types} {contract}");
+            let Err(ModuleGraphError::Resolution(error)) = resolve(&source) else {
+                panic!("{source}")
+            };
+            assert!(error.diagnostics.iter().any(|d| d.code == "EIDL102"), "{error}");
+            assert!(error.to_string().contains("ComResult"), "{error}");
+            resolve(&source.replace("]);", "]) -> ComResult<(), Status>;")).unwrap();
+        }
+    }
+    resolve("struct Data { ok: bool } interface I { fn read(&self, bits: &[bool], records: &[Data]); }").unwrap();
 }

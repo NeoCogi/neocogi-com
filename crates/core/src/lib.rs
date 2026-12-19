@@ -43,9 +43,6 @@ mod deserialize;
 mod factory_result;
 mod guid;
 mod lang;
-mod method_result;
-#[doc(hidden)]
-pub use method_result::NcMethodResult;
 mod plugin_descriptor;
 mod serialize;
 mod value;
@@ -96,7 +93,7 @@ extern crate std;
 
 pub use abi::{AbiPlainValue, AbiType};
 pub use value::{
-    encode_inline, decode_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption,
+    encode_inline, decode_inline, write_inline, check_buffer_output, ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueArray, ValueOption,
     ValueOptionPayload, ValueResult, ValueResultPayload, ValueSlice, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]

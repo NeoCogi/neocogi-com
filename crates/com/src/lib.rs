@@ -59,9 +59,16 @@
 //! `NcOutputBuffer` or [`NcOutput::from_slots`]; generated implementations receive an
 //! [`NcOutputWriter`]. Old destination bytes are never input. Producers
 //! guarantee valid elements on success. Callers check each reported count
-//! and publish shared layouts without rescanning the prefix. Shared traversal
-//! budgets charge actual selected fields. Consuming-output admission reserves
-//! the declared maximum before any exclusive owner is accepted.
+//! and publish shared layouts without rescanning the prefix. Plain methods
+//! consume a [`PreparedOutput`] reserved before dispatch. Fallible wrappers
+//! take [`NcOutput`] and perform reservation before transferring owners.
+//! Matched inline values have no private traversal limit. Explicit acquisition
+//! of indirect data can still use a shared [`ValueBudget`].
+//!
+//! Ordinary native methods return void. A non-unit method initializes a
+//! caller-supplied wire result on every normal return. Only a bundled outer
+//! [`ComResult`] with [`NcStatus`] as its error reports recoverable failure.
+//! Scoped getters deliver their value synchronously by callback.
 //!
 //! [`ComSerialize`] and [`ComDeserialize`] traverse statically typed values through
 //! [`serialization::ISerializerAbi`] and [`serialization::IDeserializerAbi`] COM
@@ -138,8 +145,6 @@ pub use neocogi_com::lifetime;
 pub use neocogi_com::testing;
 pub use neocogi_com::ComBox;
 pub use neocogi_com::{ComOption, ComResult};
-#[doc(hidden)]
-pub use neocogi_com::NcMethodResult;
 pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakBorrow, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
@@ -190,7 +195,7 @@ mod readme_examples {}
 // Recursive value transport is independent of whether a value is used as a message.
 pub use neocogi_com::{
     ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueCost, ValueArray, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload,
-    ValueSlice, encode_inline, decode_inline, check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
+    ValueSlice, encode_inline, decode_inline, write_inline, check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]
 pub use neocogi_com::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_buffer};

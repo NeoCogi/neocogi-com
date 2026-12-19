@@ -98,12 +98,20 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
         ParameterPassing::OutputBuffer => buffer(rust_type(value_type(graph, module, ty)?)?, true, &graph.support),
         ParameterPassing::BorrowedText => buffer(syn::parse_quote!(::core::primitive::u8), false, &graph.support),
         ParameterPassing::BorrowedValue => {
+            let IdlType::Named(name) = ty else {
+                return Err(GenerateError::new("borrowed method value is not a named type"));
+            };
+            // Use the signed declaration's shape, even when the actual Rust
+            // codec is supplied by another crate. Dynamic views can still
+            // require a bounded acquisition chosen by the receiver.
+            let value = resolve(graph, module, name)?;
+            let inline = graph.graph.values.definitions[&value.identity.qualified_name].copied;
             let value_ty = rust_type(value_type(graph, module, ty)?)?;
             let nc = &graph.support;
             (
                 syn::parse_quote!(#nc::NcValueRef<'_, #value_ty>),
                 syn::parse_quote!(*const <#value_ty as #nc::ComValue>::AbiRepr),
-                AbiArgKind::BorrowedValue { value_ty: Box::new(value_ty) },
+                AbiArgKind::BorrowedValue { value_ty: Box::new(value_ty), inline },
             )
         }
         ParameterPassing::SharedBorrow | ParameterPassing::MutableBorrow => {
@@ -301,7 +309,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
     let mut members = Vec::new();
     let mut encode = Vec::new();
     let mut decode = Vec::new();
-    let mut has_copied_fields = false;
+    let mut copied = Vec::new();
     for (index, variant) in enumeration.variants.iter().enumerate() {
         let tag = Literal::i64_unsuffixed(index as i64);
         let case_name = format_ident!("{wire_name}_case_{index}");
@@ -349,14 +357,14 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
                     },
                 )
             } else {
-                has_copied_fields = true;
                 let ty = value_type(graph, module, ty)?;
+                copied.push(ty.clone());
                 (
                     quote! { <#ty as #nc::ComValue>::AbiRepr },
-                    quote! { Self::__nc_encode_copied(&#binding, __nc_budget)? },
+                    quote! { #nc::encode_inline(&#binding)? },
                     quote! {
                         // SAFETY: the validated tag selects this initialized copied field.
-                        unsafe { <#ty as #nc::ComValue>::decode_value(&__nc_payload.#field, __nc_budget) }?
+                        unsafe { #nc::decode_inline::<#ty>(&__nc_payload.#field) }?
                     },
                 )
             };
@@ -400,16 +408,22 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
         decode.push(quote! { #tag => { #read ::core::result::Result::Ok(#value) } });
     }
 
-    let encode_copied = has_copied_fields.then(|| {
+    // Preserve short circuiting without turning sibling fields into a deeply
+    // nested binary expression. A block label occupies a separate namespace,
+    // so a module constant cannot capture the proof after Rust is printed.
+    let proof = |capability: Ident| {
+        if copied.is_empty() {
+            return quote! { true };
+        }
         quote! {
-            /// The inline bound ensures the wire stays valid when its storage drops.
-            fn __nc_encode_copied<T: #nc::ComInlineValue>(value: &T, budget: &mut #nc::ValueBudget)
-                -> ::core::result::Result<T::AbiRepr, #nc::NcStatus>
-            {
-                value.encode_value(budget).map(|(wire, _storage)| wire)
+            '__nc_proof: {
+                #(if !<#copied as #nc::ComValue>::#capability { break '__nc_proof false; })*
+                true
             }
         }
-    });
+    };
+    let inline = proof(format_ident!("INLINE"));
+    let infallible = proof(format_ident!("INFALLIBLE_INLINE"));
     tagged.wire = quote! {
         #(#cases)*
         #[doc(hidden)] #[allow(non_camel_case_types)] #[repr(C)]
@@ -424,11 +438,16 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
         }
 
         impl #wire_name {
-            #encode_copied
+            /// Directional cases may also contain ordinary self-contained data.
+            #[doc(hidden)]
+            pub const __NC_INLINE: ::core::primitive::bool = #inline;
+            /// Every copied field can deliver all valid values without failure.
+            #[doc(hidden)]
+            pub const __NC_INFALLIBLE: ::core::primitive::bool = #infallible;
             /// Writes the active tag and its fields.
             #[doc(hidden)]
             pub fn __nc_encode #generic (__nc_value: #enum_path #generic) -> ::core::result::Result<Self, #nc::NcStatus> {
-                #nc::ValueBudget::default().value(|__nc_budget| { match __nc_value { #(#encode,)* } })
+                match __nc_value { #(#encode,)* }
             }
 
             /// Converts the active fields. An unknown tag reads no payload.
@@ -439,12 +458,10 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
             /// or transfers the single shared credit selected by the tag.
             #[doc(hidden)]
             pub unsafe fn __nc_decode #generic (self) -> ::core::result::Result<#enum_path #generic, #nc::NcStatus> {
-                #nc::ValueBudget::default().value(|__nc_budget| {
-                    match self.tag {
-                        #(#decode,)*
-                        _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG),
-                    }
-                })
+                match self.tag {
+                    #(#decode,)*
+                    _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG),
+                }
             }
         }
     };

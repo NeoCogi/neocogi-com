@@ -15,9 +15,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    79u8, 103u8, 124u8, 204u8, 251u8, 103u8, 214u8, 92u8, 226u8, 171u8, 61u8, 4u8, 181u8,
-    47u8, 174u8, 215u8, 41u8, 185u8, 162u8, 143u8, 201u8, 99u8, 18u8, 108u8, 176u8,
-    179u8, 254u8, 69u8, 249u8, 4u8, 215u8, 54u8,
+    120u8, 123u8, 0u8, 179u8, 98u8, 62u8, 234u8, 193u8, 117u8, 222u8, 209u8, 238u8, 68u8,
+    79u8, 206u8, 58u8, 4u8, 130u8, 238u8, 22u8, 186u8, 41u8, 225u8, 171u8, 33u8, 10u8,
+    85u8, 190u8, 177u8, 135u8, 115u8, 138u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -84,8 +84,13 @@ const _: () = {
         pub path_len: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
     }
     const _: () = {
-        fn __nc_require_inline<__NcInline: crate::ComInlineValue>() {}
-        fn __nc_inline_fields() {
+        const fn __nc_require_inline<__NcInline: crate::ComInlineValue>() {
+            ::core::assert!(
+                < __NcInline as crate ::ComValue > ::INLINE,
+                "a copied ABI field needs an allocation-free inline codec"
+            );
+        }
+        const fn __nc_inline_fields() {
             __nc_require_inline::<crate::NcStatus>();
             __nc_require_inline::<::core::primitive::u64>();
             __nc_require_inline::<::core::primitive::u32>();
@@ -93,6 +98,7 @@ const _: () = {
             __nc_require_inline::<::core::primitive::u64>();
             __nc_require_inline::<::core::primitive::u64>();
         }
+        __nc_inline_fields();
     };
     unsafe impl crate::ComValue for DiagnosticInfo {
         const BORROW_MATCHED_ABI_REPR: ::core::primitive::bool = {
@@ -179,20 +185,27 @@ const _: () = {
                 <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
             ],
         );
-        const MAX_COST: ::core::option::Option<crate::ValueCost> = crate::ValueCost::aggregate(
-            &[
-                <crate::NcStatus as crate::ComValue>::MAX_COST,
-                <::core::primitive::u64 as crate::ComValue>::MAX_COST,
-                <::core::primitive::u32 as crate::ComValue>::MAX_COST,
-                <::core::primitive::u32 as crate::ComValue>::MAX_COST,
-                <::core::primitive::u64 as crate::ComValue>::MAX_COST,
-                <::core::primitive::u64 as crate::ComValue>::MAX_COST,
-            ],
-        );
+        const INLINE: ::core::primitive::bool = true;
+        const INFALLIBLE_INLINE: ::core::primitive::bool = {
+            let mut __nc_layout_valid = true;
+            __nc_layout_valid = __nc_layout_valid
+                && <crate::NcStatus as crate::ComValue>::INFALLIBLE_INLINE;
+            __nc_layout_valid = __nc_layout_valid
+                && <::core::primitive::u64 as crate::ComValue>::INFALLIBLE_INLINE;
+            __nc_layout_valid = __nc_layout_valid
+                && <::core::primitive::u32 as crate::ComValue>::INFALLIBLE_INLINE;
+            __nc_layout_valid = __nc_layout_valid
+                && <::core::primitive::u32 as crate::ComValue>::INFALLIBLE_INLINE;
+            __nc_layout_valid = __nc_layout_valid
+                && <::core::primitive::u64 as crate::ComValue>::INFALLIBLE_INLINE;
+            __nc_layout_valid = __nc_layout_valid
+                && <::core::primitive::u64 as crate::ComValue>::INFALLIBLE_INLINE;
+            __nc_layout_valid
+        };
         type AbiRepr = __NcAbiRepr;
         type KeepAlive = ();
         /// Retains the storage required by every recursively converted child.
-        /// Keep the budgeted traversal shared; isolated small copies use prechecked conversion.
+        /// A bounded traversal shares accounting across all active fields.
         #[inline(never)]
         fn encode_value(
             &self,
@@ -341,7 +354,7 @@ const _: () = {
             }
         }
         /// Selects the valid alternative before decoding any application field.
-        /// A shared traversal avoids duplicating its budget handling into every buffer adapter.
+        /// A bounded traversal charges only the active fields.
         #[inline(never)]
         unsafe fn decode_value(
             __nc_wire: &<Self as crate::ComValue>::AbiRepr,
@@ -477,7 +490,7 @@ const _: () = {
                 }
             }
         }
-        /// Converts fields through their same validators after the resource preflight.
+        /// Converts inline or exactly accounted fields with the same validators.
         #[inline]
         unsafe fn encode_prechecked(
             &self,
@@ -546,7 +559,7 @@ const _: () = {
                 }
             }
         }
-        /// Checks tags and every field after the whole conversion was proved to fit.
+        /// Checks tags and selected fields for inline or exactly accounted conversions.
         #[inline]
         unsafe fn decode_prechecked(
             __nc_wire: &<Self as crate::ComValue>::AbiRepr,
@@ -593,11 +606,11 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"\xDD\xB0IA\"8rq\xF2\xFB\x86\x12\x98\xB2\xCD\x99\x88UD:\xB4\x14\"\xA4z#f\x1F6!7\xC6",
+            b"?\x9E\x0E\x0Ed$\xE7\xAA\xD5\xE3,\xB3\xD2\x8D\xCF\x98\0HY@[3\xFC\x87\xF0\x97`\xB1FUE\x99",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {
-        /// Checks a prepaid output element in place, visiting only active fields.
+        /// Checks an inline output element in place, visiting only active fields.
         unsafe fn validate_prechecked(
             __nc_wire: &<Self as crate::ComValue>::AbiRepr,
         ) -> ::core::result::Result<(), crate::NcStatus> {
@@ -721,11 +734,182 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        178u8, 147u8, 38u8, 89u8, 81u8, 223u8, 16u8, 97u8, 2u8, 176u8, 29u8, 13u8, 58u8,
-        251u8, 40u8, 53u8, 195u8, 159u8, 177u8, 119u8, 61u8, 6u8, 78u8, 231u8, 107u8,
-        111u8, 65u8, 120u8, 205u8, 52u8, 232u8, 86u8,
+        40u8, 81u8, 100u8, 33u8, 53u8, 20u8, 237u8, 238u8, 95u8, 242u8, 0u8, 203u8,
+        118u8, 244u8, 50u8, 172u8, 255u8, 34u8, 250u8, 220u8, 199u8, 117u8, 148u8, 155u8,
+        112u8, 20u8, 237u8, 169u8, 20u8, 117u8, 43u8, 125u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u16 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i16 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::f32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::f64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < crate ::NcStatus as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
 /// A mutable typed source; each value scope constructs one caller-owned value.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:49:11` (module `neocogi.com.serialization`).
 pub trait IDeserializer {
@@ -865,15 +1049,15 @@ pub struct IDeserializerVTable {
     /// IDL source: `neocogi/com/serialization/formats.ncidl:51:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::enter_value`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -882,21 +1066,24 @@ pub struct IDeserializerVTable {
     )]
     pub enter_value: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Validates complete consumption, including the children of a selected container.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::leave_value`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -905,21 +1092,24 @@ pub struct IDeserializerVTable {
     )]
     pub leave_value: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Reads a unit value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_unit`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -928,21 +1118,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_unit: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Acquires one validated bool value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_bool`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -951,23 +1144,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_bool: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::bool as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated u8 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u8`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -976,23 +1170,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_u8: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated u16 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u16`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u16 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1001,23 +1196,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_u16: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u16 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated u32 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u32`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1026,23 +1222,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_u32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated u64 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u64`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1051,23 +1248,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_u64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated i8 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i8`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: i8 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1076,23 +1274,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_i8: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::i8 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated i16 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i16`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: i16 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1101,23 +1300,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_i16: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::i16 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated i32 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i32`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: i32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1126,23 +1326,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_i32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::i32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated i64 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i64`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: i64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1151,23 +1352,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_i64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::i64 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated f32 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_f32`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: f32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1176,23 +1378,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_f32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::f32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Acquires one validated f64 value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_f64`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: f64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1201,23 +1404,24 @@ pub struct IDeserializerVTable {
     )]
     pub deserialize_f64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::f64 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Admits a complete UTF-8 string and reports its byte length before allocation.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::string_len`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1226,24 +1430,25 @@ pub struct IDeserializerVTable {
     )]
     pub string_len: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Copies exactly the admitted string into fresh caller-owned output.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::copy_string`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Zero the count before any fallible preparation and keep it zero on error. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1256,23 +1461,24 @@ pub struct IDeserializerVTable {
         __nc_arg_0_len: ::core::primitive::u64,
         __nc_arg_0_ptr: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_0_written: *mut ::core::primitive::u64,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Reads optional presence; a present child follows within this value scope.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::read_option`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1281,23 +1487,24 @@ pub struct IDeserializerVTable {
     )]
     pub read_option: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::bool as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Opens a record and rejects more than maximum fields.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::read_record`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `maximum` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -1308,23 +1515,24 @@ pub struct IDeserializerVTable {
     pub read_record: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Selects a named field in schema order; false means genuinely absent.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::field`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///The success payload is `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
@@ -1337,23 +1545,24 @@ pub struct IDeserializerVTable {
         __nc_arg_0_1_offset: ::core::primitive::u64,
         __nc_arg_0_1_len: ::core::primitive::u64,
         __nc_arg_0_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::bool as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Opens an ordered collection and reports its bounded element count.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::read_sequence`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1362,23 +1571,24 @@ pub struct IDeserializerVTable {
     )]
     pub read_sequence: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Opens a map and reports its bounded pair count.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::read_map`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1387,24 +1597,25 @@ pub struct IDeserializerVTable {
     )]
     pub read_map: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Tests one declared case by ordinal and name. A match selects its declared payload.
     /// A nonmatch leaves the payload unselected.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:94:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::variant_is`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
@@ -1421,24 +1632,25 @@ pub struct IDeserializerVTable {
         __nc_arg_1_len: ::core::primitive::u64,
         __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_2: <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::bool as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::fail`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
     ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
@@ -1453,21 +1665,24 @@ pub struct IDeserializerVTable {
         __nc_arg_1_0_offset: ::core::primitive::u64,
         __nc_arg_1_0_len: ::core::primitive::u64,
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Requires a complete root with no trailing input and closes the session.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::finish`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1476,8 +1691,11 @@ pub struct IDeserializerVTable {
     )]
     pub finish: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
 }
 unsafe impl crate::ComInterface for IDeserializerAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -1488,7 +1706,7 @@ unsafe impl crate::ComInterface for IDeserializerAbi {
             data4: [191u8, 77u8, 115u8, 178u8, 221u8, 193u8, 18u8, 230u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xD9\x0B`%\x82\xBF\xD7\xFC\x08@\x15;0\xC5\x95\x0E0j\x0B\x88~H\xBB^1\xC4\xF6?\xE1Cj\x8B",
+            b"\xC4\x85\xD7\xFB\xFFhvz_\r \xEF\x05\x97\"`\xB6?f\xD7\x0B\xBB%\\\xA2\x8Cx\xFD\xACM(\xED",
         ),
     );
     type VTable = IDeserializerVTable;
@@ -1518,74 +1736,66 @@ const _: () = {
         identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
         identity as __nc_arg_0_2, identity as __nc_arg_1, identity as __nc_arg_2,
         identity as __nc_arg_0_3, identity as __nc_arg_1_0, identity as __nc_this_0,
-        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
-        identity as __nc_ok, identity as __nc_error, identity as __nc_ok_0,
-        identity as __nc_error_0, identity as __nc_this_1, identity as __nc_status_1,
-        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
-        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
+        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
+        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
+        identity as __nc_this_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
+        identity as __nc_error_2, identity as __nc_this_2, identity as __nc_result_2,
         identity as __nc_out_2, identity as __nc_ok_3, identity as __nc_error_3,
         identity as __nc_ok_4, identity as __nc_error_4, identity as __nc_this_3,
-        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
-        identity as __nc_ok_5, identity as __nc_error_5, identity as __nc_ok_6,
-        identity as __nc_error_6, identity as __nc_this_4, identity as __nc_status_4,
-        identity as __nc_result_4, identity as __nc_out_4, identity as __nc_ok_7,
-        identity as __nc_error_7, identity as __nc_ok_8, identity as __nc_error_8,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
+        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_ok_5,
+        identity as __nc_error_5, identity as __nc_ok_6, identity as __nc_error_6,
+        identity as __nc_this_4, identity as __nc_result_4, identity as __nc_out_4,
+        identity as __nc_ok_7, identity as __nc_error_7, identity as __nc_ok_8,
+        identity as __nc_error_8, identity as __nc_this_5, identity as __nc_result_5,
         identity as __nc_out_5, identity as __nc_ok_9, identity as __nc_error_9,
         identity as __nc_ok_10, identity as __nc_error_10, identity as __nc_this_6,
-        identity as __nc_status_6, identity as __nc_result_6, identity as __nc_out_6,
-        identity as __nc_ok_11, identity as __nc_error_11, identity as __nc_ok_12,
-        identity as __nc_error_12, identity as __nc_this_7, identity as __nc_status_7,
-        identity as __nc_result_7, identity as __nc_out_7, identity as __nc_ok_13,
-        identity as __nc_error_13, identity as __nc_ok_14, identity as __nc_error_14,
-        identity as __nc_this_8, identity as __nc_status_8, identity as __nc_result_8,
+        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_ok_11,
+        identity as __nc_error_11, identity as __nc_ok_12, identity as __nc_error_12,
+        identity as __nc_this_7, identity as __nc_result_7, identity as __nc_out_7,
+        identity as __nc_ok_13, identity as __nc_error_13, identity as __nc_ok_14,
+        identity as __nc_error_14, identity as __nc_this_8, identity as __nc_result_8,
         identity as __nc_out_8, identity as __nc_ok_15, identity as __nc_error_15,
         identity as __nc_ok_16, identity as __nc_error_16, identity as __nc_this_9,
-        identity as __nc_status_9, identity as __nc_result_9, identity as __nc_out_9,
-        identity as __nc_ok_17, identity as __nc_error_17, identity as __nc_ok_18,
-        identity as __nc_error_18, identity as __nc_this_10, identity as __nc_status_10,
-        identity as __nc_result_10, identity as __nc_out_10, identity as __nc_ok_19,
-        identity as __nc_error_19, identity as __nc_ok_20, identity as __nc_error_20,
-        identity as __nc_this_11, identity as __nc_status_11, identity as __nc_result_11,
+        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_ok_17,
+        identity as __nc_error_17, identity as __nc_ok_18, identity as __nc_error_18,
+        identity as __nc_this_10, identity as __nc_result_10, identity as __nc_out_10,
+        identity as __nc_ok_19, identity as __nc_error_19, identity as __nc_ok_20,
+        identity as __nc_error_20, identity as __nc_this_11, identity as __nc_result_11,
         identity as __nc_out_11, identity as __nc_ok_21, identity as __nc_error_21,
         identity as __nc_ok_22, identity as __nc_error_22, identity as __nc_this_12,
-        identity as __nc_status_12, identity as __nc_result_12, identity as __nc_out_12,
-        identity as __nc_ok_23, identity as __nc_error_23, identity as __nc_ok_24,
-        identity as __nc_error_24, identity as __nc_this_13, identity as __nc_status_13,
-        identity as __nc_result_13, identity as __nc_out_13, identity as __nc_ok_25,
-        identity as __nc_error_25, identity as __nc_ok_26, identity as __nc_error_26,
-        identity as __nc_this_14, identity as __nc_status_14, identity as __nc_result_14,
+        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_ok_23,
+        identity as __nc_error_23, identity as __nc_ok_24, identity as __nc_error_24,
+        identity as __nc_this_13, identity as __nc_result_13, identity as __nc_out_13,
+        identity as __nc_ok_25, identity as __nc_error_25, identity as __nc_ok_26,
+        identity as __nc_error_26, identity as __nc_this_14, identity as __nc_result_14,
         identity as __nc_out_14, identity as __nc_ok_27, identity as __nc_error_27,
         identity as __nc_ok_28, identity as __nc_error_28, identity as __nc_this_15,
-        identity as __nc_status_15, identity as __nc_result_15, identity as __nc_out_15,
-        identity as __nc_ok_29, identity as __nc_error_29, identity as __nc_ok_30,
-        identity as __nc_error_30, identity as __nc_ok_31, identity as __nc_error_31,
-        identity as __nc_ok_32, identity as __nc_error_32, identity as __nc_this_16,
-        identity as __nc_status_16, identity as __nc_result_16, identity as __nc_out_16,
-        identity as __nc_ok_33, identity as __nc_error_33, identity as __nc_ok_34,
-        identity as __nc_error_34, identity as __nc_this_17, identity as __nc_status_17,
+        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_ok_29,
+        identity as __nc_error_29, identity as __nc_ok_30, identity as __nc_error_30,
+        identity as __nc_ok_31, identity as __nc_error_31, identity as __nc_ok_32,
+        identity as __nc_error_32, identity as __nc_this_16, identity as __nc_result_16,
+        identity as __nc_out_16, identity as __nc_ok_33, identity as __nc_error_33,
+        identity as __nc_ok_34, identity as __nc_error_34, identity as __nc_this_17,
         identity as __nc_result_17, identity as __nc_out_17, identity as __nc_ok_35,
         identity as __nc_error_35, identity as __nc_ok_36, identity as __nc_error_36,
         identity as __nc_ok_37, identity as __nc_error_37, identity as __nc_this_18,
-        identity as __nc_status_18, identity as __nc_result_18, identity as __nc_out_18,
-        identity as __nc_ok_38, identity as __nc_error_38, identity as __nc_ok_39,
-        identity as __nc_error_39, identity as __nc_ok_40, identity as __nc_error_40,
-        identity as __nc_this_19, identity as __nc_status_19, identity as __nc_result_19,
-        identity as __nc_out_19, identity as __nc_ok_41, identity as __nc_error_41,
-        identity as __nc_ok_42, identity as __nc_error_42, identity as __nc_this_20,
-        identity as __nc_status_20, identity as __nc_result_20, identity as __nc_out_20,
+        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_ok_38,
+        identity as __nc_error_38, identity as __nc_ok_39, identity as __nc_error_39,
+        identity as __nc_ok_40, identity as __nc_error_40, identity as __nc_this_19,
+        identity as __nc_result_19, identity as __nc_out_19, identity as __nc_ok_41,
+        identity as __nc_error_41, identity as __nc_ok_42, identity as __nc_error_42,
+        identity as __nc_this_20, identity as __nc_result_20, identity as __nc_out_20,
         identity as __nc_ok_43, identity as __nc_error_43, identity as __nc_ok_44,
-        identity as __nc_error_44, identity as __nc_this_21, identity as __nc_status_21,
-        identity as __nc_result_21, identity as __nc_out_21, identity as __nc_ok_45,
-        identity as __nc_error_45, identity as __nc_ok_46, identity as __nc_error_46,
-        identity as __nc_ok_47, identity as __nc_error_47, identity as __nc_ok_48,
-        identity as __nc_error_48, identity as __nc_ok_49, identity as __nc_error_49,
-        identity as __nc_this_22, identity as __nc_status_22, identity as __nc_result_22,
-        identity as __nc_out_22, identity as __nc_ok_50, identity as __nc_error_50,
-        identity as __nc_ok_51, identity as __nc_error_51, identity as __nc_ok_52,
-        identity as __nc_error_52, identity as __nc_ok_53, identity as __nc_error_53,
-        identity as __nc_this_23, identity as __nc_status_23, identity as __nc_result_23,
+        identity as __nc_error_44, identity as __nc_this_21, identity as __nc_result_21,
+        identity as __nc_out_21, identity as __nc_ok_45, identity as __nc_error_45,
+        identity as __nc_ok_46, identity as __nc_error_46, identity as __nc_ok_47,
+        identity as __nc_error_47, identity as __nc_ok_48, identity as __nc_error_48,
+        identity as __nc_ok_49, identity as __nc_error_49, identity as __nc_this_22,
+        identity as __nc_result_22, identity as __nc_out_22, identity as __nc_ok_50,
+        identity as __nc_error_50, identity as __nc_ok_51, identity as __nc_error_51,
+        identity as __nc_ok_52, identity as __nc_error_52, identity as __nc_ok_53,
+        identity as __nc_error_53, identity as __nc_this_23, identity as __nc_result_23,
         identity as __nc_out_23, identity as __nc_ok_54, identity as __nc_error_54,
         identity as __nc_ok_55, identity as __nc_error_55,
     };
@@ -1595,22 +1805,19 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::enter_value`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `()` from the ABI out slot.
         pub fn enter_value(&mut self) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .enter_value)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             {
                 let () = {
                     let __nc_result_0 = match unsafe {
@@ -1624,7 +1831,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
                         ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                         ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0);
+                            return crate::ComResult::Err(__nc_error_0.normalize_error());
                         }
                     }
                 };
@@ -1636,22 +1843,19 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::leave_value`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `()` from the ABI out slot.
         pub fn leave_value(&mut self) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .leave_value)(__nc_this_1.object, __nc_out_1.as_mut_ptr())
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             {
                 let () = {
                     let __nc_result_1 = match unsafe {
@@ -1665,7 +1869,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
                         ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                         ::core::result::Result::Err(__nc_error_2) => {
-                            return crate::ComResult::Err(__nc_error_2);
+                            return crate::ComResult::Err(__nc_error_2.normalize_error());
                         }
                     }
                 };
@@ -1677,22 +1881,19 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_unit`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `()` from the ABI out slot.
         pub fn deserialize_unit(&mut self) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
+            unsafe {
                 ((*__nc_this_2.vtable)
                     .deserialize_unit)(__nc_this_2.object, __nc_out_2.as_mut_ptr())
             };
-            if __nc_status_2.is_err() {
-                return crate::ComResult::Err(__nc_status_2);
-            }
             {
                 let () = {
                     let __nc_result_2 = match unsafe {
@@ -1706,7 +1907,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
                         ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
                         ::core::result::Result::Err(__nc_error_4) => {
-                            return crate::ComResult::Err(__nc_error_4);
+                            return crate::ComResult::Err(__nc_error_4.normalize_error());
                         }
                     }
                 };
@@ -1718,7 +1919,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_bool`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
@@ -1726,18 +1927,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
             let mut __nc_out_3 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::bool as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_3 = self.__nc_pointer.as_raw();
-            let __nc_status_3 = unsafe {
+            unsafe {
                 ((*__nc_this_3.vtable)
                     .deserialize_bool)(__nc_this_3.object, __nc_out_3.as_mut_ptr())
             };
-            if __nc_status_3.is_err() {
-                return crate::ComResult::Err(__nc_status_3);
-            }
             crate::ComResult::Ok({
                 let __nc_result_3 = match unsafe {
                     __nc_out_3.assume_init_ref().ok_ref()
@@ -1752,7 +1951,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
                     ::core::result::Result::Err(__nc_error_6) => {
-                        return crate::ComResult::Err(__nc_error_6);
+                        return crate::ComResult::Err(__nc_error_6.normalize_error());
                     }
                 }
             })
@@ -1762,7 +1961,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_u8`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u8` from the ABI out slot.
@@ -1770,18 +1969,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u8, crate::NcStatus> {
             let mut __nc_out_4 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_4 = self.__nc_pointer.as_raw();
-            let __nc_status_4 = unsafe {
+            unsafe {
                 ((*__nc_this_4.vtable)
                     .deserialize_u8)(__nc_this_4.object, __nc_out_4.as_mut_ptr())
             };
-            if __nc_status_4.is_err() {
-                return crate::ComResult::Err(__nc_status_4);
-            }
             crate::ComResult::Ok({
                 let __nc_result_4 = match unsafe {
                     __nc_out_4.assume_init_ref().ok_ref()
@@ -1796,7 +1993,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
                     ::core::result::Result::Err(__nc_error_8) => {
-                        return crate::ComResult::Err(__nc_error_8);
+                        return crate::ComResult::Err(__nc_error_8.normalize_error());
                     }
                 }
             })
@@ -1806,7 +2003,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_u16`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u16` from the ABI out slot.
@@ -1814,18 +2011,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u16, crate::NcStatus> {
             let mut __nc_out_5 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u16 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_5 = self.__nc_pointer.as_raw();
-            let __nc_status_5 = unsafe {
+            unsafe {
                 ((*__nc_this_5.vtable)
                     .deserialize_u16)(__nc_this_5.object, __nc_out_5.as_mut_ptr())
             };
-            if __nc_status_5.is_err() {
-                return crate::ComResult::Err(__nc_status_5);
-            }
             crate::ComResult::Ok({
                 let __nc_result_5 = match unsafe {
                     __nc_out_5.assume_init_ref().ok_ref()
@@ -1840,7 +2035,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_10) => __nc_ok_10,
                     ::core::result::Result::Err(__nc_error_10) => {
-                        return crate::ComResult::Err(__nc_error_10);
+                        return crate::ComResult::Err(__nc_error_10.normalize_error());
                     }
                 }
             })
@@ -1850,7 +2045,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_u32`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -1858,18 +2053,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_out_6 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_6 = self.__nc_pointer.as_raw();
-            let __nc_status_6 = unsafe {
+            unsafe {
                 ((*__nc_this_6.vtable)
                     .deserialize_u32)(__nc_this_6.object, __nc_out_6.as_mut_ptr())
             };
-            if __nc_status_6.is_err() {
-                return crate::ComResult::Err(__nc_status_6);
-            }
             crate::ComResult::Ok({
                 let __nc_result_6 = match unsafe {
                     __nc_out_6.assume_init_ref().ok_ref()
@@ -1884,7 +2077,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_12) => __nc_ok_12,
                     ::core::result::Result::Err(__nc_error_12) => {
-                        return crate::ComResult::Err(__nc_error_12);
+                        return crate::ComResult::Err(__nc_error_12.normalize_error());
                     }
                 }
             })
@@ -1894,7 +2087,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_u64`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
@@ -1902,18 +2095,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u64, crate::NcStatus> {
             let mut __nc_out_7 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_7 = self.__nc_pointer.as_raw();
-            let __nc_status_7 = unsafe {
+            unsafe {
                 ((*__nc_this_7.vtable)
                     .deserialize_u64)(__nc_this_7.object, __nc_out_7.as_mut_ptr())
             };
-            if __nc_status_7.is_err() {
-                return crate::ComResult::Err(__nc_status_7);
-            }
             crate::ComResult::Ok({
                 let __nc_result_7 = match unsafe {
                     __nc_out_7.assume_init_ref().ok_ref()
@@ -1928,7 +2119,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_14) => __nc_ok_14,
                     ::core::result::Result::Err(__nc_error_14) => {
-                        return crate::ComResult::Err(__nc_error_14);
+                        return crate::ComResult::Err(__nc_error_14.normalize_error());
                     }
                 }
             })
@@ -1938,7 +2129,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_i8`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: i8` from the ABI out slot.
@@ -1946,18 +2137,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::i8, crate::NcStatus> {
             let mut __nc_out_8 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::i8 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_8 = self.__nc_pointer.as_raw();
-            let __nc_status_8 = unsafe {
+            unsafe {
                 ((*__nc_this_8.vtable)
                     .deserialize_i8)(__nc_this_8.object, __nc_out_8.as_mut_ptr())
             };
-            if __nc_status_8.is_err() {
-                return crate::ComResult::Err(__nc_status_8);
-            }
             crate::ComResult::Ok({
                 let __nc_result_8 = match unsafe {
                     __nc_out_8.assume_init_ref().ok_ref()
@@ -1972,7 +2161,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_16) => __nc_ok_16,
                     ::core::result::Result::Err(__nc_error_16) => {
-                        return crate::ComResult::Err(__nc_error_16);
+                        return crate::ComResult::Err(__nc_error_16.normalize_error());
                     }
                 }
             })
@@ -1982,7 +2171,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_i16`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: i16` from the ABI out slot.
@@ -1990,18 +2179,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::i16, crate::NcStatus> {
             let mut __nc_out_9 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::i16 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_9 = self.__nc_pointer.as_raw();
-            let __nc_status_9 = unsafe {
+            unsafe {
                 ((*__nc_this_9.vtable)
                     .deserialize_i16)(__nc_this_9.object, __nc_out_9.as_mut_ptr())
             };
-            if __nc_status_9.is_err() {
-                return crate::ComResult::Err(__nc_status_9);
-            }
             crate::ComResult::Ok({
                 let __nc_result_9 = match unsafe {
                     __nc_out_9.assume_init_ref().ok_ref()
@@ -2016,7 +2203,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_18) => __nc_ok_18,
                     ::core::result::Result::Err(__nc_error_18) => {
-                        return crate::ComResult::Err(__nc_error_18);
+                        return crate::ComResult::Err(__nc_error_18.normalize_error());
                     }
                 }
             })
@@ -2026,7 +2213,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_i32`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: i32` from the ABI out slot.
@@ -2034,18 +2221,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::i32, crate::NcStatus> {
             let mut __nc_out_10 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::i32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_10 = self.__nc_pointer.as_raw();
-            let __nc_status_10 = unsafe {
+            unsafe {
                 ((*__nc_this_10.vtable)
                     .deserialize_i32)(__nc_this_10.object, __nc_out_10.as_mut_ptr())
             };
-            if __nc_status_10.is_err() {
-                return crate::ComResult::Err(__nc_status_10);
-            }
             crate::ComResult::Ok({
                 let __nc_result_10 = match unsafe {
                     __nc_out_10.assume_init_ref().ok_ref()
@@ -2060,7 +2245,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_20) => __nc_ok_20,
                     ::core::result::Result::Err(__nc_error_20) => {
-                        return crate::ComResult::Err(__nc_error_20);
+                        return crate::ComResult::Err(__nc_error_20.normalize_error());
                     }
                 }
             })
@@ -2070,7 +2255,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_i64`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: i64` from the ABI out slot.
@@ -2078,18 +2263,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::i64, crate::NcStatus> {
             let mut __nc_out_11 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::i64 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_11 = self.__nc_pointer.as_raw();
-            let __nc_status_11 = unsafe {
+            unsafe {
                 ((*__nc_this_11.vtable)
                     .deserialize_i64)(__nc_this_11.object, __nc_out_11.as_mut_ptr())
             };
-            if __nc_status_11.is_err() {
-                return crate::ComResult::Err(__nc_status_11);
-            }
             crate::ComResult::Ok({
                 let __nc_result_11 = match unsafe {
                     __nc_out_11.assume_init_ref().ok_ref()
@@ -2104,7 +2287,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_22) => __nc_ok_22,
                     ::core::result::Result::Err(__nc_error_22) => {
-                        return crate::ComResult::Err(__nc_error_22);
+                        return crate::ComResult::Err(__nc_error_22.normalize_error());
                     }
                 }
             })
@@ -2114,7 +2297,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_f32`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: f32` from the ABI out slot.
@@ -2122,18 +2305,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::f32, crate::NcStatus> {
             let mut __nc_out_12 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::f32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_12 = self.__nc_pointer.as_raw();
-            let __nc_status_12 = unsafe {
+            unsafe {
                 ((*__nc_this_12.vtable)
                     .deserialize_f32)(__nc_this_12.object, __nc_out_12.as_mut_ptr())
             };
-            if __nc_status_12.is_err() {
-                return crate::ComResult::Err(__nc_status_12);
-            }
             crate::ComResult::Ok({
                 let __nc_result_12 = match unsafe {
                     __nc_out_12.assume_init_ref().ok_ref()
@@ -2148,7 +2329,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_24) => __nc_ok_24,
                     ::core::result::Result::Err(__nc_error_24) => {
-                        return crate::ComResult::Err(__nc_error_24);
+                        return crate::ComResult::Err(__nc_error_24.normalize_error());
                     }
                 }
             })
@@ -2158,7 +2339,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::deserialize_f64`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: f64` from the ABI out slot.
@@ -2166,18 +2347,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::f64, crate::NcStatus> {
             let mut __nc_out_13 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::f64 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_13 = self.__nc_pointer.as_raw();
-            let __nc_status_13 = unsafe {
+            unsafe {
                 ((*__nc_this_13.vtable)
                     .deserialize_f64)(__nc_this_13.object, __nc_out_13.as_mut_ptr())
             };
-            if __nc_status_13.is_err() {
-                return crate::ComResult::Err(__nc_status_13);
-            }
             crate::ComResult::Ok({
                 let __nc_result_13 = match unsafe {
                     __nc_out_13.assume_init_ref().ok_ref()
@@ -2192,7 +2371,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_26) => __nc_ok_26,
                     ::core::result::Result::Err(__nc_error_26) => {
-                        return crate::ComResult::Err(__nc_error_26);
+                        return crate::ComResult::Err(__nc_error_26.normalize_error());
                     }
                 }
             })
@@ -2202,7 +2381,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::string_len`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -2210,18 +2389,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_out_14 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_14 = self.__nc_pointer.as_raw();
-            let __nc_status_14 = unsafe {
+            unsafe {
                 ((*__nc_this_14.vtable)
                     .string_len)(__nc_this_14.object, __nc_out_14.as_mut_ptr())
             };
-            if __nc_status_14.is_err() {
-                return crate::ComResult::Err(__nc_status_14);
-            }
             crate::ComResult::Ok({
                 let __nc_result_14 = match unsafe {
                     __nc_out_14.assume_init_ref().ok_ref()
@@ -2236,7 +2413,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_28) => __nc_ok_28,
                     ::core::result::Result::Err(__nc_error_28) => {
-                        return crate::ComResult::Err(__nc_error_28);
+                        return crate::ComResult::Err(__nc_error_28.normalize_error());
                     }
                 }
             })
@@ -2246,7 +2423,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::copy_string`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
@@ -2258,16 +2435,17 @@ const _: () = {
             let mut __nc_arg_0 = match __nc_arg_0.prepare() {
                 ::core::result::Result::Ok(__nc_ok_29) => __nc_ok_29,
                 ::core::result::Result::Err(__nc_error_29) => {
-                    return crate::ComResult::Err(__nc_error_29);
+                    return crate::ComResult::Err(__nc_error_29.normalize_error());
                 }
             };
             let mut __nc_out_15 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_15 = self.__nc_pointer.as_raw();
-            let __nc_status_15 = unsafe {
+            unsafe {
                 ((*__nc_this_15.vtable)
                     .copy_string)(
                     __nc_this_15.object,
@@ -2278,9 +2456,6 @@ const _: () = {
                     __nc_out_15.as_mut_ptr(),
                 )
             };
-            if __nc_status_15.is_err() {
-                return crate::ComResult::Err(__nc_status_15);
-            }
             let __nc_result_15 = crate::ComResult::Ok({
                 let __nc_result_15 = match unsafe {
                     __nc_out_15.assume_init_ref().ok_ref()
@@ -2295,14 +2470,14 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_32) => __nc_ok_32,
                     ::core::result::Result::Err(__nc_error_32) => {
-                        return crate::ComResult::Err(__nc_error_32);
+                        return crate::ComResult::Err(__nc_error_32.normalize_error());
                     }
                 }
             });
             let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_30) => __nc_ok_30,
                 ::core::result::Result::Err(__nc_error_30) => {
-                    return crate::ComResult::Err(__nc_error_30);
+                    return crate::ComResult::Err(__nc_error_30.normalize_error());
                 }
             };
             __nc_arg_0.publish();
@@ -2313,7 +2488,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::read_option`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
@@ -2321,18 +2496,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
             let mut __nc_out_16 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::bool as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_16 = self.__nc_pointer.as_raw();
-            let __nc_status_16 = unsafe {
+            unsafe {
                 ((*__nc_this_16.vtable)
                     .read_option)(__nc_this_16.object, __nc_out_16.as_mut_ptr())
             };
-            if __nc_status_16.is_err() {
-                return crate::ComResult::Err(__nc_status_16);
-            }
             crate::ComResult::Ok({
                 let __nc_result_16 = match unsafe {
                     __nc_out_16.assume_init_ref().ok_ref()
@@ -2347,7 +2520,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_34) => __nc_ok_34,
                     ::core::result::Result::Err(__nc_error_34) => {
-                        return crate::ComResult::Err(__nc_error_34);
+                        return crate::ComResult::Err(__nc_error_34.normalize_error());
                     }
                 }
             })
@@ -2357,7 +2530,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::read_record`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `maximum` is passed by value as `:: core :: primitive :: u32`.
         ///
@@ -2369,16 +2542,17 @@ const _: () = {
             let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
                 ::core::result::Result::Ok(__nc_ok_35) => __nc_ok_35,
                 ::core::result::Result::Err(__nc_error_35) => {
-                    return crate::ComResult::Err(__nc_error_35);
+                    return crate::ComResult::Err(__nc_error_35.normalize_error());
                 }
             };
             let mut __nc_out_17 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_17 = self.__nc_pointer.as_raw();
-            let __nc_status_17 = unsafe {
+            unsafe {
                 ((*__nc_this_17.vtable)
                     .read_record)(
                     __nc_this_17.object,
@@ -2386,9 +2560,6 @@ const _: () = {
                     __nc_out_17.as_mut_ptr(),
                 )
             };
-            if __nc_status_17.is_err() {
-                return crate::ComResult::Err(__nc_status_17);
-            }
             crate::ComResult::Ok({
                 let __nc_result_17 = match unsafe {
                     __nc_out_17.assume_init_ref().ok_ref()
@@ -2403,7 +2574,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_37) => __nc_ok_37,
                     ::core::result::Result::Err(__nc_error_37) => {
-                        return crate::ComResult::Err(__nc_error_37);
+                        return crate::ComResult::Err(__nc_error_37.normalize_error());
                     }
                 }
             })
@@ -2413,7 +2584,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::field`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -2425,16 +2596,17 @@ const _: () = {
             let __nc_arg_0_1 = match crate::EncodedInput::new(__nc_arg_0_1) {
                 ::core::result::Result::Ok(__nc_ok_38) => __nc_ok_38,
                 ::core::result::Result::Err(__nc_error_38) => {
-                    return crate::ComResult::Err(__nc_error_38);
+                    return crate::ComResult::Err(__nc_error_38.normalize_error());
                 }
             };
             let mut __nc_out_18 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::bool as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_18 = self.__nc_pointer.as_raw();
-            let __nc_status_18 = unsafe {
+            unsafe {
                 ((*__nc_this_18.vtable)
                     .field)(
                     __nc_this_18.object,
@@ -2444,9 +2616,6 @@ const _: () = {
                     __nc_out_18.as_mut_ptr(),
                 )
             };
-            if __nc_status_18.is_err() {
-                return crate::ComResult::Err(__nc_status_18);
-            }
             crate::ComResult::Ok({
                 let __nc_result_18 = match unsafe {
                     __nc_out_18.assume_init_ref().ok_ref()
@@ -2461,7 +2630,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_40) => __nc_ok_40,
                     ::core::result::Result::Err(__nc_error_40) => {
-                        return crate::ComResult::Err(__nc_error_40);
+                        return crate::ComResult::Err(__nc_error_40.normalize_error());
                     }
                 }
             })
@@ -2471,7 +2640,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::read_sequence`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -2479,18 +2648,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_out_19 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_19 = self.__nc_pointer.as_raw();
-            let __nc_status_19 = unsafe {
+            unsafe {
                 ((*__nc_this_19.vtable)
                     .read_sequence)(__nc_this_19.object, __nc_out_19.as_mut_ptr())
             };
-            if __nc_status_19.is_err() {
-                return crate::ComResult::Err(__nc_status_19);
-            }
             crate::ComResult::Ok({
                 let __nc_result_19 = match unsafe {
                     __nc_out_19.assume_init_ref().ok_ref()
@@ -2505,7 +2672,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_42) => __nc_ok_42,
                     ::core::result::Result::Err(__nc_error_42) => {
-                        return crate::ComResult::Err(__nc_error_42);
+                        return crate::ComResult::Err(__nc_error_42.normalize_error());
                     }
                 }
             })
@@ -2515,7 +2682,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::read_map`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -2523,18 +2690,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_out_20 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_20 = self.__nc_pointer.as_raw();
-            let __nc_status_20 = unsafe {
+            unsafe {
                 ((*__nc_this_20.vtable)
                     .read_map)(__nc_this_20.object, __nc_out_20.as_mut_ptr())
             };
-            if __nc_status_20.is_err() {
-                return crate::ComResult::Err(__nc_status_20);
-            }
             crate::ComResult::Ok({
                 let __nc_result_20 = match unsafe {
                     __nc_out_20.assume_init_ref().ok_ref()
@@ -2549,7 +2714,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_44) => __nc_ok_44,
                     ::core::result::Result::Err(__nc_error_44) => {
-                        return crate::ComResult::Err(__nc_error_44);
+                        return crate::ComResult::Err(__nc_error_44.normalize_error());
                     }
                 }
             })
@@ -2560,7 +2725,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::variant_is`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
@@ -2576,28 +2741,29 @@ const _: () = {
             let __nc_arg_0_2 = match crate::encode_inline(&__nc_arg_0_2) {
                 ::core::result::Result::Ok(__nc_ok_45) => __nc_ok_45,
                 ::core::result::Result::Err(__nc_error_45) => {
-                    return crate::ComResult::Err(__nc_error_45);
+                    return crate::ComResult::Err(__nc_error_45.normalize_error());
                 }
             };
             let __nc_arg_1 = match crate::EncodedInput::new(__nc_arg_1) {
                 ::core::result::Result::Ok(__nc_ok_46) => __nc_ok_46,
                 ::core::result::Result::Err(__nc_error_46) => {
-                    return crate::ComResult::Err(__nc_error_46);
+                    return crate::ComResult::Err(__nc_error_46.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
                 ::core::result::Result::Ok(__nc_ok_47) => __nc_ok_47,
                 ::core::result::Result::Err(__nc_error_47) => {
-                    return crate::ComResult::Err(__nc_error_47);
+                    return crate::ComResult::Err(__nc_error_47.normalize_error());
                 }
             };
             let mut __nc_out_21 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::bool as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_21 = self.__nc_pointer.as_raw();
-            let __nc_status_21 = unsafe {
+            unsafe {
                 ((*__nc_this_21.vtable)
                     .variant_is)(
                     __nc_this_21.object,
@@ -2609,9 +2775,6 @@ const _: () = {
                     __nc_out_21.as_mut_ptr(),
                 )
             };
-            if __nc_status_21.is_err() {
-                return crate::ComResult::Err(__nc_status_21);
-            }
             crate::ComResult::Ok({
                 let __nc_result_21 = match unsafe {
                     __nc_out_21.assume_init_ref().ok_ref()
@@ -2626,7 +2789,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_49) => __nc_ok_49,
                     ::core::result::Result::Err(__nc_error_49) => {
-                        return crate::ComResult::Err(__nc_error_49);
+                        return crate::ComResult::Err(__nc_error_49.normalize_error());
                     }
                 }
             })
@@ -2637,7 +2800,7 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::fail`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `status` is passed by value as `crate :: NcStatus`.
         ///- `message` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
@@ -2651,20 +2814,20 @@ const _: () = {
             let __nc_arg_0_3 = match crate::encode_inline(&__nc_arg_0_3) {
                 ::core::result::Result::Ok(__nc_ok_50) => __nc_ok_50,
                 ::core::result::Result::Err(__nc_error_50) => {
-                    return crate::ComResult::Err(__nc_error_50);
+                    return crate::ComResult::Err(__nc_error_50.normalize_error());
                 }
             };
             let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
                 ::core::result::Result::Ok(__nc_ok_51) => __nc_ok_51,
                 ::core::result::Result::Err(__nc_error_51) => {
-                    return crate::ComResult::Err(__nc_error_51);
+                    return crate::ComResult::Err(__nc_error_51.normalize_error());
                 }
             };
             let mut __nc_out_22 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_22 = self.__nc_pointer.as_raw();
-            let __nc_status_22 = unsafe {
+            unsafe {
                 ((*__nc_this_22.vtable)
                     .fail)(
                     __nc_this_22.object,
@@ -2675,9 +2838,6 @@ const _: () = {
                     __nc_out_22.as_mut_ptr(),
                 )
             };
-            if __nc_status_22.is_err() {
-                return crate::ComResult::Err(__nc_status_22);
-            }
             {
                 let () = {
                     let __nc_result_22 = match unsafe {
@@ -2691,7 +2851,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_22) } {
                         ::core::result::Result::Ok(__nc_ok_53) => __nc_ok_53,
                         ::core::result::Result::Err(__nc_error_53) => {
-                            return crate::ComResult::Err(__nc_error_53);
+                            return crate::ComResult::Err(
+                                __nc_error_53.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -2703,22 +2865,19 @@ const _: () = {
         ///
         ///Calls [`IDeserializer::finish`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `()` from the ABI out slot.
         pub fn finish(&mut self) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_23 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_23 = self.__nc_pointer.as_raw();
-            let __nc_status_23 = unsafe {
+            unsafe {
                 ((*__nc_this_23.vtable)
                     .finish)(__nc_this_23.object, __nc_out_23.as_mut_ptr())
             };
-            if __nc_status_23.is_err() {
-                return crate::ComResult::Err(__nc_status_23);
-            }
             {
                 let () = {
                     let __nc_result_23 = match unsafe {
@@ -2732,7 +2891,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_23) } {
                         ::core::result::Result::Ok(__nc_ok_55) => __nc_ok_55,
                         ::core::result::Result::Err(__nc_error_55) => {
-                            return crate::ComResult::Err(__nc_error_55);
+                            return crate::ComResult::Err(
+                                __nc_error_55.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -2751,11 +2912,37 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        0u8, 132u8, 61u8, 73u8, 184u8, 14u8, 197u8, 28u8, 2u8, 69u8, 148u8, 134u8, 113u8,
-        83u8, 59u8, 75u8, 182u8, 131u8, 249u8, 129u8, 232u8, 63u8, 226u8, 4u8, 34u8,
-        22u8, 47u8, 116u8, 214u8, 55u8, 232u8, 203u8,
+        158u8, 203u8, 239u8, 37u8, 183u8, 101u8, 50u8, 242u8, 152u8, 78u8, 186u8, 116u8,
+        137u8, 90u8, 131u8, 39u8, 42u8, 169u8, 210u8, 8u8, 43u8, 34u8, 173u8, 121u8,
+        97u8, 131u8, 191u8, 75u8, 63u8, 59u8, 220u8, 120u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < self::DiagnosticInfo as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
 /// Immutable first-failure details on an owning serializer/deserializer session.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:143:11` (module `neocogi.com.serialization`).
 pub trait ISerializationDiagnostics {
@@ -2791,15 +2978,15 @@ pub struct ISerializationDiagnosticsVTable {
     /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::metadata`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< self :: DiagnosticInfo as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2808,24 +2995,25 @@ pub struct ISerializationDiagnosticsVTable {
     )]
     pub metadata: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Copies the complete message to fresh output; short capacity writes no prefix.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_message`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Zero the count before any fallible preparation and keep it zero on error. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2838,24 +3026,25 @@ pub struct ISerializationDiagnosticsVTable {
         __nc_arg_0_len: ::core::primitive::u64,
         __nc_arg_0_ptr: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_0_written: *mut ::core::primitive::u64,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Copies the complete logical path, rooted at $, into fresh output.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_path`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Zero the count before any fallible preparation and keep it zero on error. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2868,10 +3057,11 @@ pub struct ISerializationDiagnosticsVTable {
         __nc_arg_0_0_len: ::core::primitive::u64,
         __nc_arg_0_0_ptr: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_0_0_written: *mut ::core::primitive::u64,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
 }
 unsafe impl crate::ComInterface for ISerializationDiagnosticsAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -2882,7 +3072,7 @@ unsafe impl crate::ComInterface for ISerializationDiagnosticsAbi {
             data4: [162u8, 217u8, 71u8, 39u8, 16u8, 184u8, 184u8, 223u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\x8D\x18\x97RE\xE3\xF2\x01\x1C\xF1\x1E\x89]\x1D\xED\x98\xAE\x03\x1CB\xC4\xDE/u\xFDL%\xCD\x85v\xA1k",
+            b"\tq'K~\xDA}\x9F/\xFF\x92\xB2\xC3-\xA0\xB1\xC1\x1E\x15\xEF\x882 T\x86\xC2Y\xC7YXV\xC2",
         ),
     );
     type VTable = ISerializationDiagnosticsVTable;
@@ -2915,13 +3105,12 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_this_0,
-        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
-        identity as __nc_ok, identity as __nc_error, identity as __nc_ok_0,
-        identity as __nc_error_0, identity as __nc_this_1, identity as __nc_status_1,
-        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
-        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
-        identity as __nc_ok_3, identity as __nc_error_3, identity as __nc_ok_4,
-        identity as __nc_error_4, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
+        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
+        identity as __nc_this_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
+        identity as __nc_error_2, identity as __nc_ok_3, identity as __nc_error_3,
+        identity as __nc_ok_4, identity as __nc_error_4, identity as __nc_this_2,
         identity as __nc_result_2, identity as __nc_out_2, identity as __nc_ok_5,
         identity as __nc_error_5, identity as __nc_ok_6, identity as __nc_error_6,
         identity as __nc_ok_7, identity as __nc_error_7, identity as __nc_ok_8,
@@ -2933,7 +3122,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationDiagnostics::metadata`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `self :: DiagnosticInfo` from the ABI out slot.
@@ -2941,16 +3130,16 @@ const _: () = {
             &self,
         ) -> crate::ComResult<self::DiagnosticInfo, crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<self::DiagnosticInfo as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<
+                    <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
+                >,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .metadata)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             crate::ComResult::Ok({
                 let __nc_result_0 = match unsafe {
                     __nc_out_0.assume_init_ref().ok_ref()
@@ -2965,7 +3154,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                     ::core::result::Result::Err(__nc_error_0) => {
-                        return crate::ComResult::Err(__nc_error_0);
+                        return crate::ComResult::Err(__nc_error_0.normalize_error());
                     }
                 }
             })
@@ -2975,7 +3164,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationDiagnostics::copy_message`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
@@ -2987,16 +3176,17 @@ const _: () = {
             let mut __nc_arg_0 = match __nc_arg_0.prepare() {
                 ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
                 ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1);
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .copy_message)(
                     __nc_this_1.object,
@@ -3007,9 +3197,6 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             let __nc_result_1 = crate::ComResult::Ok({
                 let __nc_result_1 = match unsafe {
                     __nc_out_1.assume_init_ref().ok_ref()
@@ -3024,14 +3211,14 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
                     ::core::result::Result::Err(__nc_error_4) => {
-                        return crate::ComResult::Err(__nc_error_4);
+                        return crate::ComResult::Err(__nc_error_4.normalize_error());
                     }
                 }
             });
             let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                 ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2);
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             __nc_arg_0.publish();
@@ -3042,7 +3229,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationDiagnostics::copy_path`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
@@ -3054,16 +3241,17 @@ const _: () = {
             let mut __nc_arg_0_0 = match __nc_arg_0_0.prepare() {
                 ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
                 ::core::result::Result::Err(__nc_error_5) => {
-                    return crate::ComResult::Err(__nc_error_5);
+                    return crate::ComResult::Err(__nc_error_5.normalize_error());
                 }
             };
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
+            unsafe {
                 ((*__nc_this_2.vtable)
                     .copy_path)(
                     __nc_this_2.object,
@@ -3074,9 +3262,6 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            if __nc_status_2.is_err() {
-                return crate::ComResult::Err(__nc_status_2);
-            }
             let __nc_result_2 = crate::ComResult::Ok({
                 let __nc_result_2 = match unsafe {
                     __nc_out_2.assume_init_ref().ok_ref()
@@ -3091,14 +3276,14 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
                     ::core::result::Result::Err(__nc_error_8) => {
-                        return crate::ComResult::Err(__nc_error_8);
+                        return crate::ComResult::Err(__nc_error_8.normalize_error());
                     }
                 }
             });
             let __nc_arg_0_0 = match unsafe { __nc_arg_0_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
                 ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6);
+                    return crate::ComResult::Err(__nc_error_6.normalize_error());
                 }
             };
             __nc_arg_0_0.publish();
@@ -3116,11 +3301,51 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        198u8, 38u8, 31u8, 174u8, 133u8, 221u8, 182u8, 123u8, 222u8, 26u8, 44u8, 203u8,
-        170u8, 252u8, 197u8, 109u8, 158u8, 186u8, 118u8, 213u8, 143u8, 67u8, 23u8, 63u8,
-        28u8, 83u8, 110u8, 136u8, 137u8, 242u8, 44u8, 68u8,
+        70u8, 102u8, 185u8, 237u8, 42u8, 181u8, 120u8, 221u8, 232u8, 254u8, 5u8, 38u8,
+        96u8, 205u8, 80u8, 77u8, 175u8, 198u8, 5u8, 165u8, 113u8, 94u8, 74u8, 36u8,
+        107u8, 252u8, 222u8, 234u8, 59u8, 129u8, 13u8, 174u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
 /// A format plugin's shared root; each document receives its own exclusive session.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:111:11` (module `neocogi.com.serialization`).
 pub trait ISerializationFormat {
@@ -3160,15 +3385,15 @@ pub struct ISerializationFormatVTable {
     /// IDL source: `neocogi/com/serialization/formats.ncidl:113:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationFormat::create_serializer`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `max_depth` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
@@ -3185,21 +3410,24 @@ pub struct ISerializationFormatVTable {
         __nc_arg_1: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         __nc_arg_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         __nc_arg_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<crate::ComBox<self::ISerializerAbi>>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            crate::ComBox<self::ISerializerAbi>,
+            crate::NcStatus,
+        >,
+    ),
     /// Copies the complete borrowed document into a new bounded source session.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationFormat::create_deserializer`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
@@ -3220,8 +3448,11 @@ pub struct ISerializationFormatVTable {
         __nc_arg_2_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         __nc_arg_3_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         __nc_arg_4: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<crate::ComBox<self::IDeserializerAbi>>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            crate::ComBox<self::IDeserializerAbi>,
+            crate::NcStatus,
+        >,
+    ),
 }
 unsafe impl crate::ComInterface for ISerializationFormatAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -3232,7 +3463,7 @@ unsafe impl crate::ComInterface for ISerializationFormatAbi {
             data4: [151u8, 222u8, 148u8, 217u8, 21u8, 175u8, 146u8, 255u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\x05\x9C\xBA\xD0{@\xFA\xC2\xCB\xFC\xB2\xCF1A\xF7\x93\x12\x16\x80\x84'\x9A\x840\xB7L\xC0\xA2\x95 nv",
+            b"-\x90\x19\xCFB\xD7\xF5\x88\xC9\xA4\xE8)g\xEB\xDF\x06\x0C\x9B\xA6\x95\x0F%~\xE9H\x12\x17s=\xD7\x96\x7F",
         ),
     );
     type VTable = ISerializationFormatVTable;
@@ -3266,16 +3497,15 @@ const _: () = {
         identity as __nc_arg_0, identity as __nc_arg_1, identity as __nc_arg_2,
         identity as __nc_arg_3, identity as __nc_arg_0_0, identity as __nc_arg_1_0,
         identity as __nc_arg_2_0, identity as __nc_arg_3_0, identity as __nc_arg_4,
-        identity as __nc_this_0, identity as __nc_status_0, identity as __nc_out_0,
-        identity as __nc_ok, identity as __nc_error, identity as __nc_ok_0,
-        identity as __nc_error_0, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_ok_3,
-        identity as __nc_error_3, identity as __nc_this_1, identity as __nc_status_1,
-        identity as __nc_out_1, identity as __nc_ok_4, identity as __nc_error_4,
-        identity as __nc_ok_5, identity as __nc_error_5, identity as __nc_ok_6,
-        identity as __nc_error_6, identity as __nc_ok_7, identity as __nc_error_7,
-        identity as __nc_ok_8, identity as __nc_error_8, identity as __nc_ok_9,
-        identity as __nc_error_9,
+        identity as __nc_this_0, identity as __nc_out_0, identity as __nc_ok,
+        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
+        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
+        identity as __nc_error_2, identity as __nc_ok_3, identity as __nc_error_3,
+        identity as __nc_this_1, identity as __nc_out_1, identity as __nc_ok_4,
+        identity as __nc_error_4, identity as __nc_ok_5, identity as __nc_error_5,
+        identity as __nc_ok_6, identity as __nc_error_6, identity as __nc_ok_7,
+        identity as __nc_error_7, identity as __nc_ok_8, identity as __nc_error_8,
+        identity as __nc_ok_9, identity as __nc_error_9,
     };
     impl ISerializationFormatWrapper {
         /// Creates a bounded serializer with format-owned output storage.
@@ -3283,7 +3513,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationFormat::create_serializer`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `max_bytes` is passed by value as `:: core :: primitive :: u64`.
         ///- `max_elements` is passed by value as `:: core :: primitive :: u32`.
@@ -3301,32 +3531,32 @@ const _: () = {
             let __nc_arg_0 = match crate::encode_inline(&__nc_arg_0) {
                 ::core::result::Result::Ok(__nc_ok) => __nc_ok,
                 ::core::result::Result::Err(__nc_error) => {
-                    return crate::ComResult::Err(__nc_error);
+                    return crate::ComResult::Err(__nc_error.normalize_error());
                 }
             };
             let __nc_arg_1 = match crate::encode_inline(&__nc_arg_1) {
                 ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                 ::core::result::Result::Err(__nc_error_0) => {
-                    return crate::ComResult::Err(__nc_error_0);
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
                 ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
                 ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1);
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let __nc_arg_3 = match crate::encode_inline(&__nc_arg_3) {
                 ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                 ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2);
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<crate::ComBox<self::ISerializerAbi>>,
+                crate::ValueResult<crate::ComBox<self::ISerializerAbi>, crate::NcStatus>,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .create_serializer)(
                     __nc_this_0.object,
@@ -3337,9 +3567,6 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             crate::ComResult::Ok(
                 match unsafe { __nc_out_0.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
@@ -3354,7 +3581,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationFormat::create_deserializer`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `input` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///- `max_bytes` is passed by value as `:: core :: primitive :: u64`.
@@ -3374,38 +3601,41 @@ const _: () = {
             let __nc_arg_0_0 = match crate::EncodedInput::new(__nc_arg_0_0) {
                 ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
                 ::core::result::Result::Err(__nc_error_4) => {
-                    return crate::ComResult::Err(__nc_error_4);
+                    return crate::ComResult::Err(__nc_error_4.normalize_error());
                 }
             };
             let __nc_arg_1_0 = match crate::encode_inline(&__nc_arg_1_0) {
                 ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
                 ::core::result::Result::Err(__nc_error_5) => {
-                    return crate::ComResult::Err(__nc_error_5);
+                    return crate::ComResult::Err(__nc_error_5.normalize_error());
                 }
             };
             let __nc_arg_2_0 = match crate::encode_inline(&__nc_arg_2_0) {
                 ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
                 ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6);
+                    return crate::ComResult::Err(__nc_error_6.normalize_error());
                 }
             };
             let __nc_arg_3_0 = match crate::encode_inline(&__nc_arg_3_0) {
                 ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
                 ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7);
+                    return crate::ComResult::Err(__nc_error_7.normalize_error());
                 }
             };
             let __nc_arg_4 = match crate::encode_inline(&__nc_arg_4) {
                 ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
                 ::core::result::Result::Err(__nc_error_8) => {
-                    return crate::ComResult::Err(__nc_error_8);
+                    return crate::ComResult::Err(__nc_error_8.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<crate::ComBox<self::IDeserializerAbi>>,
+                crate::ValueResult<
+                    crate::ComBox<self::IDeserializerAbi>,
+                    crate::NcStatus,
+                >,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .create_deserializer)(
                     __nc_this_1.object,
@@ -3419,9 +3649,6 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             crate::ComResult::Ok(
                 match unsafe { __nc_out_1.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
@@ -3443,11 +3670,27 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        97u8, 124u8, 56u8, 211u8, 7u8, 193u8, 114u8, 172u8, 165u8, 33u8, 129u8, 11u8,
-        240u8, 124u8, 63u8, 169u8, 254u8, 70u8, 70u8, 163u8, 180u8, 117u8, 56u8, 93u8,
-        202u8, 110u8, 54u8, 170u8, 176u8, 45u8, 19u8, 188u8,
+        215u8, 180u8, 227u8, 133u8, 86u8, 173u8, 114u8, 16u8, 166u8, 19u8, 38u8, 226u8,
+        81u8, 132u8, 19u8, 140u8, 177u8, 151u8, 221u8, 8u8, 253u8, 3u8, 205u8, 129u8,
+        129u8, 30u8, 139u8, 70u8, 39u8, 117u8, 215u8, 222u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
 /// Byte output of a completed serializer, independent of its document format.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:103:11` (module `neocogi.com.serialization`).
 pub trait ISerializationOutput {
@@ -3477,15 +3720,15 @@ pub struct ISerializationOutputVTable {
     /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationOutput::byte_len`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -3494,24 +3737,25 @@ pub struct ISerializationOutputVTable {
     )]
     pub byte_len: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Copies the complete document; insufficient capacity publishes no prefix.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationOutput::copy_to`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Zero the count before any fallible preparation and keep it zero on error. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents.
     ///
     ///The success payload is `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -3524,10 +3768,11 @@ pub struct ISerializationOutputVTable {
         __nc_arg_0_len: ::core::primitive::u64,
         __nc_arg_0_ptr: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_0_written: *mut ::core::primitive::u64,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
 }
 unsafe impl crate::ComInterface for ISerializationOutputAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -3538,7 +3783,7 @@ unsafe impl crate::ComInterface for ISerializationOutputAbi {
             data4: [188u8, 180u8, 231u8, 2u8, 75u8, 94u8, 81u8, 217u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xBA\xDFe\x81\0X\xE3!s\x98g\xF7\xDD\xEE@\x9B\xFD\x97\x87?E\xE5\xE8\xCD\x1Fx\xA9\x11z\xE7s\xB9",
+            b"W\xB9\xF9\xE9\x80\x7F\xEA\xE0\x1C\xFBFi\x18,\xA3\xC6\xF2\xE9\x98\xF6q\xF1\xEC\x0Ffu\xE8e\x8F\x9E\xA8\xFC",
         ),
     );
     type VTable = ISerializationOutputVTable;
@@ -3569,13 +3814,13 @@ unsafe impl crate::ComRustInterface for ISerializationOutputAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
-        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_ok_3,
-        identity as __nc_error_3, identity as __nc_ok_4, identity as __nc_error_4,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
+        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
+        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
+        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
+        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
+        identity as __nc_ok_3, identity as __nc_error_3, identity as __nc_ok_4,
+        identity as __nc_error_4,
     };
     impl ISerializationOutputWrapper {
         /// Reports the complete document length after successful finish.
@@ -3583,7 +3828,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationOutput::byte_len`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
@@ -3591,18 +3836,16 @@ const _: () = {
             &self,
         ) -> crate::ComResult<::core::primitive::u64, crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .byte_len)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             crate::ComResult::Ok({
                 let __nc_result_0 = match unsafe {
                     __nc_out_0.assume_init_ref().ok_ref()
@@ -3617,7 +3860,7 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                     ::core::result::Result::Err(__nc_error_0) => {
-                        return crate::ComResult::Err(__nc_error_0);
+                        return crate::ComResult::Err(__nc_error_0.normalize_error());
                     }
                 }
             })
@@ -3627,7 +3870,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationOutput::copy_to`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
@@ -3639,16 +3882,17 @@ const _: () = {
             let mut __nc_arg_0 = match __nc_arg_0.prepare() {
                 ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
                 ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1);
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .copy_to)(
                     __nc_this_1.object,
@@ -3659,9 +3903,6 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             let __nc_result_1 = crate::ComResult::Ok({
                 let __nc_result_1 = match unsafe {
                     __nc_out_1.assume_init_ref().ok_ref()
@@ -3676,14 +3917,14 @@ const _: () = {
                 } {
                     ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
                     ::core::result::Result::Err(__nc_error_4) => {
-                        return crate::ComResult::Err(__nc_error_4);
+                        return crate::ComResult::Err(__nc_error_4.normalize_error());
                     }
                 }
             });
             let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
                 ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                 ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2);
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             __nc_arg_0.publish();
@@ -3701,11 +3942,17 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        8u8, 159u8, 18u8, 23u8, 107u8, 207u8, 199u8, 253u8, 48u8, 28u8, 185u8, 118u8,
-        3u8, 10u8, 149u8, 118u8, 51u8, 30u8, 238u8, 149u8, 241u8, 51u8, 146u8, 183u8,
-        56u8, 175u8, 206u8, 0u8, 125u8, 63u8, 161u8, 217u8,
+        164u8, 77u8, 77u8, 99u8, 78u8, 176u8, 88u8, 27u8, 123u8, 3u8, 0u8, 154u8, 246u8,
+        6u8, 38u8, 201u8, 42u8, 237u8, 194u8, 109u8, 36u8, 51u8, 183u8, 175u8, 223u8,
+        23u8, 144u8, 44u8, 71u8, 25u8, 72u8, 143u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+};
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:119:11` (module `neocogi.com.serialization`).
 pub trait ISerializationPlugin {
@@ -3737,15 +3984,15 @@ pub struct ISerializationPluginVTable {
     /// IDL source: `neocogi/com/serialization/formats.ncidl:121:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationPlugin::default_format`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `crate :: NcRawSharedOwner < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
@@ -3754,23 +4001,24 @@ pub struct ISerializationPluginVTable {
     )]
     pub default_format: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
     /// Selects ncb or json. Disabled and unknown names return NC_E_NOINTERFACE.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:123:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationPlugin::format`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///The success payload is `crate :: NcRawSharedOwner < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
@@ -3783,10 +4031,11 @@ pub struct ISerializationPluginVTable {
         __nc_arg_0_offset: ::core::primitive::u64,
         __nc_arg_0_len: ::core::primitive::u64,
         __nc_arg_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
 }
 unsafe impl crate::ComInterface for ISerializationPluginAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -3797,7 +4046,7 @@ unsafe impl crate::ComInterface for ISerializationPluginAbi {
             data4: [151u8, 196u8, 39u8, 112u8, 37u8, 75u8, 55u8, 139u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xEF\xB8\xA0\"F\xFD\xED[~S\xC68\xD4\x079\xE1\\J\x89\xBC\xD5/\x0E$\xC1\x89g\xC9\xC3\n\xB3\xD7",
+            b"\x97=\xD6]\xCE\xCC\x0F\xCCQ\x1EV\xA2[P\x06\xAF[\xDA\xB1xE\x1B\xFB\xF7\xD4]\xAFLh_\x1D\x92",
         ),
     );
     type VTable = ISerializationPluginVTable;
@@ -3828,13 +4077,12 @@ unsafe impl crate::ComRustInterface for ISerializationPluginAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
-        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_ok_3,
-        identity as __nc_error_3,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
+        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
+        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
+        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
+        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
+        identity as __nc_ok_3, identity as __nc_error_3,
     };
     impl ISerializationPluginWrapper {
         /// Returns the unconditional default NCB format factory.
@@ -3842,7 +4090,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationPlugin::default_format`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
@@ -3853,18 +4101,16 @@ const _: () = {
             crate::NcStatus,
         > {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .default_format)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             crate::ComResult::Ok({
                 let __nc_result_0 = match unsafe { __nc_out_0.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok) => __nc_ok,
@@ -3875,7 +4121,7 @@ const _: () = {
                 match unsafe { crate::ComArc::try_from_raw(__nc_result_0) } {
                     ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                     ::core::result::Result::Err(__nc_error_0) => {
-                        return crate::ComResult::Err(__nc_error_0);
+                        return crate::ComResult::Err(__nc_error_0.normalize_error());
                     }
                 }
             })
@@ -3885,7 +4131,7 @@ const _: () = {
         ///
         ///Calls [`ISerializationPlugin::format`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -3900,16 +4146,17 @@ const _: () = {
             let __nc_arg_0 = match crate::EncodedInput::new(__nc_arg_0) {
                 ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
                 ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1);
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .format)(
                     __nc_this_1.object,
@@ -3919,9 +4166,6 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             crate::ComResult::Ok({
                 let __nc_result_1 = match unsafe { __nc_out_1.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
@@ -3932,7 +4176,7 @@ const _: () = {
                 match unsafe { crate::ComArc::try_from_raw(__nc_result_1) } {
                     ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
                     ::core::result::Result::Err(__nc_error_3) => {
-                        return crate::ComResult::Err(__nc_error_3);
+                        return crate::ComResult::Err(__nc_error_3.normalize_error());
                     }
                 }
             })
@@ -3949,11 +4193,204 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        22u8, 247u8, 227u8, 255u8, 62u8, 191u8, 10u8, 18u8, 119u8, 230u8, 206u8, 170u8,
-        78u8, 235u8, 134u8, 123u8, 12u8, 68u8, 231u8, 238u8, 74u8, 134u8, 110u8, 219u8,
-        136u8, 247u8, 37u8, 124u8, 105u8, 101u8, 123u8, 142u8,
+        45u8, 36u8, 254u8, 102u8, 204u8, 127u8, 149u8, 183u8, 248u8, 30u8, 206u8, 146u8,
+        116u8, 222u8, 145u8, 97u8, 238u8, 217u8, 47u8, 197u8, 180u8, 122u8, 183u8, 25u8,
+        12u8, 227u8, 157u8, 144u8, 233u8, 104u8, 129u8, 44u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u16 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i16 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::i64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::f32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::f64 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::bool as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < crate ::NcStatus as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
+        "matched ABI requires an inline codec"
+    );
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
 /// A mutable format session. Failures poison it; finish commits one complete document.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:2:11` (module `neocogi.com.serialization`).
 pub trait ISerializer {
@@ -4097,15 +4534,15 @@ pub struct ISerializerVTable {
     /// IDL source: `neocogi/com/serialization/formats.ncidl:4:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_unit`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4114,21 +4551,24 @@ pub struct ISerializerVTable {
     )]
     pub serialize_unit: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a bool value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:6:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_bool`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4139,21 +4579,24 @@ pub struct ISerializerVTable {
     pub serialize_bool: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a u8 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:8:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_u8`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u8`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4164,21 +4607,24 @@ pub struct ISerializerVTable {
     pub serialize_u8: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_0: <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a u16 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:10:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_u16`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: u16 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u16`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4189,21 +4635,24 @@ pub struct ISerializerVTable {
     pub serialize_u16: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_1: <::core::primitive::u16 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a u32 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:12:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_u32`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4214,21 +4663,24 @@ pub struct ISerializerVTable {
     pub serialize_u32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a u64 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:14:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_u64`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4239,21 +4691,24 @@ pub struct ISerializerVTable {
     pub serialize_u64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a i8 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:16:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_i8`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: i8 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i8`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4264,21 +4719,24 @@ pub struct ISerializerVTable {
     pub serialize_i8: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_4: <::core::primitive::i8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a i16 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:18:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_i16`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: i16 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i16`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4289,21 +4747,24 @@ pub struct ISerializerVTable {
     pub serialize_i16: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_5: <::core::primitive::i16 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a i32 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:20:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_i32`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: i32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4314,21 +4775,24 @@ pub struct ISerializerVTable {
     pub serialize_i32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_6: <::core::primitive::i32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a i64 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:22:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_i64`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: i64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i64`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4339,21 +4803,24 @@ pub struct ISerializerVTable {
     pub serialize_i64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_7: <::core::primitive::i64 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a f32 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:24:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_f32`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: f32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: f32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4364,21 +4831,24 @@ pub struct ISerializerVTable {
     pub serialize_f32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_8: <::core::primitive::f32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a f64 value with its declared width.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:26:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_f64`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `< :: core :: primitive :: f64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: f64`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4389,21 +4859,24 @@ pub struct ISerializerVTable {
     pub serialize_f64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_9: <::core::primitive::f64 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Copies one UTF-8 string during this call.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:28:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::serialize_string`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `value` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4416,21 +4889,24 @@ pub struct ISerializerVTable {
         __nc_arg_0_10_offset: ::core::primitive::u64,
         __nc_arg_0_10_len: ::core::primitive::u64,
         __nc_arg_0_10_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Opens optional presence; the present child completes the option.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::write_option`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `present` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4441,21 +4917,24 @@ pub struct ISerializerVTable {
     pub write_option: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_11: <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Opens a named record containing exactly fields members.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::write_record`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `fields` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4466,21 +4945,24 @@ pub struct ISerializerVTable {
     pub write_record: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Selects the next named field before writing its typed value.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::field`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4493,21 +4975,24 @@ pub struct ISerializerVTable {
         __nc_arg_0_13_offset: ::core::primitive::u64,
         __nc_arg_0_13_len: ::core::primitive::u64,
         __nc_arg_0_13_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::write_sequence`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `length` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4518,21 +5003,24 @@ pub struct ISerializerVTable {
     pub write_sequence: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Opens a map; keys and values alternate for exactly pairs entries.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::write_map`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `pairs` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4543,21 +5031,24 @@ pub struct ISerializerVTable {
     pub write_map: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a case identified by ordinal and name. A present payload completes the case.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::write_variant`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
@@ -4574,22 +5065,25 @@ pub struct ISerializerVTable {
         __nc_arg_1_len: ::core::primitive::u64,
         __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_2: <::core::primitive::bool as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:43:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::fail`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
     ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
@@ -4604,21 +5098,24 @@ pub struct ISerializerVTable {
         __nc_arg_1_0_offset: ::core::primitive::u64,
         __nc_arg_1_0_len: ::core::primitive::u64,
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Commits a complete document; repeated finish and further writes fail.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::finish`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4627,8 +5124,11 @@ pub struct ISerializerVTable {
     )]
     pub finish: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
 }
 unsafe impl crate::ComInterface for ISerializerAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -4639,7 +5139,7 @@ unsafe impl crate::ComInterface for ISerializerAbi {
             data4: [170u8, 83u8, 45u8, 140u8, 69u8, 140u8, 91u8, 193u8],
         },
         crate::NcAbiDigest::from_static(
-            b"$\xE5\xF7\xAA\xAE\xEB\xF3\xD3j5\x9F\x10\xFB\xDB\xB2\xEB\x99\xE4#\xB2\xFCf\x18|\xF4v\x90\xF0\xEF\xA7~J",
+            b"J\xFB\xB0\x03%\xF5C\x9A\x98CJ\x89\x05\x91\x0F>{\x93\xF7v\x14\xC7A/\x81\xAC\xF2\x0B\xEB\xC7\xADa",
         ),
     );
     type VTable = ISerializerVTable;
@@ -4673,75 +5173,68 @@ const _: () = {
         identity as __nc_arg_0_11, identity as __nc_arg_0_12, identity as __nc_arg_0_13,
         identity as __nc_arg_0_14, identity as __nc_arg_0_15, identity as __nc_arg_0_16,
         identity as __nc_arg_1, identity as __nc_arg_2, identity as __nc_arg_0_17,
-        identity as __nc_arg_1_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
-        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_ok_3,
-        identity as __nc_error_3, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_arg_1_0, identity as __nc_this_0, identity as __nc_result_0,
+        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
+        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
+        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
+        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
+        identity as __nc_ok_3, identity as __nc_error_3, identity as __nc_this_2,
         identity as __nc_result_2, identity as __nc_out_2, identity as __nc_ok_4,
         identity as __nc_error_4, identity as __nc_ok_5, identity as __nc_error_5,
         identity as __nc_ok_6, identity as __nc_error_6, identity as __nc_this_3,
-        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
-        identity as __nc_ok_7, identity as __nc_error_7, identity as __nc_ok_8,
-        identity as __nc_error_8, identity as __nc_ok_9, identity as __nc_error_9,
-        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
-        identity as __nc_out_4, identity as __nc_ok_10, identity as __nc_error_10,
-        identity as __nc_ok_11, identity as __nc_error_11, identity as __nc_ok_12,
-        identity as __nc_error_12, identity as __nc_this_5, identity as __nc_status_5,
+        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_ok_7,
+        identity as __nc_error_7, identity as __nc_ok_8, identity as __nc_error_8,
+        identity as __nc_ok_9, identity as __nc_error_9, identity as __nc_this_4,
+        identity as __nc_result_4, identity as __nc_out_4, identity as __nc_ok_10,
+        identity as __nc_error_10, identity as __nc_ok_11, identity as __nc_error_11,
+        identity as __nc_ok_12, identity as __nc_error_12, identity as __nc_this_5,
         identity as __nc_result_5, identity as __nc_out_5, identity as __nc_ok_13,
         identity as __nc_error_13, identity as __nc_ok_14, identity as __nc_error_14,
         identity as __nc_ok_15, identity as __nc_error_15, identity as __nc_this_6,
-        identity as __nc_status_6, identity as __nc_result_6, identity as __nc_out_6,
-        identity as __nc_ok_16, identity as __nc_error_16, identity as __nc_ok_17,
-        identity as __nc_error_17, identity as __nc_ok_18, identity as __nc_error_18,
-        identity as __nc_this_7, identity as __nc_status_7, identity as __nc_result_7,
-        identity as __nc_out_7, identity as __nc_ok_19, identity as __nc_error_19,
-        identity as __nc_ok_20, identity as __nc_error_20, identity as __nc_ok_21,
-        identity as __nc_error_21, identity as __nc_this_8, identity as __nc_status_8,
+        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_ok_16,
+        identity as __nc_error_16, identity as __nc_ok_17, identity as __nc_error_17,
+        identity as __nc_ok_18, identity as __nc_error_18, identity as __nc_this_7,
+        identity as __nc_result_7, identity as __nc_out_7, identity as __nc_ok_19,
+        identity as __nc_error_19, identity as __nc_ok_20, identity as __nc_error_20,
+        identity as __nc_ok_21, identity as __nc_error_21, identity as __nc_this_8,
         identity as __nc_result_8, identity as __nc_out_8, identity as __nc_ok_22,
         identity as __nc_error_22, identity as __nc_ok_23, identity as __nc_error_23,
         identity as __nc_ok_24, identity as __nc_error_24, identity as __nc_this_9,
-        identity as __nc_status_9, identity as __nc_result_9, identity as __nc_out_9,
-        identity as __nc_ok_25, identity as __nc_error_25, identity as __nc_ok_26,
-        identity as __nc_error_26, identity as __nc_ok_27, identity as __nc_error_27,
-        identity as __nc_this_10, identity as __nc_status_10, identity as __nc_result_10,
-        identity as __nc_out_10, identity as __nc_ok_28, identity as __nc_error_28,
-        identity as __nc_ok_29, identity as __nc_error_29, identity as __nc_ok_30,
-        identity as __nc_error_30, identity as __nc_this_11, identity as __nc_status_11,
+        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_ok_25,
+        identity as __nc_error_25, identity as __nc_ok_26, identity as __nc_error_26,
+        identity as __nc_ok_27, identity as __nc_error_27, identity as __nc_this_10,
+        identity as __nc_result_10, identity as __nc_out_10, identity as __nc_ok_28,
+        identity as __nc_error_28, identity as __nc_ok_29, identity as __nc_error_29,
+        identity as __nc_ok_30, identity as __nc_error_30, identity as __nc_this_11,
         identity as __nc_result_11, identity as __nc_out_11, identity as __nc_ok_31,
         identity as __nc_error_31, identity as __nc_ok_32, identity as __nc_error_32,
         identity as __nc_ok_33, identity as __nc_error_33, identity as __nc_this_12,
-        identity as __nc_status_12, identity as __nc_result_12, identity as __nc_out_12,
-        identity as __nc_ok_34, identity as __nc_error_34, identity as __nc_ok_35,
-        identity as __nc_error_35, identity as __nc_ok_36, identity as __nc_error_36,
-        identity as __nc_this_13, identity as __nc_status_13, identity as __nc_result_13,
-        identity as __nc_out_13, identity as __nc_ok_37, identity as __nc_error_37,
-        identity as __nc_ok_38, identity as __nc_error_38, identity as __nc_ok_39,
-        identity as __nc_error_39, identity as __nc_this_14, identity as __nc_status_14,
+        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_ok_34,
+        identity as __nc_error_34, identity as __nc_ok_35, identity as __nc_error_35,
+        identity as __nc_ok_36, identity as __nc_error_36, identity as __nc_this_13,
+        identity as __nc_result_13, identity as __nc_out_13, identity as __nc_ok_37,
+        identity as __nc_error_37, identity as __nc_ok_38, identity as __nc_error_38,
+        identity as __nc_ok_39, identity as __nc_error_39, identity as __nc_this_14,
         identity as __nc_result_14, identity as __nc_out_14, identity as __nc_ok_40,
         identity as __nc_error_40, identity as __nc_ok_41, identity as __nc_error_41,
         identity as __nc_ok_42, identity as __nc_error_42, identity as __nc_this_15,
-        identity as __nc_status_15, identity as __nc_result_15, identity as __nc_out_15,
-        identity as __nc_ok_43, identity as __nc_error_43, identity as __nc_ok_44,
-        identity as __nc_error_44, identity as __nc_ok_45, identity as __nc_error_45,
-        identity as __nc_this_16, identity as __nc_status_16, identity as __nc_result_16,
-        identity as __nc_out_16, identity as __nc_ok_46, identity as __nc_error_46,
-        identity as __nc_ok_47, identity as __nc_error_47, identity as __nc_ok_48,
-        identity as __nc_error_48, identity as __nc_this_17, identity as __nc_status_17,
+        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_ok_43,
+        identity as __nc_error_43, identity as __nc_ok_44, identity as __nc_error_44,
+        identity as __nc_ok_45, identity as __nc_error_45, identity as __nc_this_16,
+        identity as __nc_result_16, identity as __nc_out_16, identity as __nc_ok_46,
+        identity as __nc_error_46, identity as __nc_ok_47, identity as __nc_error_47,
+        identity as __nc_ok_48, identity as __nc_error_48, identity as __nc_this_17,
         identity as __nc_result_17, identity as __nc_out_17, identity as __nc_ok_49,
         identity as __nc_error_49, identity as __nc_ok_50, identity as __nc_error_50,
         identity as __nc_ok_51, identity as __nc_error_51, identity as __nc_this_18,
-        identity as __nc_status_18, identity as __nc_result_18, identity as __nc_out_18,
-        identity as __nc_ok_52, identity as __nc_error_52, identity as __nc_ok_53,
-        identity as __nc_error_53, identity as __nc_ok_54, identity as __nc_error_54,
-        identity as __nc_ok_55, identity as __nc_error_55, identity as __nc_ok_56,
-        identity as __nc_error_56, identity as __nc_this_19, identity as __nc_status_19,
-        identity as __nc_result_19, identity as __nc_out_19, identity as __nc_ok_57,
-        identity as __nc_error_57, identity as __nc_ok_58, identity as __nc_error_58,
-        identity as __nc_ok_59, identity as __nc_error_59, identity as __nc_ok_60,
-        identity as __nc_error_60, identity as __nc_this_20, identity as __nc_status_20,
+        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_ok_52,
+        identity as __nc_error_52, identity as __nc_ok_53, identity as __nc_error_53,
+        identity as __nc_ok_54, identity as __nc_error_54, identity as __nc_ok_55,
+        identity as __nc_error_55, identity as __nc_ok_56, identity as __nc_error_56,
+        identity as __nc_this_19, identity as __nc_result_19, identity as __nc_out_19,
+        identity as __nc_ok_57, identity as __nc_error_57, identity as __nc_ok_58,
+        identity as __nc_error_58, identity as __nc_ok_59, identity as __nc_error_59,
+        identity as __nc_ok_60, identity as __nc_error_60, identity as __nc_this_20,
         identity as __nc_result_20, identity as __nc_out_20, identity as __nc_ok_61,
         identity as __nc_error_61, identity as __nc_ok_62, identity as __nc_error_62,
     };
@@ -4751,22 +5244,19 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_unit`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `()` from the ABI out slot.
         pub fn serialize_unit(&mut self) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .serialize_unit)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             {
                 let () = {
                     let __nc_result_0 = match unsafe {
@@ -4780,7 +5270,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
                         ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                         ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0);
+                            return crate::ComResult::Err(__nc_error_0.normalize_error());
                         }
                     }
                 };
@@ -4792,7 +5282,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_bool`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: bool`.
         ///
@@ -4804,14 +5294,14 @@ const _: () = {
             let __nc_arg_0 = match crate::encode_inline(&__nc_arg_0) {
                 ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
                 ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1);
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .serialize_bool)(
                     __nc_this_1.object,
@@ -4819,9 +5309,6 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             {
                 let () = {
                     let __nc_result_1 = match unsafe {
@@ -4835,7 +5322,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
                         ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
                         ::core::result::Result::Err(__nc_error_3) => {
-                            return crate::ComResult::Err(__nc_error_3);
+                            return crate::ComResult::Err(__nc_error_3.normalize_error());
                         }
                     }
                 };
@@ -4847,7 +5334,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_u8`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: u8`.
         ///
@@ -4859,14 +5346,14 @@ const _: () = {
             let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
                 ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
                 ::core::result::Result::Err(__nc_error_4) => {
-                    return crate::ComResult::Err(__nc_error_4);
+                    return crate::ComResult::Err(__nc_error_4.normalize_error());
                 }
             };
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
+            unsafe {
                 ((*__nc_this_2.vtable)
                     .serialize_u8)(
                     __nc_this_2.object,
@@ -4874,9 +5361,6 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            if __nc_status_2.is_err() {
-                return crate::ComResult::Err(__nc_status_2);
-            }
             {
                 let () = {
                     let __nc_result_2 = match unsafe {
@@ -4890,7 +5374,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
                         ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
                         ::core::result::Result::Err(__nc_error_6) => {
-                            return crate::ComResult::Err(__nc_error_6);
+                            return crate::ComResult::Err(__nc_error_6.normalize_error());
                         }
                     }
                 };
@@ -4902,7 +5386,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_u16`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: u16`.
         ///
@@ -4914,14 +5398,14 @@ const _: () = {
             let __nc_arg_0_1 = match crate::encode_inline(&__nc_arg_0_1) {
                 ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
                 ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7);
+                    return crate::ComResult::Err(__nc_error_7.normalize_error());
                 }
             };
             let mut __nc_out_3 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_3 = self.__nc_pointer.as_raw();
-            let __nc_status_3 = unsafe {
+            unsafe {
                 ((*__nc_this_3.vtable)
                     .serialize_u16)(
                     __nc_this_3.object,
@@ -4929,9 +5413,6 @@ const _: () = {
                     __nc_out_3.as_mut_ptr(),
                 )
             };
-            if __nc_status_3.is_err() {
-                return crate::ComResult::Err(__nc_status_3);
-            }
             {
                 let () = {
                     let __nc_result_3 = match unsafe {
@@ -4945,7 +5426,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_3) } {
                         ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
                         ::core::result::Result::Err(__nc_error_9) => {
-                            return crate::ComResult::Err(__nc_error_9);
+                            return crate::ComResult::Err(__nc_error_9.normalize_error());
                         }
                     }
                 };
@@ -4957,7 +5438,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_u32`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: u32`.
         ///
@@ -4969,14 +5450,14 @@ const _: () = {
             let __nc_arg_0_2 = match crate::encode_inline(&__nc_arg_0_2) {
                 ::core::result::Result::Ok(__nc_ok_10) => __nc_ok_10,
                 ::core::result::Result::Err(__nc_error_10) => {
-                    return crate::ComResult::Err(__nc_error_10);
+                    return crate::ComResult::Err(__nc_error_10.normalize_error());
                 }
             };
             let mut __nc_out_4 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_4 = self.__nc_pointer.as_raw();
-            let __nc_status_4 = unsafe {
+            unsafe {
                 ((*__nc_this_4.vtable)
                     .serialize_u32)(
                     __nc_this_4.object,
@@ -4984,9 +5465,6 @@ const _: () = {
                     __nc_out_4.as_mut_ptr(),
                 )
             };
-            if __nc_status_4.is_err() {
-                return crate::ComResult::Err(__nc_status_4);
-            }
             {
                 let () = {
                     let __nc_result_4 = match unsafe {
@@ -5000,7 +5478,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_4) } {
                         ::core::result::Result::Ok(__nc_ok_12) => __nc_ok_12,
                         ::core::result::Result::Err(__nc_error_12) => {
-                            return crate::ComResult::Err(__nc_error_12);
+                            return crate::ComResult::Err(
+                                __nc_error_12.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5012,7 +5492,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_u64`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: u64`.
         ///
@@ -5024,14 +5504,14 @@ const _: () = {
             let __nc_arg_0_3 = match crate::encode_inline(&__nc_arg_0_3) {
                 ::core::result::Result::Ok(__nc_ok_13) => __nc_ok_13,
                 ::core::result::Result::Err(__nc_error_13) => {
-                    return crate::ComResult::Err(__nc_error_13);
+                    return crate::ComResult::Err(__nc_error_13.normalize_error());
                 }
             };
             let mut __nc_out_5 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_5 = self.__nc_pointer.as_raw();
-            let __nc_status_5 = unsafe {
+            unsafe {
                 ((*__nc_this_5.vtable)
                     .serialize_u64)(
                     __nc_this_5.object,
@@ -5039,9 +5519,6 @@ const _: () = {
                     __nc_out_5.as_mut_ptr(),
                 )
             };
-            if __nc_status_5.is_err() {
-                return crate::ComResult::Err(__nc_status_5);
-            }
             {
                 let () = {
                     let __nc_result_5 = match unsafe {
@@ -5055,7 +5532,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_5) } {
                         ::core::result::Result::Ok(__nc_ok_15) => __nc_ok_15,
                         ::core::result::Result::Err(__nc_error_15) => {
-                            return crate::ComResult::Err(__nc_error_15);
+                            return crate::ComResult::Err(
+                                __nc_error_15.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5067,7 +5546,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_i8`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: i8`.
         ///
@@ -5079,14 +5558,14 @@ const _: () = {
             let __nc_arg_0_4 = match crate::encode_inline(&__nc_arg_0_4) {
                 ::core::result::Result::Ok(__nc_ok_16) => __nc_ok_16,
                 ::core::result::Result::Err(__nc_error_16) => {
-                    return crate::ComResult::Err(__nc_error_16);
+                    return crate::ComResult::Err(__nc_error_16.normalize_error());
                 }
             };
             let mut __nc_out_6 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_6 = self.__nc_pointer.as_raw();
-            let __nc_status_6 = unsafe {
+            unsafe {
                 ((*__nc_this_6.vtable)
                     .serialize_i8)(
                     __nc_this_6.object,
@@ -5094,9 +5573,6 @@ const _: () = {
                     __nc_out_6.as_mut_ptr(),
                 )
             };
-            if __nc_status_6.is_err() {
-                return crate::ComResult::Err(__nc_status_6);
-            }
             {
                 let () = {
                     let __nc_result_6 = match unsafe {
@@ -5110,7 +5586,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_6) } {
                         ::core::result::Result::Ok(__nc_ok_18) => __nc_ok_18,
                         ::core::result::Result::Err(__nc_error_18) => {
-                            return crate::ComResult::Err(__nc_error_18);
+                            return crate::ComResult::Err(
+                                __nc_error_18.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5122,7 +5600,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_i16`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: i16`.
         ///
@@ -5134,14 +5612,14 @@ const _: () = {
             let __nc_arg_0_5 = match crate::encode_inline(&__nc_arg_0_5) {
                 ::core::result::Result::Ok(__nc_ok_19) => __nc_ok_19,
                 ::core::result::Result::Err(__nc_error_19) => {
-                    return crate::ComResult::Err(__nc_error_19);
+                    return crate::ComResult::Err(__nc_error_19.normalize_error());
                 }
             };
             let mut __nc_out_7 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_7 = self.__nc_pointer.as_raw();
-            let __nc_status_7 = unsafe {
+            unsafe {
                 ((*__nc_this_7.vtable)
                     .serialize_i16)(
                     __nc_this_7.object,
@@ -5149,9 +5627,6 @@ const _: () = {
                     __nc_out_7.as_mut_ptr(),
                 )
             };
-            if __nc_status_7.is_err() {
-                return crate::ComResult::Err(__nc_status_7);
-            }
             {
                 let () = {
                     let __nc_result_7 = match unsafe {
@@ -5165,7 +5640,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_7) } {
                         ::core::result::Result::Ok(__nc_ok_21) => __nc_ok_21,
                         ::core::result::Result::Err(__nc_error_21) => {
-                            return crate::ComResult::Err(__nc_error_21);
+                            return crate::ComResult::Err(
+                                __nc_error_21.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5177,7 +5654,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_i32`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: i32`.
         ///
@@ -5189,14 +5666,14 @@ const _: () = {
             let __nc_arg_0_6 = match crate::encode_inline(&__nc_arg_0_6) {
                 ::core::result::Result::Ok(__nc_ok_22) => __nc_ok_22,
                 ::core::result::Result::Err(__nc_error_22) => {
-                    return crate::ComResult::Err(__nc_error_22);
+                    return crate::ComResult::Err(__nc_error_22.normalize_error());
                 }
             };
             let mut __nc_out_8 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_8 = self.__nc_pointer.as_raw();
-            let __nc_status_8 = unsafe {
+            unsafe {
                 ((*__nc_this_8.vtable)
                     .serialize_i32)(
                     __nc_this_8.object,
@@ -5204,9 +5681,6 @@ const _: () = {
                     __nc_out_8.as_mut_ptr(),
                 )
             };
-            if __nc_status_8.is_err() {
-                return crate::ComResult::Err(__nc_status_8);
-            }
             {
                 let () = {
                     let __nc_result_8 = match unsafe {
@@ -5220,7 +5694,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_8) } {
                         ::core::result::Result::Ok(__nc_ok_24) => __nc_ok_24,
                         ::core::result::Result::Err(__nc_error_24) => {
-                            return crate::ComResult::Err(__nc_error_24);
+                            return crate::ComResult::Err(
+                                __nc_error_24.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5232,7 +5708,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_i64`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: i64`.
         ///
@@ -5244,14 +5720,14 @@ const _: () = {
             let __nc_arg_0_7 = match crate::encode_inline(&__nc_arg_0_7) {
                 ::core::result::Result::Ok(__nc_ok_25) => __nc_ok_25,
                 ::core::result::Result::Err(__nc_error_25) => {
-                    return crate::ComResult::Err(__nc_error_25);
+                    return crate::ComResult::Err(__nc_error_25.normalize_error());
                 }
             };
             let mut __nc_out_9 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_9 = self.__nc_pointer.as_raw();
-            let __nc_status_9 = unsafe {
+            unsafe {
                 ((*__nc_this_9.vtable)
                     .serialize_i64)(
                     __nc_this_9.object,
@@ -5259,9 +5735,6 @@ const _: () = {
                     __nc_out_9.as_mut_ptr(),
                 )
             };
-            if __nc_status_9.is_err() {
-                return crate::ComResult::Err(__nc_status_9);
-            }
             {
                 let () = {
                     let __nc_result_9 = match unsafe {
@@ -5275,7 +5748,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_9) } {
                         ::core::result::Result::Ok(__nc_ok_27) => __nc_ok_27,
                         ::core::result::Result::Err(__nc_error_27) => {
-                            return crate::ComResult::Err(__nc_error_27);
+                            return crate::ComResult::Err(
+                                __nc_error_27.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5287,7 +5762,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_f32`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: f32`.
         ///
@@ -5299,14 +5774,14 @@ const _: () = {
             let __nc_arg_0_8 = match crate::encode_inline(&__nc_arg_0_8) {
                 ::core::result::Result::Ok(__nc_ok_28) => __nc_ok_28,
                 ::core::result::Result::Err(__nc_error_28) => {
-                    return crate::ComResult::Err(__nc_error_28);
+                    return crate::ComResult::Err(__nc_error_28.normalize_error());
                 }
             };
             let mut __nc_out_10 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_10 = self.__nc_pointer.as_raw();
-            let __nc_status_10 = unsafe {
+            unsafe {
                 ((*__nc_this_10.vtable)
                     .serialize_f32)(
                     __nc_this_10.object,
@@ -5314,9 +5789,6 @@ const _: () = {
                     __nc_out_10.as_mut_ptr(),
                 )
             };
-            if __nc_status_10.is_err() {
-                return crate::ComResult::Err(__nc_status_10);
-            }
             {
                 let () = {
                     let __nc_result_10 = match unsafe {
@@ -5330,7 +5802,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_10) } {
                         ::core::result::Result::Ok(__nc_ok_30) => __nc_ok_30,
                         ::core::result::Result::Err(__nc_error_30) => {
-                            return crate::ComResult::Err(__nc_error_30);
+                            return crate::ComResult::Err(
+                                __nc_error_30.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5342,7 +5816,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_f64`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed by value as `:: core :: primitive :: f64`.
         ///
@@ -5354,14 +5828,14 @@ const _: () = {
             let __nc_arg_0_9 = match crate::encode_inline(&__nc_arg_0_9) {
                 ::core::result::Result::Ok(__nc_ok_31) => __nc_ok_31,
                 ::core::result::Result::Err(__nc_error_31) => {
-                    return crate::ComResult::Err(__nc_error_31);
+                    return crate::ComResult::Err(__nc_error_31.normalize_error());
                 }
             };
             let mut __nc_out_11 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_11 = self.__nc_pointer.as_raw();
-            let __nc_status_11 = unsafe {
+            unsafe {
                 ((*__nc_this_11.vtable)
                     .serialize_f64)(
                     __nc_this_11.object,
@@ -5369,9 +5843,6 @@ const _: () = {
                     __nc_out_11.as_mut_ptr(),
                 )
             };
-            if __nc_status_11.is_err() {
-                return crate::ComResult::Err(__nc_status_11);
-            }
             {
                 let () = {
                     let __nc_result_11 = match unsafe {
@@ -5385,7 +5856,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_11) } {
                         ::core::result::Result::Ok(__nc_ok_33) => __nc_ok_33,
                         ::core::result::Result::Err(__nc_error_33) => {
-                            return crate::ComResult::Err(__nc_error_33);
+                            return crate::ComResult::Err(
+                                __nc_error_33.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5397,7 +5870,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::serialize_string`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `value` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -5409,14 +5882,14 @@ const _: () = {
             let __nc_arg_0_10 = match crate::EncodedInput::new(__nc_arg_0_10) {
                 ::core::result::Result::Ok(__nc_ok_34) => __nc_ok_34,
                 ::core::result::Result::Err(__nc_error_34) => {
-                    return crate::ComResult::Err(__nc_error_34);
+                    return crate::ComResult::Err(__nc_error_34.normalize_error());
                 }
             };
             let mut __nc_out_12 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_12 = self.__nc_pointer.as_raw();
-            let __nc_status_12 = unsafe {
+            unsafe {
                 ((*__nc_this_12.vtable)
                     .serialize_string)(
                     __nc_this_12.object,
@@ -5426,9 +5899,6 @@ const _: () = {
                     __nc_out_12.as_mut_ptr(),
                 )
             };
-            if __nc_status_12.is_err() {
-                return crate::ComResult::Err(__nc_status_12);
-            }
             {
                 let () = {
                     let __nc_result_12 = match unsafe {
@@ -5442,7 +5912,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_12) } {
                         ::core::result::Result::Ok(__nc_ok_36) => __nc_ok_36,
                         ::core::result::Result::Err(__nc_error_36) => {
-                            return crate::ComResult::Err(__nc_error_36);
+                            return crate::ComResult::Err(
+                                __nc_error_36.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5454,7 +5926,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::write_option`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `present` is passed by value as `:: core :: primitive :: bool`.
         ///
@@ -5466,14 +5938,14 @@ const _: () = {
             let __nc_arg_0_11 = match crate::encode_inline(&__nc_arg_0_11) {
                 ::core::result::Result::Ok(__nc_ok_37) => __nc_ok_37,
                 ::core::result::Result::Err(__nc_error_37) => {
-                    return crate::ComResult::Err(__nc_error_37);
+                    return crate::ComResult::Err(__nc_error_37.normalize_error());
                 }
             };
             let mut __nc_out_13 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_13 = self.__nc_pointer.as_raw();
-            let __nc_status_13 = unsafe {
+            unsafe {
                 ((*__nc_this_13.vtable)
                     .write_option)(
                     __nc_this_13.object,
@@ -5481,9 +5953,6 @@ const _: () = {
                     __nc_out_13.as_mut_ptr(),
                 )
             };
-            if __nc_status_13.is_err() {
-                return crate::ComResult::Err(__nc_status_13);
-            }
             {
                 let () = {
                     let __nc_result_13 = match unsafe {
@@ -5497,7 +5966,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_13) } {
                         ::core::result::Result::Ok(__nc_ok_39) => __nc_ok_39,
                         ::core::result::Result::Err(__nc_error_39) => {
-                            return crate::ComResult::Err(__nc_error_39);
+                            return crate::ComResult::Err(
+                                __nc_error_39.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5509,7 +5980,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::write_record`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `fields` is passed by value as `:: core :: primitive :: u32`.
         ///
@@ -5521,14 +5992,14 @@ const _: () = {
             let __nc_arg_0_12 = match crate::encode_inline(&__nc_arg_0_12) {
                 ::core::result::Result::Ok(__nc_ok_40) => __nc_ok_40,
                 ::core::result::Result::Err(__nc_error_40) => {
-                    return crate::ComResult::Err(__nc_error_40);
+                    return crate::ComResult::Err(__nc_error_40.normalize_error());
                 }
             };
             let mut __nc_out_14 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_14 = self.__nc_pointer.as_raw();
-            let __nc_status_14 = unsafe {
+            unsafe {
                 ((*__nc_this_14.vtable)
                     .write_record)(
                     __nc_this_14.object,
@@ -5536,9 +6007,6 @@ const _: () = {
                     __nc_out_14.as_mut_ptr(),
                 )
             };
-            if __nc_status_14.is_err() {
-                return crate::ComResult::Err(__nc_status_14);
-            }
             {
                 let () = {
                     let __nc_result_14 = match unsafe {
@@ -5552,7 +6020,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_14) } {
                         ::core::result::Result::Ok(__nc_ok_42) => __nc_ok_42,
                         ::core::result::Result::Err(__nc_error_42) => {
-                            return crate::ComResult::Err(__nc_error_42);
+                            return crate::ComResult::Err(
+                                __nc_error_42.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5564,7 +6034,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::field`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -5576,14 +6046,14 @@ const _: () = {
             let __nc_arg_0_13 = match crate::EncodedInput::new(__nc_arg_0_13) {
                 ::core::result::Result::Ok(__nc_ok_43) => __nc_ok_43,
                 ::core::result::Result::Err(__nc_error_43) => {
-                    return crate::ComResult::Err(__nc_error_43);
+                    return crate::ComResult::Err(__nc_error_43.normalize_error());
                 }
             };
             let mut __nc_out_15 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_15 = self.__nc_pointer.as_raw();
-            let __nc_status_15 = unsafe {
+            unsafe {
                 ((*__nc_this_15.vtable)
                     .field)(
                     __nc_this_15.object,
@@ -5593,9 +6063,6 @@ const _: () = {
                     __nc_out_15.as_mut_ptr(),
                 )
             };
-            if __nc_status_15.is_err() {
-                return crate::ComResult::Err(__nc_status_15);
-            }
             {
                 let () = {
                     let __nc_result_15 = match unsafe {
@@ -5609,7 +6076,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_15) } {
                         ::core::result::Result::Ok(__nc_ok_45) => __nc_ok_45,
                         ::core::result::Result::Err(__nc_error_45) => {
-                            return crate::ComResult::Err(__nc_error_45);
+                            return crate::ComResult::Err(
+                                __nc_error_45.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5621,7 +6090,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::write_sequence`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `length` is passed by value as `:: core :: primitive :: u32`.
         ///
@@ -5633,14 +6102,14 @@ const _: () = {
             let __nc_arg_0_14 = match crate::encode_inline(&__nc_arg_0_14) {
                 ::core::result::Result::Ok(__nc_ok_46) => __nc_ok_46,
                 ::core::result::Result::Err(__nc_error_46) => {
-                    return crate::ComResult::Err(__nc_error_46);
+                    return crate::ComResult::Err(__nc_error_46.normalize_error());
                 }
             };
             let mut __nc_out_16 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_16 = self.__nc_pointer.as_raw();
-            let __nc_status_16 = unsafe {
+            unsafe {
                 ((*__nc_this_16.vtable)
                     .write_sequence)(
                     __nc_this_16.object,
@@ -5648,9 +6117,6 @@ const _: () = {
                     __nc_out_16.as_mut_ptr(),
                 )
             };
-            if __nc_status_16.is_err() {
-                return crate::ComResult::Err(__nc_status_16);
-            }
             {
                 let () = {
                     let __nc_result_16 = match unsafe {
@@ -5664,7 +6130,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_16) } {
                         ::core::result::Result::Ok(__nc_ok_48) => __nc_ok_48,
                         ::core::result::Result::Err(__nc_error_48) => {
-                            return crate::ComResult::Err(__nc_error_48);
+                            return crate::ComResult::Err(
+                                __nc_error_48.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5676,7 +6144,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::write_map`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `pairs` is passed by value as `:: core :: primitive :: u32`.
         ///
@@ -5688,14 +6156,14 @@ const _: () = {
             let __nc_arg_0_15 = match crate::encode_inline(&__nc_arg_0_15) {
                 ::core::result::Result::Ok(__nc_ok_49) => __nc_ok_49,
                 ::core::result::Result::Err(__nc_error_49) => {
-                    return crate::ComResult::Err(__nc_error_49);
+                    return crate::ComResult::Err(__nc_error_49.normalize_error());
                 }
             };
             let mut __nc_out_17 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_17 = self.__nc_pointer.as_raw();
-            let __nc_status_17 = unsafe {
+            unsafe {
                 ((*__nc_this_17.vtable)
                     .write_map)(
                     __nc_this_17.object,
@@ -5703,9 +6171,6 @@ const _: () = {
                     __nc_out_17.as_mut_ptr(),
                 )
             };
-            if __nc_status_17.is_err() {
-                return crate::ComResult::Err(__nc_status_17);
-            }
             {
                 let () = {
                     let __nc_result_17 = match unsafe {
@@ -5719,7 +6184,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_17) } {
                         ::core::result::Result::Ok(__nc_ok_51) => __nc_ok_51,
                         ::core::result::Result::Err(__nc_error_51) => {
-                            return crate::ComResult::Err(__nc_error_51);
+                            return crate::ComResult::Err(
+                                __nc_error_51.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5731,7 +6198,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::write_variant`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
@@ -5747,26 +6214,26 @@ const _: () = {
             let __nc_arg_0_16 = match crate::encode_inline(&__nc_arg_0_16) {
                 ::core::result::Result::Ok(__nc_ok_52) => __nc_ok_52,
                 ::core::result::Result::Err(__nc_error_52) => {
-                    return crate::ComResult::Err(__nc_error_52);
+                    return crate::ComResult::Err(__nc_error_52.normalize_error());
                 }
             };
             let __nc_arg_1 = match crate::EncodedInput::new(__nc_arg_1) {
                 ::core::result::Result::Ok(__nc_ok_53) => __nc_ok_53,
                 ::core::result::Result::Err(__nc_error_53) => {
-                    return crate::ComResult::Err(__nc_error_53);
+                    return crate::ComResult::Err(__nc_error_53.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
                 ::core::result::Result::Ok(__nc_ok_54) => __nc_ok_54,
                 ::core::result::Result::Err(__nc_error_54) => {
-                    return crate::ComResult::Err(__nc_error_54);
+                    return crate::ComResult::Err(__nc_error_54.normalize_error());
                 }
             };
             let mut __nc_out_18 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_18 = self.__nc_pointer.as_raw();
-            let __nc_status_18 = unsafe {
+            unsafe {
                 ((*__nc_this_18.vtable)
                     .write_variant)(
                     __nc_this_18.object,
@@ -5778,9 +6245,6 @@ const _: () = {
                     __nc_out_18.as_mut_ptr(),
                 )
             };
-            if __nc_status_18.is_err() {
-                return crate::ComResult::Err(__nc_status_18);
-            }
             {
                 let () = {
                     let __nc_result_18 = match unsafe {
@@ -5794,7 +6258,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_18) } {
                         ::core::result::Result::Ok(__nc_ok_56) => __nc_ok_56,
                         ::core::result::Result::Err(__nc_error_56) => {
-                            return crate::ComResult::Err(__nc_error_56);
+                            return crate::ComResult::Err(
+                                __nc_error_56.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5807,7 +6273,7 @@ const _: () = {
         ///
         ///Calls [`ISerializer::fail`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `status` is passed by value as `crate :: NcStatus`.
         ///- `message` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
@@ -5821,20 +6287,20 @@ const _: () = {
             let __nc_arg_0_17 = match crate::encode_inline(&__nc_arg_0_17) {
                 ::core::result::Result::Ok(__nc_ok_57) => __nc_ok_57,
                 ::core::result::Result::Err(__nc_error_57) => {
-                    return crate::ComResult::Err(__nc_error_57);
+                    return crate::ComResult::Err(__nc_error_57.normalize_error());
                 }
             };
             let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
                 ::core::result::Result::Ok(__nc_ok_58) => __nc_ok_58,
                 ::core::result::Result::Err(__nc_error_58) => {
-                    return crate::ComResult::Err(__nc_error_58);
+                    return crate::ComResult::Err(__nc_error_58.normalize_error());
                 }
             };
             let mut __nc_out_19 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_19 = self.__nc_pointer.as_raw();
-            let __nc_status_19 = unsafe {
+            unsafe {
                 ((*__nc_this_19.vtable)
                     .fail)(
                     __nc_this_19.object,
@@ -5845,9 +6311,6 @@ const _: () = {
                     __nc_out_19.as_mut_ptr(),
                 )
             };
-            if __nc_status_19.is_err() {
-                return crate::ComResult::Err(__nc_status_19);
-            }
             {
                 let () = {
                     let __nc_result_19 = match unsafe {
@@ -5861,7 +6324,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_19) } {
                         ::core::result::Result::Ok(__nc_ok_60) => __nc_ok_60,
                         ::core::result::Result::Err(__nc_error_60) => {
-                            return crate::ComResult::Err(__nc_error_60);
+                            return crate::ComResult::Err(
+                                __nc_error_60.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5873,22 +6338,19 @@ const _: () = {
         ///
         ///Calls [`ISerializer::finish`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `()` from the ABI out slot.
         pub fn finish(&mut self) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_20 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_20 = self.__nc_pointer.as_raw();
-            let __nc_status_20 = unsafe {
+            unsafe {
                 ((*__nc_this_20.vtable)
                     .finish)(__nc_this_20.object, __nc_out_20.as_mut_ptr())
             };
-            if __nc_status_20.is_err() {
-                return crate::ComResult::Err(__nc_status_20);
-            }
             {
                 let () = {
                     let __nc_result_20 = match unsafe {
@@ -5902,7 +6364,9 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_20) } {
                         ::core::result::Result::Ok(__nc_ok_62) => __nc_ok_62,
                         ::core::result::Result::Err(__nc_error_62) => {
-                            return crate::ComResult::Err(__nc_error_62);
+                            return crate::ComResult::Err(
+                                __nc_error_62.normalize_error(),
+                            );
                         }
                     }
                 };
@@ -5921,8 +6385,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        59u8, 21u8, 114u8, 211u8, 40u8, 50u8, 63u8, 105u8, 23u8, 188u8, 40u8, 86u8,
-        206u8, 178u8, 101u8, 213u8, 167u8, 200u8, 211u8, 191u8, 116u8, 66u8, 203u8,
-        254u8, 149u8, 135u8, 79u8, 52u8, 219u8, 60u8, 225u8, 82u8,
+        238u8, 171u8, 153u8, 239u8, 196u8, 227u8, 171u8, 37u8, 158u8, 50u8, 214u8, 100u8,
+        203u8, 53u8, 160u8, 111u8, 137u8, 238u8, 242u8, 48u8, 104u8, 27u8, 184u8, 103u8,
+        229u8, 64u8, 14u8, 110u8, 68u8, 192u8, 246u8, 196u8,
     ];
 }

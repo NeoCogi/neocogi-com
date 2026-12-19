@@ -123,10 +123,10 @@ mod tests {
         use std::ffi::c_void;
 
         fn check_slot_types(table: &OwnersVTable) {
-            let _: unsafe extern "C" fn(*mut c_void, *mut ComArc<SharedAbi>) -> NcStatus = table.shared;
-            let _: unsafe extern "C" fn(*mut c_void, *mut _) -> NcStatus = table.optional;
-            let _: unsafe extern "C" fn(*mut c_void, *mut ComBox<SharedAbi>) -> NcStatus = table.boxed;
-            let _: unsafe extern "C" fn(*mut c_void, *mut ComWeak<SharedAbi>) -> NcStatus = table.weak;
+            let _: unsafe extern "C" fn(*mut c_void, *mut ComArc<SharedAbi>) = table.shared;
+            let _: unsafe extern "C" fn(*mut c_void, *mut _) = table.optional;
+            let _: unsafe extern "C" fn(*mut c_void, *mut ComBox<SharedAbi>) = table.boxed;
+            let _: unsafe extern "C" fn(*mut c_void, *mut ComWeak<SharedAbi>) = table.weak;
         }
         let _ = check_slot_types as fn(&OwnersVTable);
         use neocogi_com_sdk::idl_metadata::{MethodType, ValueType};
@@ -303,14 +303,13 @@ mod tests {
     /// Checked acquisition releases a present expired result rejected by identity.
     #[test]
     fn wrong_expired_weak_result_releases_its_final_count() {
-        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut NcMethodResult<ComWeak<CounterAbi>>) -> NcStatus {
+        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut ValueResult<ComWeak<CounterAbi>, neocogi_com_sdk::NcStatus>) {
             let proposal = WEAK_RESULT.replace(NcSharedWeakRaw::null());
             match unsafe { testing::try_weak_from_raw(proposal) } {
                 Ok(owner) => {
-                    unsafe { out.write(NcMethodResult::ok(owner)) };
-                    NC_OK
+                    unsafe { out.write(ValueResult::ok(owner)) };
                 }
-                Err(status) => status,
+                Err(status) => unsafe { out.write(ValueResult::err(status)) },
             }
         }
 
@@ -346,17 +345,15 @@ mod tests {
             capacity: u64,
             flags: *mut u8,
             written: *mut u64,
-            out: *mut NcMethodResult<ComWeak<CounterAbi>>,
-        ) -> NcStatus {
+            out: *mut ValueResult<ComWeak<CounterAbi>, neocogi_com_sdk::NcStatus>,
+        ) {
             // SAFETY: the active Store borrow and separate prepared slots are unchanged.
-            let status = unsafe { (StoreVtblFor::<StoreObject>::VTABLE.take_with_flags)(this, offset, capacity, flags, written, out) };
-            assert_eq!(status, NC_OK);
+            unsafe { (StoreVtblFor::<StoreObject>::VTABLE.take_with_flags)(this, offset, capacity, flags, written, out) };
             // SAFETY: success initialized one byte and the reported count.
             unsafe {
                 assert_eq!((capacity, *written), (1, 1));
                 written.write(capacity + 1);
             }
-            status
         }
 
         let (_other_owner, other, _) = counter();
@@ -391,13 +388,12 @@ mod tests {
     #[test]
     fn raw_null_weak_result_is_rejected_before_publication() {
         // SAFETY: this fixture supplies the required writable output record.
-        unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut NcMethodResult<ComWeak<CounterAbi>>) -> NcStatus {
+        unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut ValueResult<ComWeak<CounterAbi>, neocogi_com_sdk::NcStatus>) {
             match unsafe { testing::try_weak_from_raw(NcSharedWeakRaw::null()) } {
                 Ok(owner) => {
-                    unsafe { out.write(NcMethodResult::ok(owner)) };
-                    NC_OK
+                    unsafe { out.write(ValueResult::ok(owner)) };
                 }
-                Err(status) => status,
+                Err(status) => unsafe { out.write(ValueResult::err(status)) },
             }
         }
         let (_local, weak, _) = counter();

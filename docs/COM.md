@@ -334,7 +334,9 @@ shared storage and take the needed field access inside the implementation. Use
 
 ## ABI rules
 
-- Interface calls are `extern "C"` vtable functions returning `NcStatus`.
+- Ordinary `extern "C"` vtable slots return void. The caller supplies
+  a destination for every non-unit result. Scoped getters use a synchronous
+  callback and return a native status.
 - Compatibility requires both generated interface ID and exact ABI signature.
 - Borrowed interface parameters provide access for the duration of the call.
 - Owners and borrows use the same generated Rust method wrapper. Derived
@@ -346,8 +348,7 @@ shared storage and take the needed field access inside the implementation. Use
   allocation header manages shared lifetime. Inherited views keep the original
   pair and use the checked base interface's wrapper and signed permissions. A shared query or a consuming boxed upcast selects
   an owning view with the exact base table.
-- Plain methods expose the declared value directly. Plain unit methods have
-  only a native status. To report recoverable failures, declare
+- Plain methods expose the declared value directly. Plain unit requires no result slot. To report recoverable failures, declare
   `ComResult<T, Status>` and use `ComResult<T, NcStatus>` in Rust.
 - A scoped getter returning `ComOption<&I>` gives the synchronous callback
   a `ComOption<ComRef<'_, IAbi>>`, including `ComOption::None` for absence.

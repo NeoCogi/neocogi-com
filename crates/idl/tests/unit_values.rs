@@ -1,4 +1,4 @@
-//! Unit payloads are checked data, independently of status-only method results.
+//! Unit payloads are checked data, independently of void method returns.
 
 use std::{fs, path::Path, process::Command};
 

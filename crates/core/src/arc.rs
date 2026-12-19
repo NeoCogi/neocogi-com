@@ -282,7 +282,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// shared backing, permissions, and ownership obligations of [`Self::from_raw`].
     #[doc(hidden)]
     pub unsafe fn from_optional_raw(raw: NcRawSharedOwner<T>) -> Option<Self> {
-        // SAFETY: The slot supplies absence or one established strong transfer.
+        // SAFETY: This nullable raw import supplies absence or one established strong transfer.
         unsafe { NonNullComRaw::from_optional(raw.view) }.map(|raw| Self { raw })
     }
 
@@ -629,7 +629,7 @@ mod tests {
     /// word is unreadable. A stack dispatch borrow never reads a shared header.
     #[test]
     fn nullable_slots_and_header_free_borrows() {
-        // SAFETY: Two null words denote absence for each optional interface slot.
+        // SAFETY: These raw helpers accept a nullable pair. NCIDL options use a separate tag.
         unsafe {
             assert!(ComRef::<IUnknown>::try_from_tagged(crate::ValueOption::from_option(None)).unwrap().is_none());
             assert!(ComMut::<IUnknown>::try_from_tagged(crate::ValueOption::from_option(None)).unwrap().is_none());

@@ -31,8 +31,8 @@ Checked conversions follow these rules:
 * Nested unit `()` uses one raw byte; only zero decodes successfully. It is
   eligible in copied records, enum payloads, ordinary ComOption, arrays and buffers.
   Native unit is zero-sized, so unit and unit arrays never borrow wire storage
-  directly. Converting a nonempty buffer of unit requires allocation support. Each unit still
-  consumes one logical value in the shared count/depth budget.
+  directly. Converting a nonempty readable buffer of unit requires allocation
+  support. In a bounded traversal, each unit still consumes one logical value.
 * An enum uses an integer tag and raw payload storage. Decode matches the tag
   before reading the selected payload. Inactive payloads are never read.
 * Records, arrays, options, and sequence elements recursively use these rules.
@@ -42,9 +42,10 @@ Checked conversions follow these rules:
   the target expires. Decoding acquires one strong or weak reference,
   respectively, while the producer's borrow is live.
 
-An omitted return or an explicit `-> ()` has only a call status. A
-named unit-containing result has real checked output storage. Bare unit method
-parameters remain excluded; nested value support does not add that input form.
+An ordinary native slot returns void. Omitted and plain `-> ()` results need
+no return pointer. Every other ordinary result uses caller-provided storage,
+including the unit byte in the success arm of `ComResult<(), Status>`. Bare
+unit method parameters remain excluded.
 
 The raw wire types describe the C records used at call boundaries. A direct
 readable buffer can borrow Rust values whose layout and initialized active
@@ -64,8 +65,8 @@ remain live and immutable for the conversion, including reentrant acquisition
 callbacks, subject to normal `UnsafeCell` rules. Referenced COM objects retain
 their own mutable-state and lifecycle contracts. Decoded owners acquire their
 own contents before the borrowed wire expires. `NcValueRef` retains its existing
-wire snapshot and backing owners; `to_owned()` borrows that snapshot. This Rust
-decoder contract does not change the C wire layout, vtables or signatures.
+wire snapshot and backing owners; `to_owned()` borrows that snapshot. Passing
+or forwarding that guard requires no independent deep copy.
 
 Fixed-array conversion uses storage with the actual element layout and one
 initialized-prefix owner. Encoding keeps `AbiRepr` slots separate from
@@ -84,7 +85,7 @@ snapshot. Rust does not guarantee elimination of all return-place copies.
 Rust compiler proof recursion is separate from runtime depth admission. Deliberately
 deep wire types can need a crate `recursion_limit` large enough for the standard
 library's private wrapper types and their trait proofs. Raising that compiler
-budget does not raise the value decoder's depth or resource limits.
+budget has no effect on explicitly bounded runtime conversions.
 
 ```mermaid
 flowchart LR
@@ -105,11 +106,14 @@ four-byte variant index. JSON uses `{"$case":"None"}` or
 operations still provide the one-byte NCB presence tag and the JSON
 `null` or `{"$some":...}` representation.
 
-Core also uses the tagged enum representation for `ComResult<T, E>` when
-both payloads support checked value conversion. `ValueResult` carries an
-`i64` tag and a C union of the payload carriers. Tag zero selects `Ok` and tag one selects `Err`. The active payload contributes its ordinary value and depth
-costs. The typed NCB codec uses the corresponding variant indices. JSON uses the
-variant names. Both arms are values, including an `Err` carrying `NcStatus`.
+Core uses `ValueResult` for both copied `ComResult<T, E>` and typed results
+that transfer a credit. The `i64` tag selects `Ok` at zero and `Err` at one.
+Only the selected member of the C union is initialized. Its Rust
+`ManuallyDrop` storage has no automatic cleanup. A transferred owner must
+be extracted exactly once. Both copied arms remain values, including an
+`Err` carrying `NcStatus`. The outer bundled `ComResult<T, Status>` also
+controls output publication. Preserve every declared error code. The typed
+NCB codec uses the corresponding variant indices and JSON uses the names.
 
 Generated Rust code uses `Choice`, `[Choice; N]` and borrowed slices.
 A copied authored enum uses `#[repr(C, R)]` with the declared integer tag.
@@ -148,7 +152,7 @@ the receiving method cannot retain its temporary wire or backing storage.
 | `ComRef<'_, I>` | A live interface borrow for shared dispatch | The borrow ends at method completion. |
 | `ComMut<'_, I>` | A live interface borrow permitting mutable dispatch | The borrow ends at method completion. |
 | `NcCopyFromBufferOffset<'_, T>` | Readable elements for this call | Copy needed contents into owned application storage during the call. |
-| `NcOutputWriter<'_, T>` | Fresh copied output on the implementation | Encode directly into raw slots; never read old contents or retain the writer. Callers supply `NcOutput<'_, T>`. |
+| `NcOutputWriter<'_, T>` | Fresh copied output on the implementation | Encode directly into raw slots. Callers supply `PreparedOutput` for plain calls and `NcOutput` for fallible calls. |
 
 For example, a receiver may store an owned message, but never the borrowed guard:
 
@@ -183,15 +187,33 @@ references, not to copied aggregate ownership.
 
 ## Resource and memory obligations
 
-A conversion carries one mutable budget through all children. It bounds storage
-bytes, total visited values, and nesting depth. The defaults are 8 MiB, one
-million values, and 64 levels. Empty aggregates and zero-sized elements still
-consume work. Sequence allocation sizes are checked before allocation, and
-allocation uses fallible reservation. Encoding charges both raw-element storage
-and the guards retaining child allocations. Decoding charges acquired application
-storage. Representation sizes differ, so these COM allocation budgets do not
-promise identical acceptance at an exact byte threshold. Persistent binary
-encoding and decoding have their separately defined symmetric structural limits.
+Inline arguments, ordinary results, scoped payloads and typed buffers have
+no SDK-local byte, count or depth cap. Every accepted closed type must have
+a finite checked codec for every active alternative. `ComValue::INLINE`
+promises prechecked encoding and decoding that validate contents without
+allocation, credit acquisition or a traversal budget. Plain calls additionally
+require `INFALLIBLE_INLINE`, which guarantees success for every valid declared
+value. A fallible codec can report a domain error where a bundled root
+`ComResult<_, Status>` can deliver it. Invalid proposals still require
+rejection. A custom binding must implement both prechecked converters and
+supply the applicable unsafe proofs. The generator checks these requirements
+after substitution, including imported fields.
+
+For a fully inline named record, `NcValueRef::new` and `to_owned` use the
+same checks as copied values. Dynamic or credit-bearing trees use one
+mutable `ValueBudget` through all children. The SDK defaults to 8 MiB, one
+million logical values and 64 levels for these local operations. Use
+`NcValueRef::new_with_budget` or `to_owned_with_budget` to select different
+limits or charge several operations to one budget. These explicit methods
+also bound inline values on request. `ComValue::encode_value` and
+`decode_value` always use the supplied budget.
+
+Empty aggregates and zero-sized elements still consume traversal work.
+Sequence allocation sizes are checked before fallible reservation. Encoding
+charges raw storage and child guards. Decoding charges acquired native
+storage. A deep copy can therefore fail locally even when another peer can
+make its own copy. Passing a prepared live reference across the ABI does not
+perform that acquisition. Persistence uses its own structural limits.
 
 Raw callers of checked decoders supply initialized, aligned, readable, live active storage and
 valid COM headers. A checked decoder cannot prove arbitrary address readability.
@@ -212,8 +234,7 @@ resolution with source diagnostics, rather than during downstream Rust compilati
 
 ## Counting work without repeating checks for every field
 
-The limits describe accepted data, not a requirement to update a counter at each
-machine instruction. Generated code can combine checks when it proves the same
+In a bounded traversal, generated code can combine checks when it proves the same
 value count and nesting depth ahead of time. Checked decoding must still
 validate every active boolean, tag, and other restricted field.
 
@@ -221,7 +242,7 @@ For example, `Flags { enabled: bool, visible: bool }` contains three logical
 values: the record and its two fields. Its maximum depth is two. The compiler
 records those numbers in `ComValue::FIXED_COST`. Conversion checks that three
 values and two levels remain, then validates both raw boolean bytes. A byte of
-`7` still fails; successful budget checks do not establish valid field contents.
+`7` still fails. Successful accounting cannot establish valid field contents.
 
 A record with a `String` or `Vec<T>` field has no single fixed cost. The generated
 converter counts its root and fixed fields together, then passes the same mutable
@@ -230,19 +251,12 @@ reserve memory fallibly, and validate their contents. During actual-value traver
 an enum counts the fields of its selected alternative rather than inactive alternatives. Sibling
 fields share the value/byte counters, and depth is restored when a child finishes.
 
-Copied arguments and results also have an isolated default budget. When every
-possible shape is allocation-free, `ComValue::MAX_COST` describes an upper bound
-on its value count and depth. If that whole bound fits, the compiler can omit
-runtime budget bookkeeping and call the same field validators. If the bound is
-too large or unknown, conversion falls back to counting the actual value. A
-large unused enum alternative or absent optional payload cannot make a small
-valid value fail during ordinary conversion. Buffer conversion can likewise
-prepay an affordable maximum for all elements; an unaffordable maximum falls
-back to actual-variant accounting. Owned sequences retain their shared parent
-budget and prepay only exact `FIXED_COST`. Spending an affordable `MAX_COST` in
-that shared traversal would charge inactive payloads and steal a later sibling's
-allowance. Permuting siblings with the same actual count/depth/bytes cannot change
-acceptance.
+Only exact costs may be prepaid in this shared traversal. An upper bound
+would charge inactive payloads and could consume the allowance a later
+sibling needs. Permuting siblings with the same actual count, depth and
+storage cannot change acceptance. Numeric costs are independent of the
+inline proof. A variable or overflowing count cannot make a representable
+inline value fail conversion on a matched call.
 
 A borrowed `Vec<T>` producer reuses its original element region when the recursive
 `BORROW_ABI_REPR` layout proof and an exact element cost both hold. The source remains
@@ -253,7 +267,7 @@ elements retain a converted wire vector and concrete child guards. Receiver
 
 ```mermaid
 flowchart TD
-    V["Convert one value"] --> F{"Exact allocation-free count known?"}
+    V["Convert with a shared budget"] --> F{"Exact allocation-free count known?"}
     F -->|Yes| P["Check count and depth once"]
     F -->|No| A["Count selected root and fixed fields; share budget with dynamic fields"]
     P --> C["Validate active tags, boolean bytes, and fields"]
@@ -261,16 +275,11 @@ flowchart TD
     C --> R["Construct application value or return an error"]
 ```
 
-Text equivalent: budgeting determines whether the conversion fits resource
-limits; field validation determines whether its contents are valid. Combining
-budget checks removes neither responsibility. Custom codecs default to ordinary
-recursive accounting unless their unsafe implementation supplies these proofs.
-
-Permanent tests cover exact counts/depths, mixed fixed and dynamic records,
-booleans in arrays, enum alternatives with different costs, buffer totals, and
-an optional value whose largest shape exceeds the default depth while its absent
-shape still succeeds. Tests also verify pointer identity for matching readable
-arrays and checked acquisition of Boolean values from explicit raw imports.
+Tests cover exact counts and depths, mixed fixed and dynamic records, enum
+alternatives with different costs and a fully present option chain beyond
+the default depth. They also verify forwarded inline references, pointer
+identity for matching readable arrays and checked acquisition of restricted
+values at the end of large buffers.
 
 ## Closed types and inferred persistence
 
@@ -362,10 +371,10 @@ fingerprints, lexical scope, nested types, and retained source names.
 ## Collection constructors and borrows
 
 `Vec<T>` is owned variable-length storage. `[T]` describes an
-unsized sequence referent; `&[T]` borrow readable elements and
-`&mut [T]` are output-only: implementations receive `NcOutputWriter`,
-callers supply `NcOutput`, and only a successfully reported initialized prefix
-becomes native values. Old destination values are not input.
+unsized sequence referent. `&[T]` borrows readable elements and
+`&mut [T]` is output-only. Implementations receive `NcOutputWriter`.
+Only a successfully reported initialized prefix becomes native values.
+The writer never reads old destination contents.
 A record field cannot store either a slice or a borrowed slice. The old field
 spelling `items: &[T]` no longer implicitly creates an owned vector; write
 `items: Vec<T>` instead. Method buffers retain their call-scoped ownership.
@@ -409,10 +418,12 @@ foreign result is recursively validated before the wrapper returns it.
 A matched readable buffer borrows live, aligned, producer-valid elements for
 the call. The producer supplies valid Boolean values, enum tags and active
 fields. A recursively proven matching layout allows direct borrowing, including
-Boolean and eligible `ComOption` and `ComResult` elements. Fallback conversion
-uses bounded temporary storage for nonempty input. Zero elements require no
-allocation or pointer access, and their logical offset still reaches the
-method. Direct borrowing keeps the source immutable and live throughout the call.
+Boolean and eligible `ComOption` and `ComResult` elements. Plain calls
+require this direct-borrow proof on both peers. A converted readable slice
+such as `&[ComOption<()>]` needs a root `ComResult<_, Status>` because
+the caller and provider may each need a fallible reservation. Empty inputs
+need no allocation or pointer access and retain their logical offset.
+Direct borrowing keeps the source immutable and live throughout the call.
 
 Outputs use fresh write-only slots and a separate initialized-prefix count.
 The caller never supplies old destination contents as input. For matching
@@ -425,9 +436,10 @@ COM results before buffer acquisition so a late failure drops the owner. See the
 [directional buffer contract](COM_OUTPUT_BUFFERS.md) and
 [prepared completion contract](COM_OUTPUT_COMPLETION.md).
 
-Shared recursive conversion charges actual selected fields against the enclosing
-budget. Restricted and converted outputs prepay a finite element maximum for their whole
-capacity before dispatch. Copied returns use ordinary actual-value accounting.
+For plain calls, obtain a `PreparedOutput` with `NcOutput::prepare` before
+dispatch. Fallible calls take `NcOutput` directly and prepare it in the
+wrapper. Preparation reserves the requested capacity for every local layout.
+Completion allocates no additional storage.
 
 External native adapters supply the values and storage required by the declared
 call. Use checked raw import to test raw proposals before forwarding them to a

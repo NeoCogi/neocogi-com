@@ -247,6 +247,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let source_docs = &method.doc_attrs;
         let docs = raw_vtable_method_docs(trait_ident, method);
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
+        let native_return = native_return(nc, method);
         let out_param = output_parameters(nc, method, &output_local, &scoped_context, &scoped_abi_callback);
         quote! {
             #(#source_docs)*
@@ -258,7 +259,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 #this_local: *mut ::core::ffi::c_void,
                 #(#abi_args,)*
                 #out_param
-            ) -> #nc::NcStatus,
+            ) #native_return,
         }
     });
 
@@ -275,6 +276,29 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // Argument bindings are positional and distinct from dispatch helpers.
         // Mixed-site spans additionally isolate ordinary macro expansion.
         let params = method.args.iter().flat_map(raw_vtable_arg_params);
+        // Callback delivery retains its status protocol. On an ordinary
+        // call every returning path must initialize the declared result.
+        let scoped = matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. });
+        let reject = if scoped {
+            quote! { return #status_local.normalize_error() }
+        } else if method.fallible {
+            quote! {{
+                // SAFETY: the caller grants fresh, exclusive result storage.
+                unsafe { #nc::ValueResult::write_err(#output_local, #status_local.normalize_error()); }
+                return;
+            }}
+        } else {
+            // The non-unwinding C entry point cannot return an invented result.
+            quote! { ::core::panic!("plain COM provider broke its delivery contract: {:?}", #status_local) }
+        };
+        // Even a rejected earlier argument must leave every prefix unpublished.
+        let clear_counts = method.args.iter().filter_map(|arg| {
+            let AbiArgKind::OutputBuffer { .. } = &arg.kind else {
+                return None;
+            };
+            let written = buffer_written_ident(&arg.binding);
+            Some(quote! { unsafe { *#written = 0; } })
+        });
         // Each by-value ComBox parameter already owns its input when the thunk
         // starts. Rust drops these locals on any subsequent conversion error.
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
@@ -287,11 +311,11 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     // and the checked import confirms the exact view.
                     let #ident = match unsafe { #nc::#wrapper::<#interface_ty>::try_from_raw(#ident) } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        ::core::result::Result::Err(#status_local) => #reject,
                     };
                 }
-            },
-            AbiArgKind::BorrowedValue { value_ty } => {
+            }
+            AbiArgKind::BorrowedValue { value_ty, .. } => {
                 let ident = &arg.binding;
                 quote! {
                     // SAFETY: the caller keeps the concrete wire record and
@@ -305,7 +329,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 quote! {
                     // SAFETY: copied wire storage is initialized; restricted fields are validated here.
                     let #ident = match unsafe { #nc::decode_inline::<#ty>(&#ident) } {
-                        ::core::result::Result::Ok(#value_local) => #value_local, ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        ::core::result::Result::Ok(#value_local) => #value_local, ::core::result::Result::Err(#status_local) => #reject,
                     };
                 }
             }
@@ -315,7 +339,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     // SAFETY: The caller keeps the active interface borrow live through dispatch.
                     let #ident = match unsafe { #ident.__nc_decode() } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        ::core::result::Result::Err(#status_local) => #reject,
                     };
                 }
             }
@@ -330,7 +354,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     // A direct borrow also requires the matching layout proof.
                     let #values = match unsafe { #nc::DecodedInput::<#element_ty>::from_call(#ptr, #len) } {
                         ::core::result::Result::Ok(#values_local) => #values_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        ::core::result::Result::Err(#status_local) => #reject,
                     };
                     let #ident = #nc::NcCopyFromBufferOffset::new(#offset, #values.as_slice());
                 }
@@ -341,17 +365,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 let len = buffer_len_ident(ident);
                 let ptr = buffer_ptr_ident(ident);
                 let values = buffer_values_ident(ident);
-                let written = buffer_written_ident(ident);
                 quote! {
-                    // SAFETY: raw caller grants a separate writable count slot;
-                    // rejection never publishes a partially produced prefix.
-                    unsafe { *#written = 0; }
                     let mut #values = 0_u64;
                     // SAFETY: raw caller grants exclusive uninitialized wire
                     // capacity. No old destination field is read or decoded.
                     let #ident = match unsafe { #nc::NcOutputWriter::<#element_ty>::from_call(#offset, #ptr, #len, &mut #values) } {
                         ::core::result::Result::Ok(#writer_local) => #writer_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        ::core::result::Result::Err(#status_local) => #reject,
                     };
                 }
             }
@@ -371,21 +391,24 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         });
         // Implementation writes are already encoded directly into caller capacity.
         // Publish every prefix only after the return value also encoded successfully.
-        let buffer_publication = method.args.iter().filter_map(|arg| {
-            let AbiArgKind::OutputBuffer { .. } = &arg.kind else { return None; };
-            let values = buffer_values_ident(&arg.binding);
-            let written = buffer_written_ident(&arg.binding);
-            Some(quote! { unsafe { *#written = #values; } })
-        }).collect::<Vec<_>>();
+        let buffer_publication = method
+            .args
+            .iter()
+            .filter_map(|arg| {
+                let AbiArgKind::OutputBuffer { .. } = &arg.kind else {
+                    return None;
+                };
+                let values = buffer_values_ident(&arg.binding);
+                let written = buffer_written_ident(&arg.binding);
+                Some(quote! { unsafe { *#written = #values; } })
+            })
+            .collect::<Vec<_>>();
         let arg_names = method.args.iter().map(|arg| &arg.binding);
+        let native_return = native_return(nc, method);
         let out_param = output_parameters(nc, method, &output_local, &scoped_context, &scoped_abi_callback);
-        let scoped = matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. });
-        // Encode only the selected case. A delivered application error is
-        // native success, but transfers no owner and publishes no buffer counts.
+        // Only the success case transfers a value and publishes prefixes.
         let encode = match &method.ok.kind {
-            AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain if method.fallible => quote! { #nc::encode_inline(#value_local) },
-            AbiReturnKind::Plain => quote! { #nc::encode_inline(&#value_local) },
+            AbiReturnKind::Void | AbiReturnKind::Plain => quote! {},
             AbiReturnKind::ScopedBorrow { direct: true, .. } => quote! { #value_local.as_raw() },
             AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { .. } => {
                 let wire = &method.ok.abi_ty;
@@ -396,11 +419,11 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             AbiReturnKind::Owned(_) => quote! { #value_local },
         };
         let encode = match &method.ok.kind {
-            AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => {
+            AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => {
                 let error = if scoped {
                     quote! { return #scoped_call.finish(#status_local.normalize_error()) }
                 } else {
-                    quote! { return #status_local.normalize_error() }
+                    reject.clone()
                 };
                 quote! {
                     match #encode {
@@ -411,26 +434,58 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             }
             _ => encode,
         };
-        let deliver = |wire: TokenStream| if scoped {
-            // SAFETY: the provider's continuation keeps the selected borrow live
-            // through the synchronous native callback, including nested calls.
-            quote! { unsafe { #scoped_abi_callback(#scoped_context, #wire); } }
-        } else {
-            // SAFETY: the caller supplies aligned writable result storage.
-            quote! { unsafe { #output_local.write(#wire); } }
+        let deliver = |wire: TokenStream| {
+            if scoped {
+                // SAFETY: the provider's continuation keeps the selected borrow live
+                // through the synchronous native callback, including nested calls.
+                quote! { unsafe { #scoped_abi_callback(#scoped_context, #wire); } }
+            } else {
+                // SAFETY: the caller supplies aligned writable result storage.
+                quote! { unsafe { #output_local.write(#wire); } }
+            }
         };
         let publish = if matches!(method.ok.kind, AbiReturnKind::Void) {
             quote! { #(#buffer_publication)* }
+        } else if matches!(method.ok.kind, AbiReturnKind::Plain) {
+            // Encode in the final destination so a large success is never
+            // copied through a temporary result union on either error path.
+            if method.fallible {
+                quote! {
+                    match #result_local {
+                        #nc::ComResult::Ok(ref #value_local) => {
+                            // SAFETY: the slot is exclusive and disjoint from this value.
+                            match unsafe { #nc::ValueResult::write_ok(#output_local, #value_local) } {
+                                ::core::result::Result::Ok(()) => { #(#buffer_publication)* }
+                                ::core::result::Result::Err(#status_local) => {
+                                    // SAFETY: encoding failed before the success tag was published.
+                                    unsafe { #nc::ValueResult::write_err(#output_local, #status_local.normalize_error()); }
+                                }
+                            }
+                        }
+                        #nc::ComResult::Err(#status_local) => {
+                            // SAFETY: only the declared error arm is initialized.
+                            unsafe { #nc::ValueResult::write_err(#output_local, #status_local); }
+                        }
+                    }
+                }
+            } else {
+                quote! {
+                    // SAFETY: the caller grants a fresh result slot.
+                    if let ::core::result::Result::Err(#status_local) =
+                        unsafe { #nc::write_inline(#output_local, &#result_local) }
+                    { #reject }
+                    #(#buffer_publication)*
+                }
+            }
         } else if method.fallible {
-            let by_ref = matches!(method.ok.kind, AbiReturnKind::Plain).then(|| quote! { ref });
-            let success = deliver(quote! { #nc::NcMethodResult::ok(#raw_local) });
-            let failure = deliver(quote! { #nc::NcMethodResult::err(#status_local) });
+            let success = deliver(quote! { #nc::ValueResult::ok(#raw_local) });
+            let failure = deliver(quote! { #nc::ValueResult::err(#status_local) });
             quote! {
                 match #result_local {
-                    #nc::ComResult::Ok(#by_ref #value_local) => {
+                    #nc::ComResult::Ok(#value_local) => {
                         let #raw_local = #encode;
-                        #(#buffer_publication)*
                         #success
+                        #(#buffer_publication)*
                     }
                     #nc::ComResult::Err(#status_local) => { #failure }
                 }
@@ -440,20 +495,20 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             quote! {
                 let #value_local = #result_local;
                 let #raw_local = #encode;
-                #(#buffer_publication)*
                 #success
+                #(#buffer_publication)*
             }
         };
         let borrow = match dispatch {
             ReceiverStorage::Scoped => quote! { #nc::serialization::scope::ScopedComObject::<#implementation>::borrow_mut(#this_local) },
             ReceiverStorage::Owned => match method.receiver {
-            AbiReceiver::Shared => quote! {
-                    <#implementation as #nc::ComObject>::borrow_abi_ref(#this_local)
+                AbiReceiver::Shared => quote! {
+                        <#implementation as #nc::ComObject>::borrow_abi_ref(#this_local)
+                },
+                AbiReceiver::Mutable => quote! {
+                        <#implementation as #nc::ComExclusiveObject>::borrow_abi_mut(#this_local)
+                },
             },
-            AbiReceiver::Mutable => quote! {
-                    <#implementation as #nc::ComExclusiveObject>::borrow_abi_mut(#this_local)
-            },
-        },
         };
         let receiver = match dispatch {
             ReceiverStorage::Owned => quote! { #value_ident },
@@ -480,7 +535,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 #binding #invoke;
                 #release
                 #publish
-                #nc::NC_OK
             }
         };
         quote! {
@@ -501,15 +555,17 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 #this_local: *mut ::core::ffi::c_void,
                 #(#params,)*
                 #out_param
-            ) -> #nc::NcStatus {
+            ) #native_return {
                 // SAFETY: the receiver is mandatory and live in every typed call.
                 let #this_local = unsafe { ::core::ptr::NonNull::new_unchecked(#this_local) };
+                // SAFETY: every count has a distinct writable slot on entry.
+                #(#clear_counts)*
                 #(#arg_conversions)*
                 // SAFETY: The paired table identifies the storage. The caller
                 // supplies the lifetime and access declared by this receiver.
                 let #receiver_mut #value_ident = match unsafe { #borrow } {
                     ::core::result::Result::Ok(#value_local) => #value_local,
-                    ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                    ::core::result::Result::Err(#status_local) => #reject,
                 };
                 #completion
             }
@@ -597,8 +653,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         };
         arguments.chain(result)
     });
+    let checks = methods.iter().map(|method| check_method_codecs(nc, method));
     let abi = quote! {
         #(#tagged_wires)*
+        #(#checks)*
         #input
 
         // The marker gives ComRaw/ComArc their static interface contract.
@@ -759,6 +817,64 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     Ok(InterfaceExpansion { abi, implementation })
 }
 
+/// Enforce conversion guarantees even for independently supplied bindings.
+/// Both peers compile the callable contract. Plain readable slices must
+/// borrow directly because allocating in the provider can fail after entry.
+fn check_method_codecs(nc: &syn::Path, method: &AbiMethod) -> TokenStream {
+    let copied = |ty: &syn::Type| {
+        if method.fallible {
+            quote! { ::core::assert!(<#ty as #nc::ComValue>::INLINE, "matched ABI requires an inline codec"); }
+        } else {
+            quote! { ::core::assert!(<#ty as #nc::ComValue>::INFALLIBLE_INLINE, "plain method requires an infallible inline codec"); }
+        }
+    };
+    let tagged = |ty: &syn::Type| {
+        if method.fallible {
+            quote! { ::core::assert!(#ty::__NC_INLINE, "matched enum requires inline fields"); }
+        } else {
+            quote! { ::core::assert!(#ty::__NC_INFALLIBLE, "plain method requires infallible enum fields"); }
+        }
+    };
+    let mut checks = TokenStream::new();
+    for arg in &method.args {
+        match &arg.kind {
+            AbiArgKind::Plain => checks.extend(copied(&arg.rust_ty)),
+            AbiArgKind::TaggedBorrow { .. } => checks.extend(tagged(&arg.abi_ty)),
+            AbiArgKind::CopyFromBufferOffset { element_ty } => {
+                checks.extend(copied(element_ty));
+                if !method.fallible {
+                    checks.extend(quote! {
+                        ::core::assert!(<#element_ty as #nc::ComValue>::BORROW_MATCHED_ABI_REPR,
+                            "converted input slices require ComResult<..., Status>");
+                    });
+                }
+            }
+            AbiArgKind::OutputBuffer { element_ty } => checks.extend(copied(element_ty)),
+            AbiArgKind::BorrowedValue { value_ty, inline: true } => checks.extend(copied(value_ty)),
+            AbiArgKind::ComBox | AbiArgKind::OwnerBorrow { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::BorrowedValue { inline: false, .. } => {}
+        }
+    }
+    match &method.ok.kind {
+        AbiReturnKind::Plain => checks.extend(copied(&method.ok.rust_ty)),
+        AbiReturnKind::Tagged { .. } | AbiReturnKind::ScopedBorrow { direct: false, .. } => checks.extend(tagged(&method.ok.abi_ty)),
+        AbiReturnKind::ScopedBorrow { direct: true, .. } | AbiReturnKind::Void | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => {}
+    }
+    if checks.is_empty() {
+        checks
+    } else {
+        quote! { const _: () = { #checks }; }
+    }
+}
+
+/// Only a scoped callback can be refused without delivering a value.
+/// Ordinary methods return void and write the declared wire on every return.
+fn native_return(nc: &syn::Path, method: &AbiMethod) -> TokenStream {
+    match method.ok.kind {
+        AbiReturnKind::ScopedBorrow { .. } => quote! { -> #nc::NcStatus },
+        _ => TokenStream::new(),
+    }
+}
+
 /// Emits one physical result contract for both sides of dispatch.
 fn output_parameters(nc: &syn::Path, method: &AbiMethod, output: &syn::Ident, context: &syn::Ident, callback: &syn::Ident) -> TokenStream {
     let wire = method.wire_type(nc);
@@ -769,18 +885,36 @@ fn output_parameters(nc: &syn::Path, method: &AbiMethod, output: &syn::Ident, co
     }
 }
 
-/// Native conversion and dispatch use checked Rust operations internally. Only
-/// the declared status carrier can represent failure in a public signature.
+/// Determines how a checked operation reaches the declared error arm.
+enum ErrorOrigin {
+    /// The outer tag selects an application error, including zero or positive data.
+    Delivery,
+    /// An adapter could not prepare an argument or acquire a proposed result.
+    Adapter,
+}
+
+/// Normalize only in the error arm. Mapping the complete Result first can
+/// materialize an additional full-size array on unoptimized caller stacks.
+fn fallible_value(nc: &syn::Path, names: &mut PrivateNames, expression: TokenStream, origin: ErrorOrigin) -> TokenStream {
+    let ok = names.binding("__nc_ok");
+    let error = names.binding("__nc_error");
+    let status = match origin {
+        ErrorOrigin::Delivery => quote! { #error },
+        ErrorOrigin::Adapter => quote! { #error.normalize_error() },
+    };
+    quote! {
+        match #expression {
+            ::core::result::Result::Ok(#ok) => #ok,
+            ::core::result::Result::Err(#error) => return #nc::ComResult::Err(#status),
+        }
+    }
+}
+
+/// Local preparation and acquisition use adapter errors. Normalize them
+/// before they can enter the public result, on both sides of dispatch.
 fn checked(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateNames, expression: TokenStream) -> TokenStream {
     if method.fallible {
-        let ok = names.binding("__nc_ok");
-        let error = names.binding("__nc_error");
-        quote! {
-            match #expression {
-                ::core::result::Result::Ok(#ok) => #ok,
-                ::core::result::Result::Err(#error) => return #nc::ComResult::Err(#error),
-            }
-        }
+        fallible_value(nc, names, expression, ErrorOrigin::Adapter)
     } else {
         quote! { (#expression).expect("infallible COM method failed") }
     }
@@ -795,13 +929,13 @@ fn checked(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateNames, express
 fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateNames) -> proc_macro2::TokenStream {
     // Private locals cannot capture authored const expressions in value types.
     let this_local = names.binding("__nc_this");
-    let status_local = names.binding("__nc_status");
     let result_local = names.binding("__nc_result");
     let output_local = names.binding("__nc_out");
     let method_ident = &method.ident;
     let args = method.args.iter().map(|arg| {
         let ident = &arg.binding;
         match &arg.kind {
+            AbiArgKind::OutputBuffer { element_ty } if !method.fallible => quote! { #ident: #nc::PreparedOutput<'_, #element_ty> },
             AbiArgKind::OutputBuffer { element_ty } => quote! { #ident: #nc::NcOutput<'_, #element_ty> },
             _ => {
                 let ty = &arg.rust_ty;
@@ -841,21 +975,21 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
     let rust_ret = &method.ok.rust_ty;
     let receiver = safe_receiver(method.receiver);
     // Only output storage and decoding depend on the return shape. All callers
-    // prepare inputs and check the native status in the same order.
+    // prepare inputs before transferring any ownership.
     let (output_storage, output_argument, success) = match &method.ok.kind {
         AbiReturnKind::Void => (quote! {}, quote! {}, quote! {}),
         kind => {
             let abi_ret = method.wire_type(nc);
-            // SAFETY: native success initializes the slot. Inspect the tag before
+            // SAFETY: normal return initializes the slot. Inspect the tag before
             // touching either the success wire or any companion output count.
             let raw = if matches!(kind, AbiReturnKind::Plain) {
                 if method.fallible {
-                    checked(nc, method, names, quote! { unsafe { #output_local.assume_init_ref().ok_ref() } })
+                    fallible_value(nc, names, quote! { unsafe { #output_local.assume_init_ref().ok_ref() } }, ErrorOrigin::Delivery)
                 } else {
                     quote! { unsafe { #output_local.assume_init_ref() } }
                 }
             } else if method.fallible {
-                checked(nc, method, names, quote! { unsafe { #output_local.assume_init().take() } })
+                fallible_value(nc, names, quote! { unsafe { #output_local.assume_init().take() } }, ErrorOrigin::Delivery)
             } else {
                 quote! { unsafe { #output_local.assume_init() } }
             };
@@ -893,11 +1027,6 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             )
         }
     };
-    let failure = if method.fallible {
-        quote! { return #nc::ComResult::Err(#status_local); }
-    } else {
-        quote! { ::core::panic!("infallible COM method failed: {:?}", #status_local); }
-    };
     let success = if !method.fallible {
         success
     } else if matches!(rust_ret, syn::Type::Tuple(tuple) if tuple.elems.is_empty()) {
@@ -913,20 +1042,17 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
     } else {
         (quote! { let #result_local = #success; }, quote! { #result_local })
     };
-    // failed_result_ignores_output in proof/ComProof/Wire.lean describes the
-    // status check before the generated caller decodes ordinary output storage.
-    // complete_success_iff and complete_transferred_owner in proof/ComProof/Output.lean
-    // describe publishing all buffers together and dropping a returned owner on error.
+    // Select the active result before any companion count. Acquiring a
+    // transfer first lets Rust settle it if a later output fails.
     let body = quote! {
         #(#arg_preparations)*
         #output_storage
         let #this_local = self.__nc_pointer.as_raw();
         // SAFETY: the receiver and borrowed inputs remain live through dispatch.
         // Preparation succeeded, so each boxed input now transfers to the thunk.
-        let #status_local = unsafe {
+        unsafe {
             ((*#this_local.vtable).#method_ident)(#this_local.object, #(#arg_names,)* #output_argument)
         };
-        if #status_local.is_err() { #failure }
         // Success initializes the declared result slot. Take any transferred
         // owner before checking buffers so a later error drops that owner.
         #acquire
@@ -1005,6 +1131,7 @@ fn safe_arg_preparation(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateN
             let ty = &arg.abi_ty;
             quote! { #ty::__nc_encode(#ident) }
         }
+        AbiArgKind::OutputBuffer { .. } if !method.fallible => return Some(quote! { let mut #ident = #ident; }),
         AbiArgKind::OutputBuffer { .. } => quote! { #ident.prepare() },
         AbiArgKind::CopyFromBufferOffset { .. } => quote! { #nc::EncodedInput::new(#ident) },
         AbiArgKind::ComBox | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => return None,

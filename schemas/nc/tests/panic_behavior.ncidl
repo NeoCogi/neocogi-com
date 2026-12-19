@@ -1,9 +1,14 @@
 #[id("81679519-7286-5466-bbe2-e32188f1560d")]
 interface IPanics {
     fn panic_now(&self);
+    /// A broken provider cannot complete an invalid plain success.
+    fn invalid(&self) -> Switch;
 }
 
 #[id("ab399b79-330b-58d6-a6e9-eb0fa01fa4c9")]
 interface IDropPanics {
     fn touch(&self);
 }
+
+/// A live value must belong to the declared integer domain.
+enum Switch: u8 { Off = 0, On = 1 }

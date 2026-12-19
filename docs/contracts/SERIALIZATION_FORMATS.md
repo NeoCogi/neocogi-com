@@ -186,7 +186,8 @@ the gate releases. The enclosing scope keeps the value live and the method
 view grants access only for that borrow.
 
 NCB conveniences preserve detailed local byte-offset errors. COM format methods
-return `NcStatus`; no Rust error representation crosses an artifact boundary.
+report errors in the status arm of their declared result. Even stack-backed
+ordinary slots write a tagged error on busy refusal.
 An owning NCB factory returns `NC_E_OUT_OF_RANGE` when its byte limit cannot
 hold the header. A refused output-buffer reservation returns
 `NC_E_OUT_OF_MEMORY`, both during creation and during a write. Creation failures
@@ -334,7 +335,7 @@ on the same binding or root. This guarantee starts after registration.
 The direct Rust helpers `factory()`, `ncb::factory()`, `ncb::format()` and
 `json::factory()` use Rust's infallible allocation policy and can abort on refusal.
 
-Built-in NCB and JSON status-returning slots report `NC_E_OUT_OF_MEMORY`
+Fallible built-in NCB and JSON methods report `NC_E_OUT_OF_MEMORY`
 when required codec-owned storage is refused. This covers owning session
 creation, input, syntax and cursor storage, and construction and finish of
 the output. JSON can refuse source creation when parsing runs out of storage.
@@ -360,7 +361,7 @@ representation and allocation-free diagnostics.
 `Format::serialize` and `deserialize` return a caller-owned `serialization::Error`
 with `status`, `message`, `path` and optional coordinates. They copy the diagnostic
 before releasing the failed COM session. Low-level creation/traversal methods
-still return `NcStatus`; callers retaining a session can query details themselves.
+carry `NcStatus` errors in their result. Callers retaining a session can query details themselves.
 Diagnostic details accompany the returned operation only if the implementation reports
 the same failure status. Otherwise the original operation status uses a generic
 diagnostic. Diagnostic copies are bounded to 64 KiB each in the

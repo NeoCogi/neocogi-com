@@ -8,10 +8,10 @@ use std::sync::{
 use allocation_probe::Probe;
 
 /// A copied result with 100,000 bytes and 1,000,001 logical values.
-pub(super) type Excessive = [CountAtom; 100_000];
+pub(super) type LargeArray = [CountAtom; 100_000];
 
-/// Constructs a valid value whose logical cost exceeds the call budget.
-pub(super) fn excessive_payload() -> Excessive {
+/// Constructs a valid value whose logical cost exceeds the default bounded traversal.
+pub(super) fn large_payload() -> LargeArray {
     [CountAtom { value: Default::default() }; 100_000]
 }
 
@@ -88,11 +88,11 @@ impl IComplete for Receiver {
             Ok(42)
         })
     }
-    /// Returns a value that exceeds the logical output limit after storing the input.
-    fn excessive(&mut self, first: ComBox<IItemAbi>) -> neocogi_com_sdk::ComResult<Excessive, NcStatus> {
+    /// Returns a value that exceeds the former output limit after storing the input.
+    fn large_array(&mut self, first: ComBox<IItemAbi>) -> neocogi_com_sdk::ComResult<LargeArray, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
         self.children[0] = Some(first);
-        neocogi_com_sdk::ComResult::Ok(excessive_payload())
+        neocogi_com_sdk::ComResult::Ok(large_payload())
     }
 
     /// Stores the moved input and transfers the previous owner after writing short prefixes.
@@ -146,12 +146,12 @@ fn delivered_error_discards_prefix_and_initializes_result() {
     let raw = receiver.as_com_mut().as_raw();
     let mut word = 0;
     let mut written = 99;
-    let mut result = neocogi_com_sdk::NcMethodResult::ok(17);
+    let mut result = neocogi_com_sdk::ValueResult::ok(17);
     // SAFETY: this provides a live exclusive receiver, transfers the boxed argument
     // once, and supplies separate writable wire, count and result storage.
-    let status = unsafe { ((*raw.vtable).direct)(raw.object, first, 1, 1, &mut word, &mut written, &mut result) };
-    assert_eq!((status, word, written), (NC_OK, 33, 0));
-    // SAFETY: native success initialized this tagged result.
+    unsafe { ((*raw.vtable).direct)(raw.object, first, 1, 1, &mut word, &mut written, &mut result) };
+    assert_eq!((word, written), (33, 0));
+    // SAFETY: normal return initialized this tagged result.
     assert_eq!(unsafe { result.take() }, Err(NC_E_CLOSED));
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 1);
@@ -289,67 +289,31 @@ fn implementation_rejection_drops_owners_without_publishing_outputs() {
 }
 
 #[test]
-fn maximum_variant_cost_is_admitted_before_dispatch_on_both_sides() {
-    // Choice::Filled costs five values: enum, record, array, and two bools.
-    // The current Idle variant is cheap; the possible output determines admission.
-    let count = MAX_VALUE_COUNT / 5 + 1;
+fn large_output_is_admitted_before_dispatch_on_both_sides() {
+    // A valid full prefix may exceed a local recursive traversal budget.
+    let count = if cfg!(miri) { 2 } else { MAX_VALUE_COUNT / 5 + 1 };
     let (mut receiver, calls) = receiver();
     let ([first, second], drops) = items();
     let mut choices = NcOutputBuffer::<Choice>::new();
     let mut flags = NcOutputBuffer::<bool>::new();
-    let probe = Probe::start(Some(0));
     let result = receiver.complete(first, second, choices.output(0, count), flags.output(0, 0), false, false);
-    let report = probe.finish();
-    let status = result.into_result().unwrap_err();
-    assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert_eq!(report.attempts, 0);
-
-    assert_eq!(drops.load(SeqCst), 2);
-    assert_eq!(calls.load(SeqCst), 0);
-
-    // Bypass the safe caller and prove the implementation enforces the same contract.
-    let ([first, second], drops) = items();
-    let mut wires = vec![encode_inline(&Choice::Idle).unwrap(); count];
-    let raw = receiver.as_raw();
-    let mut output = std::mem::MaybeUninit::uninit();
-    let mut choices_written = 0_u64;
-    let mut flags_written = 0_u64;
-    let probe = Probe::start(Some(0));
-    // SAFETY: both transfers are independent boxed owners. Buffers and output
-    // storage use valid separate, writable regions of the generated wire types.
-    let status = unsafe {
-        ((*raw.vtable).complete)(
-            raw.object,
-            first,
-            second,
-            0,
-            count as u64,
-            wires.as_mut_ptr(),
-            &mut choices_written,
-            0,
-            0,
-            std::ptr::null_mut(),
-            &mut flags_written,
-            0,
-            0,
-            output.as_mut_ptr(),
-        )
-    };
-    let report = probe.finish();
-    assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert_eq!(report.attempts, 0);
-    assert_eq!(calls.load(SeqCst), 0);
+    assert!(result.into_result().is_ok());
+    assert_eq!(choices.as_slice().len(), count);
+    assert!(choices.as_slice().iter().all(|v| *v == Choice::Filled(Details { flags: [true, false] })));
+    assert_eq!(calls.load(SeqCst), 1);
+    assert_eq!(drops.load(SeqCst), 0);
+    drop(receiver);
     assert_eq!(drops.load(SeqCst), 2);
 }
 
 #[test]
-fn excessive_copied_result_fails_after_implementation_retains_owner() {
+fn large_copied_result_succeeds_after_implementation_retains_owner() {
     let (mut receiver, calls) = receiver();
     let ([first, second], drops) = items();
     let probe = Probe::start(Some(0));
-    let result = receiver.excessive(first);
+    let result = receiver.large_array(first);
     let report = probe.finish();
-    assert_eq!(result.into_result().unwrap_err(), NC_E_OUT_OF_RANGE);
+    assert_eq!(result.into_result().unwrap().len(), 100_000);
     assert_eq!(report.attempts, 0);
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 0);
@@ -372,8 +336,8 @@ unsafe extern "C" fn invalid_moved_output(
     flags_written: *mut u64,
     _reject: u8,
     _deny: u8,
-    result: *mut neocogi_com_sdk::NcMethodResult<<Choice as ComValue>::AbiRepr>,
-) -> NcStatus {
+    result: *mut neocogi_com_sdk::ValueResult<<Choice as ComValue>::AbiRepr, neocogi_com_sdk::NcStatus>,
+) {
     assert_eq!((choices_len, flags_len), (1, 1));
     // SAFETY: the fixture transfers independent boxed owners. Output buffers
     // have distinct initialized writable capacity for one element each.
@@ -384,9 +348,8 @@ unsafe extern "C" fn invalid_moved_output(
         *flags = 1;
         *choices_written = 1;
         *flags_written = flags_len + 1;
-        result.write(neocogi_com_sdk::NcMethodResult::ok(encode_inline(&Choice::Idle).unwrap()));
+        result.write(neocogi_com_sdk::ValueResult::ok(encode_inline(&Choice::Idle).unwrap()));
     }
-    NC_OK
 }
 
 #[test]
@@ -423,12 +386,12 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
     flags_capacity: u64,
     flags: *mut u8,
     flags_written: *mut u64,
-    result: *mut neocogi_com_sdk::NcMethodResult<ComBox<IItemAbi>>,
-) -> NcStatus {
-    let mut returned = core::mem::MaybeUninit::<neocogi_com_sdk::NcMethodResult<ComBox<IItemAbi>>>::uninit();
+    result: *mut neocogi_com_sdk::ValueResult<ComBox<IItemAbi>, neocogi_com_sdk::NcStatus>,
+) {
+    let mut returned = core::mem::MaybeUninit::<neocogi_com_sdk::ValueResult<ComBox<IItemAbi>, neocogi_com_sdk::NcStatus>>::uninit();
     // SAFETY: the fixture dispatches with the real receiver, moved owner and
     // distinct caller-prepared storage expected by this exact thunk.
-    let status = unsafe {
+    unsafe {
         (ICompleteVtblFor::<Receiver>::VTABLE.exchange_with_outputs)(
             this,
             item,
@@ -443,7 +406,7 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
             returned.as_mut_ptr(),
         )
     };
-    if status == NC_OK {
+    {
         // SAFETY: successful dispatch initializes both reported prefixes and
         // transfers a genuine box through the result slot. The replacement
         // table has a readable common prefix and only serves identity rejection.
@@ -461,12 +424,19 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
             // SAFETY: The raw proposal transfers its original sole genuine credit.
             owner = match unsafe { ComBox::try_from_raw(proposed) } {
                 Ok(owner) => owner,
-                Err(status) => return status,
+                Err(status) => {
+                    // SAFETY: publish only the failure. No prefix may escape.
+                    unsafe {
+                        *words_written = 0;
+                        *flags_written = 0;
+                        result.write(neocogi_com_sdk::ValueResult::err(status));
+                    }
+                    return;
+                }
             };
         }
-        unsafe { result.write(neocogi_com_sdk::NcMethodResult::ok(owner)) };
+        unsafe { result.write(neocogi_com_sdk::ValueResult::ok(owner)) };
     }
-    status
 }
 
 /// Result rejection takes precedence over buffer rejection. Both failures

@@ -21,7 +21,7 @@
 //
 // I gives the signed interface identity and thread permissions. A borrow
 // reserves the borrow source for its scope. A counted owner acts on its allocation.
-// Wire owns status gating, typed absence and checked raw conversion. Output publishes checked
+// Wire selects active cases and checks raw conversions. Output publishes checked
 // prefixes. Borrow and Boxed own borrow dependencies. Shared owns one header's
 // arithmetic and SharedCustody relates it to concrete addresses and calls.
 open System
@@ -29,6 +29,9 @@ open System
 /// Access to a live target. Mirrors ComProof.Borrow.Access in Access.lean.
 [<RequireQualifiedAccess>]
 type Access = Shared | Exclusive
+
+/// Send authorizes an exclusive worker borrow. Sync authorizes a shared one.
+type Threading = { Send: bool; Sync: bool }
 
 /// Raw slot selection, signed identity and custody from ComProof.Wire.
 module Wire =
@@ -94,7 +97,7 @@ module Wire =
         | Malformed -> Error MalformedPair
         | Complete pair -> Ok pair
 
-    /// Sign chooses the active method result. Every nonnegative code succeeds.
+    /// Native status applies to scoped delivery and separate factory protocols.
     type NativeStatus = Success | Failure of uint32
 
     let classifyNativeStatus (status: int32) =
@@ -128,19 +131,12 @@ module Wire =
         | WeakInput raw -> lookup raw.ControlWord expected |> Result.map (fun _ -> WeakView raw.ControlWord)
         | BoxInput raw -> checkRequiredPair identityAt expected raw |> Result.map BoxView
 
-    /// The selected case supplies its own interface identity or has no borrow.
-    let checkTaggedBorrowCase identityAt cases tag read =
-        match cases tag with
-        | None -> Error InvalidTag
-        | Some None -> Ok None
-        | Some (Some expected) -> checkRequiredPair identityAt expected (read ()) |> Result.map Some
-
+    /// A generated optional borrow checks its tag before reading the pair.
     let checkTaggedBorrow identityAt expected tag read =
-        let cases = function
-            | 0L -> Some None
-            | 1L -> Some (Some expected)
-            | _ -> None
-        checkTaggedBorrowCase identityAt cases tag read
+        match tag with
+        | 0L -> Ok None
+        | 1L -> checkRequiredPair identityAt expected (read ()) |> Result.map Some
+        | _ -> Error InvalidTag
 
     /// A nullable helper pair uses two null words for absence.
     let encodeOptional = function
@@ -174,10 +170,20 @@ module Wire =
 
     let private acceptOwner token = Accepted (Some (Owned token))
 
-    let readResult status read decode =
-        match status with
-        | Failure code -> Rejected (Native code, None)
-        | Success -> decode (read ())
+    /// Only a bundled outer status result admits a recoverable error.
+    type ReturnMode = Plain | Fallible
+
+    /// An initialized ordinary result or one ABI callback delivery.
+    type Delivery<'value> = Value of 'value | DeclaredError of int32
+
+    let admits mode = function
+        | Value _ -> true
+        | DeclaredError _ -> mode = Fallible
+
+    /// Never run the successful payload decoder on an error, even Err(0).
+    let completeDelivery decode = function
+        | Value value -> decode value
+        | DeclaredError code -> Rejected (Application code, None)
 
     /// Each case fixes both the authority and the native payload type.
     /// These readers already carry the producer's typed-owner premise.
@@ -187,30 +193,30 @@ module Wire =
         | RequiredBoxed of (unit -> PresentPair)
         | RequiredWeak of (unit -> nativeint)
 
-    let completeNativeOwner status slot =
-        let readSelected () =
+    let completeNativeOwner slot =
+        let selected =
             match slot with
             | RequiredShared read -> Some (Shared (read ()))
             | OptionalShared read -> Option.map Shared (read ())
             | RequiredBoxed read -> Some (Boxed (read ()))
             | RequiredWeak read -> Some (WeakShared (read ()))
-        readResult (classifyNativeStatus status) readSelected (Option.map Owned >> Accepted)
+        selected |> Option.map Owned |> Accepted
 
-    /// A native failure leaves the tag unread. Only the selected arm is initialized.
-    let completeMethodResult status readTag readOk readErr =
-        readResult (classifyNativeStatus status) readTag (function
-            | 0L -> readOk ()
-            | 1L -> Rejected (Application (readErr ()), None)
-            | _ -> Rejected (InvalidTag, None))
+    /// The active tag selects the only initialized union arm.
+    let completeMethodResult tag readOk readErr =
+        match tag with
+        | 0L -> completeDelivery id (Value (readOk ()))
+        | 1L -> completeDelivery id (DeclaredError (readErr ()))
+        | _ -> Rejected (InvalidTag, None)
 
-    let completeTaggedShared status readTag readOwner =
-        readResult (classifyNativeStatus status) readTag (function
-            | 0L -> Accepted None
-            | 1L -> Accepted (Some (Owned (Shared (readOwner ()))))
-            | _ -> Rejected (InvalidTag, None))
+    let completeTaggedShared tag readOwner =
+        match tag with
+        | 0L -> Accepted None
+        | 1L -> completeNativeOwner (RequiredShared readOwner)
+        | _ -> Rejected (InvalidTag, None)
 
-    let completeResult access status read =
-        readResult status read (selectBorrowed >> Option.map (fun pair -> Borrowed (access, pair)) >> Accepted)
+    let completeResult access read =
+        read () |> selectBorrowed |> Option.map (fun pair -> Borrowed (access, pair)) |> Accepted
 
     /// A present receiver address passes to storage recovery before dispatch.
     let withReceiver (view: PresentPair) recover = recover view.ObjectWord
@@ -264,6 +270,42 @@ module Wire =
             | Ok () -> acceptOwner (Shared pair)
             | Error error -> Rejected (error, Some (Shared pair))
 
+    /// Only ordinary result enums can include shared transfers.
+    type Direction = Input | Ordinary | Callback
+
+    /// Each result case selects access, signed permissions and exact identity
+    /// or its own non-borrowing custody. Copied values satisfy their codec.
+    type ResultCase =
+        | AbsentCase
+        | Copied
+        | BorrowCase of Access * Threading * Identity
+        | SharedOwner of Identity
+
+    /// Direct pairs have no tag. Tagged cases use zero-based ordinals.
+    type Cases = Direct of ResultCase | Tagged of ResultCase list
+
+    let select direction cases tag =
+        let alternatives = match cases with Direct item -> [item] | Tagged items -> items
+        let transfers = function SharedOwner _ -> true | _ -> false
+        if direction <> Ordinary && List.exists transfers alternatives then None
+        else
+            match cases, tag with
+            | Direct item, None -> Some item
+            | Tagged items, Some ordinal when 0L <= ordinal && ordinal < int64 items.Length -> Some items[int ordinal]
+            | _ -> None
+
+    /// Read the pair only for the selected case. Shared rejection preserves
+    /// the original credit owed cleanup after a failed identity check.
+    let completeCase direction cases tag identityAt read =
+        match select direction cases tag with
+        | None -> Rejected (InvalidTag, None)
+        | Some AbsentCase | Some Copied -> Accepted None
+        | Some (SharedOwner expected) -> trySharedFromRaw identityAt expected (read ())
+        | Some (BorrowCase (access, _, expected)) ->
+            match checkRequiredPair identityAt expected (read ()) with
+            | Ok pair -> Accepted (Some (Borrowed (access, pair)))
+            | Error error -> Rejected (error, None)
+
     let tryWeakFromRaw (checkWeak: nativeint -> Identity -> Result<unit, Error>) expected raw =
         if raw.ControlWord = 0n then Rejected (RequiredPairAbsent, None)
         else
@@ -283,7 +325,9 @@ module Wire =
 
     /// The sign-selected factory arm is a raw transfer with required presence.
     let completeNativeFactory identityAt expected status read =
-        readResult (classifyNativeStatus status) read (trySharedFromRaw identityAt expected)
+        match classifyNativeStatus status with
+        | Failure code -> Rejected (Native code, None)
+        | Success -> trySharedFromRaw identityAt expected (read ())
 
 /// Grouped output checks from ComProof.Output. Each prefix describes its own
 /// valid exclusive destination and an initialized active prefix on fitting success.
@@ -357,9 +401,6 @@ module Borrow =
 
         outer.RootId = inner.RootId && isPrefix outer.Fields inner.Fields
 
-    /// Send authorizes an exclusive worker borrow. Sync authorizes a shared one.
-    type Threading = { Send: bool; Sync: bool }
-
     let canSend mode = function
         | Access.Shared -> mode.Sync
         | Access.Exclusive -> mode.Send
@@ -380,14 +421,25 @@ module Borrow =
     /// An inherited call uses the slot of the exact signed declaring interface.
     type SlotId = { DeclaringInterface: uint64; Ordinal: uint64 }
 
-    /// The declaring method fixes both the borrow it takes and the borrow it returns.
+    /// The receiver and fallibility are common to every successful case.
     type ResultSlot =
         { ReceiverAccess: Access
-          ResultAccess: Access
-          ResultMode: Threading
           Delivery: Delivery
-          Identity: Wire.Identity
-          Optional: bool }
+          Returns: Wire.ReturnMode
+          Cases: Wire.Cases }
+
+    let direction = function
+        | Delivery.Callback -> Wire.Callback
+        | Delivery.Ordinary -> Wire.Ordinary
+
+    let permitsAbsence slot =
+        Wire.select (direction slot.Delivery) slot.Cases (Some 0L) = Some Wire.AbsentCase
+
+    /// A direct scoped borrow must be the success arm of a status result.
+    let permitsShape slot =
+        match slot.Delivery, slot.Cases with
+        | Delivery.Callback, Wire.Direct _ -> slot.Returns = Wire.Fallible
+        | _ -> true
 
     /// Checked call and actual borrow source. A receiver and a borrow source may name the
     /// same allocation while belonging to distinct authority trees.
@@ -413,7 +465,8 @@ module Borrow =
           /// Guard mode and root before projecting the selected borrow source.
           BorrowSourceMode: Threading
           Guard: Place
-          Optional: bool }
+          /// Zero-based ordinal, absent for a direct borrow.
+          Tag: int64 option }
 
     /// Granted supplies the native premise that this invocation selected this
     /// live borrow source. The slot and wire pair are still checked independently.
@@ -429,15 +482,24 @@ module Borrow =
           IdentityAt = fun _ -> None
           InvokedSlot = fun _ -> None }
 
+    let borrowCase (grant: ResultGrant) = Wire.BorrowCase (grant.Access, grant.Mode, grant.Identity)
+
+    /// Direct and optional fixture declarations. General enums supply a case table.
     let declaration (grant: ResultGrant) delivery =
+        let present = borrowCase grant
         { ReceiverAccess = grant.ReceiverAccess
-          ResultAccess = grant.Access
-          ResultMode = grant.Mode
           Delivery = delivery
-          Identity = grant.Identity; Optional = grant.Optional }
+          Returns = Wire.Plain
+          Cases = if grant.Tag.IsSome then Wire.Tagged [Wire.AbsentCase; present] else Wire.Direct present }
+
+    /// Use the same signed table for wire decoding and permission checks.
+    let selectCase context grant delivery =
+        context.Slots grant.Slot
+        |> Option.filter (fun slot -> slot.ReceiverAccess = grant.ReceiverAccess && slot.Delivery = delivery && permitsShape slot)
+        |> Option.bind (fun slot -> Wire.select (direction delivery) slot.Cases grant.Tag)
 
     let matchesGrant context grant delivery =
-        context.Slots grant.Slot = Some (declaration grant delivery)
+        selectCase context grant delivery = Some (borrowCase grant)
         && context.Granted grant delivery
         && grant.Pair.ObjectWord = grant.BorrowSourceObject
         && context.IdentityAt grant.Pair.TableWord = Some grant.Identity
@@ -662,7 +724,7 @@ module Borrow =
         | Event.Absence (invocation, slot)
             when context.InvokedSlot invocation = Some slot && progress invocation state = NotCalled ->
             match context.Slots slot with
-            | Some declared when declared.Delivery = Delivery.Callback && declared.Optional ->
+            | Some declared when declared.Delivery = Delivery.Callback && permitsAbsence declared ->
                 Some (record invocation Finished state)
             | _ -> None
         | Event.Absence _ -> None
@@ -786,8 +848,7 @@ module BorrowCall =
             let g = s.Grant
             match Map.tryFind s.Receiver frame.Edges with
             | Some edge when visibleTo actor edge && context.Results.InvokedSlot invocation = Some g.Slot
-                             && context.Results.Slots g.Slot = Some (declaration g s.Delivery)
-                             && (s.Delivery <> Delivery.Callback || g.Optional)
+                             && selectCase context.Results g s.Delivery = Some (borrowCase g)
                              && not (Set.contains invocation frame.Issued) && g.Invocation = invocation
                              && edge.View.Place = g.Receiver && edge.View.Object = g.ReceiverObject
                              && edge.View.Mode = g.ReceiverMode && available frame edge g.ReceiverAccess ->
@@ -840,20 +901,25 @@ module BorrowCall =
         |> Option.filter (fun after ->
             after.Edges |> Map.values |> Seq.forall (fun edge -> implementationCall edge <> actor))
 
-    /// A normal generated return carries the receipt of its invoking continuation.
-    /// The trace tracks ABI delivery of absence without granting a new borrow.
-    /// Native C tests exercise Rust callback reentry through a captured receiver.
-    type Receipt = private Receipt of Call * int32 * Wire.PresentPair option list * Frame
+    /// Every successful scoped return carries one delivery. Only a present
+    /// pair adds an edge. Errors skip the user, even for status zero.
+    type CallbackEvent = Wire.Delivery<Wire.PresentPair option>
+    type Receipt = private Receipt of Call * int32 * CallbackEvent list * Frame
 
-    /// Observation by the Rust binding once an ordinary slot returns without a borrow.
-    [<RequireQualifiedAccess>]
-    type EmptyOutcome = Absent | Error of int32
+    let runsUser = function
+        | Wire.Value _ -> true
+        | Wire.DeclaredError _ -> false
 
-    let ordinaryOutcome (call: Call) status =
-        if status < 0 then
-            Some (EmptyOutcome.Error status)
-        elif call.Selection.Grant.Optional then Some EmptyOutcome.Absent
-        else None
+    /// Ordinary absence and tagged errors both release the receiver immediately.
+    let admitsEmpty context (call: Call) event =
+        context.Results.Slots call.Selection.Grant.Slot
+        |> Option.exists (fun slot ->
+            Wire.admits slot.Returns event &&
+            match event with Wire.Value () -> permitsAbsence slot | Wire.DeclaredError _ -> true)
+
+    /// A plain Rust getter cannot resume after a native refusal.
+    let canContinue context (call: Call) status =
+        status >= 0 || (context.Results.Slots call.Selection.Grant.Slot |> Option.exists (fun slot -> slot.Returns = Wire.Fallible))
 
     /// An implementation body and a Rust callback both run these steps with
     /// their own scope's authority. An ordinary result lives through EndOrdinary.
@@ -862,11 +928,12 @@ module BorrowCall =
         | EndReborrow of uint64 * Scope
         | OrdinaryPresent of invocation: uint64
         | EndOrdinary of resultKey: uint64
-        | OrdinaryEmpty of invocation: uint64 * status: int32
+        | OrdinaryEmpty of invocation: uint64 * event: Wire.Delivery<unit>
         | Nested of invocation: uint64 * status: int32 * ScopedReturn
     and ScopedReturn =
         | Refusal of beforeReturn: RustStep list
-        | Absence of beforeDelivery: RustStep list * afterDelivery: RustStep list
+        | Application of code: int32 * beforeDelivery: RustStep list * afterDelivery: RustStep list
+        | Absence of beforeDelivery: RustStep list * callback: RustStep list * afterDelivery: RustStep list
         | Present of beforeDelivery: RustStep list * callback: RustStep list * afterDelivery: RustStep list
         // The inner callback passes its live view to this implementation's continuation.
         // A present inner outcome carries the final recipient's callback body.
@@ -889,22 +956,26 @@ module BorrowCall =
         match call.Selection.Delivery, status < 0, outcome with
         | Delivery.Callback, true, Refusal steps ->
             run steps frame |> Option.filter unused |> Option.bind (returned [])
-        | Delivery.Callback, false, Absence (prepare, cleanup) when grant.Optional ->
-            run prepare frame |> Option.filter unused |> Option.bind (run cleanup) |> Option.bind (returned [None])
+        | Delivery.Callback, false, Application (code, prepare, cleanup) when admitsEmpty ctx call (Wire.DeclaredError code) ->
+            run prepare frame |> Option.filter unused |> Option.bind (run cleanup)
+            |> Option.bind (returned [Wire.DeclaredError code])
+        | Delivery.Callback, false, Absence (prepare, body, cleanup) when admitsEmpty ctx call (Wire.Value ()) ->
+            run prepare frame |> Option.filter unused |> Option.bind (runSteps call.InvokedBy ctx body)
+            |> Option.bind (run cleanup) |> Option.bind (returned [Wire.Value None])
         | Delivery.Callback, false, Present (prepare, body, cleanup) ->
             run prepare frame |> Option.bind (fun prepared ->
                 deliver ctx call prepared |> Option.bind (resume pending ctx call prepared.Next body)
                 |> Option.bind (finish prepared.Next (Result (grant, Delivery.Callback, call.InvokedBy))))
             |> Option.bind (run cleanup)
-            |> Option.bind (returned [Some grant.Pair])
+            |> Option.bind (returned [Wire.Value (Some grant.Pair)])
         | Delivery.Callback, false, Forward (prepare, invocation, innerStatus, innerOutcome, cleanup) ->
             run prepare frame |> Option.bind (beginFrom actor ctx invocation)
             |> Option.bind (fun (inner, reserved) ->
                 scopedReturnTo (call :: pending) ctx inner innerStatus innerOutcome reserved
                 |> Option.bind (fun (Receipt (_, _, deliveries, next)) ->
-                    if deliveries = [Some inner.Selection.Grant.Pair] then Some next else None))
+                    if deliveries = [Wire.Value (Some inner.Selection.Grant.Pair)] then Some next else None))
             |> Option.bind (run cleanup)
-            |> Option.bind (returned [Some grant.Pair])
+            |> Option.bind (returned [Wire.Value (Some grant.Pair)])
         | _ -> None
     and private resume pending ctx (inner: Call) key body frame =
         match pending with
@@ -922,14 +993,15 @@ module BorrowCall =
                 beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
                     if call.Selection.Delivery <> Delivery.Ordinary then None
                     else deliver ctx call reserved |> Option.bind (releaseArguments call))
-            | OrdinaryEmpty (invocation, status) ->
+            | OrdinaryEmpty (invocation, event) ->
                 beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
-                    if call.Selection.Delivery = Delivery.Ordinary && (ordinaryOutcome call status).IsSome then
+                    if call.Selection.Delivery = Delivery.Ordinary && admitsEmpty ctx call event then
                         returnFrom call reserved
                     else None)
             | Nested (invocation, status, outcome) ->
                 beginFrom actor ctx invocation current |> Option.bind (fun (nested, reserved) ->
                     scopedReturnTo [] ctx nested status outcome reserved
+                    |> Option.filter (fun _ -> canContinue ctx nested status)
                     |> Option.map (fun (Receipt (_, _, _, after)) -> after))
         events |> List.fold (fun state event -> state |> Option.bind (fun current -> step current event)) (Some frame)
 
@@ -991,7 +1063,7 @@ module Boxed =
     /// Output completion either publishes the returned box or owes its one drop.
     let completeReturn settled buffers =
         settled.Returned |> Option.map (fun box ->
-            Output.complete (Wire.completeNativeOwner 0 (Wire.RequiredBoxed (fun () -> box))) buffers)
+            Output.complete (Wire.completeNativeOwner (Wire.RequiredBoxed (fun () -> box))) buffers)
 
 module Shared =
     /// These phases distinguish final strong release from the implicit weak decrement.
@@ -1333,17 +1405,15 @@ module SharedCustody =
         | OptionalShared of (unit -> Wire.PresentPair option)
 
     type TypedSharedCall =
-        { Status: int32
-          Slot: TypedSharedSlot
+        { Result: Wire.Delivery<TypedSharedSlot>
           Prefixes: Output.Prefix list
           Transfers: Wire.PresentPair -> Shared.State -> bool }
 
     let private readTypedResult call =
-        let slot =
-            match call.Slot with
-            | RequiredShared read -> Wire.RequiredShared read
-            | OptionalShared read -> Wire.OptionalShared read
-        Wire.completeNativeOwner call.Status slot
+        let decode = function
+            | RequiredShared read -> Wire.completeNativeOwner (Wire.RequiredShared read)
+            | OptionalShared read -> Wire.completeNativeOwner (Wire.OptionalShared read)
+        Wire.completeDelivery decode call.Result
 
     let completeTyped call =
         Output.complete (readTypedResult call) call.Prefixes
@@ -1575,16 +1645,15 @@ module WireExamples =
             (Wire.checkTaggedBorrow unread identity 19L unreadBorrow = Error Wire.InvalidTag)
         check "present borrow tag checks the exact interface"
             (Wire.checkTaggedBorrow identityAt identity 1L (fun () -> raw) = Ok (Some pair))
-        let cases = function
-            | 0L -> Some (Some identity)
-            | 1L -> Some None
-            | 2L -> Some (Some wrong)
-            | _ -> None
-        check "each tagged case selects its own interface or carries copied data"
-            (Wire.checkTaggedBorrowCase identityAt cases 0L (fun () -> raw) = Ok (Some pair)
-             && Wire.checkTaggedBorrowCase identityAt cases 1L unreadBorrow = Ok None
-             && Wire.checkTaggedBorrowCase identityAt cases 2L (fun () -> raw) = Error Wire.WrongIdentity
-             && Wire.checkTaggedBorrowCase identityAt cases -1L unreadBorrow = Error Wire.InvalidTag)
+        let mode = { Send = false; Sync = false }
+        let cases =
+            Wire.Tagged [Wire.BorrowCase (Access.Shared, mode, identity); Wire.Copied; Wire.BorrowCase (Access.Exclusive, mode, wrong)]
+        let decode tag = Wire.completeCase Wire.Input cases (Some tag) identityAt
+        check "a selected input case grants only its exact signed borrow or carries copied data"
+            (decode 0L (fun () -> raw) = Wire.Accepted (Some (Wire.Borrowed (Access.Shared, pair)))
+             && decode 1L unreadBorrow = Wire.Accepted None
+             && decode 2L (fun () -> raw) = Wire.Rejected (Wire.WrongIdentity, None)
+             && decode -1L unreadBorrow = Wire.Rejected (Wire.InvalidTag, None))
         check "optional present encoding preserves an alternate exact view"
             (Wire.encodeOptional (Some alternate) = Wire.toRaw alternate
              && Wire.selectBorrowed (Wire.Optional (Some alternate)) = Some alternate)
@@ -1596,19 +1665,17 @@ module WireExamples =
         for tableWord, error in [12n, Wire.WrongIdentity; 13n, Wire.WrongIdentity; 14n, Wire.MissingIdentity] do
             check "signed rejection after shape"
                 (Wire.checkRequiredPair identityAt identity { raw with TableWord = tableWord } = Error error)
-        // Rust's generated ordinary result recovers a ComRef or ComMut
-        // after a successful native status. The borrow source already supplied
-        // both words and the exact signed interface.
-        // F# constraint (Lean Wire.completeResult). Failure leaves output
-        // unread. Required and present optional borrows borrow the same pair.
-        check "negative status skips the typed borrow slot"
-            (Wire.completeResult Access.Exclusive (Wire.Failure 4u) unread = Wire.Rejected (Wire.Native 4u, None))
+        // Normal return initializes the declared result. A tagged error
+        // leaves the success pair inactive, including Err(NC_OK).
+        check "declared error skips the typed borrow slot"
+            (Wire.completeMethodResult 1L (fun () -> Wire.completeResult Access.Exclusive unread) (fun () -> 0) =
+                Wire.Rejected (Wire.Application 0, None))
         for slot in [Wire.Required pair; Wire.Optional (Some pair)] do
             check "typed ordinary result preserves the declared access and original pair"
-                (Wire.completeResult Access.Exclusive Wire.Success (fun () -> slot) =
+                (Wire.completeResult Access.Exclusive (fun () -> slot) =
                   Wire.Accepted (Some (Wire.Borrowed (Access.Exclusive, pair))))
         check "absent optional borrow completes without custody"
-            (Wire.completeResult Access.Shared Wire.Success (fun () -> Wire.Optional None) = Wire.Accepted None)
+            (Wire.completeResult Access.Shared (fun () -> Wire.Optional None) = Wire.Accepted None)
         check "native minimum status magnitude" (Wire.classifyNativeStatus Int32.MinValue = Wire.Failure 2147483648u)
 
         // Rust in crates/core/src/boxed.rs (ComBox::try_from_raw).
@@ -1733,28 +1800,29 @@ module WireExamples =
         for slot, credit in slots do
             let owned = Some (Wire.Owned credit)
             check "all selected typed owner forms publish with valid buffers"
-                (Output.complete (Wire.completeNativeOwner 1 slot) [good; good] = Output.Success (owned, [1UL; 1UL]))
+                (Output.complete (Wire.completeNativeOwner slot) [good; good] = Output.Success (owned, [1UL; 1UL]))
             check "all selected typed owner forms owe their original credit on late failure"
-                (Output.complete (Wire.completeNativeOwner 0 slot) [good; countError] = Output.Failure (Output.Error.CountOutOfRange, Some credit))
+                (Output.complete (Wire.completeNativeOwner slot) [good; countError] = Output.Failure (Output.Error.CountOutOfRange, Some credit))
         for slot in [Wire.RequiredShared unread; Wire.RequiredBoxed unread; Wire.RequiredWeak unread; Wire.OptionalShared unread] do
-            check "negative method status gates every owner slot"
-                (Output.complete (Wire.completeNativeOwner -4 slot) [unreachable] = Output.Failure (Output.Error.Result (Wire.Native 4u), None))
-        check "negative method status skips the result tag"
-            (Wire.completeMethodResult -4 unread unread unread = Wire.Rejected (Wire.Native 4u, None))
+            check "tagged method error skips every owner slot"
+                (Output.complete (Wire.completeMethodResult 1L (fun () -> Wire.completeNativeOwner slot) (fun () -> -4)) [unreachable] =
+                   Output.Failure (Output.Error.Result (Wire.Application -4), None))
         check "invalid method tag skips both payloads"
-            (Wire.completeMethodResult 0 (fun () -> 9L) unread unread = Wire.Rejected (Wire.InvalidTag, None))
+            (Wire.completeMethodResult 9L unread unread = Wire.Rejected (Wire.InvalidTag, None))
         check "the success arm preserves owner cleanup on late failure"
-            (Output.complete (Wire.completeMethodResult 1 (fun () -> 0L) (fun () -> sharedResult) unread) [countError] =
+            (Output.complete (Wire.completeMethodResult 0L (fun () -> sharedResult) unread) [countError] =
                Output.Failure (Output.Error.CountOutOfRange, Some token))
         for status in [-4; 0; 1] do
+            check "a plain Status remains data for every sign"
+                (Wire.admits Wire.Plain (Wire.Value status) && not (Wire.admits Wire.Plain (Wire.DeclaredError status)))
             check "a delivered application error skips every buffer and preserves the status"
-                (Output.complete (Wire.completeMethodResult 0 (fun () -> 1L) unread (fun () -> status)) [unreachable] =
+                (Output.complete (Wire.completeMethodResult 1L unread (fun () -> status)) [unreachable] =
                    Output.Failure (Output.Error.Result (Wire.Application status), None))
-        // The active tag selects the output after native success. A unit
+        // The active tag selects the output. A unit
         // variant still completes both companion prefixes.
-        let absent = Wire.completeTaggedShared 1 (fun () -> 0L) unread
-        let invalid = Wire.completeTaggedShared 1 (fun () -> 99L) unread
-        let present = Wire.completeTaggedShared 1 (fun () -> 1L) (fun () -> pair)
+        let absent = Wire.completeTaggedShared 0L unread
+        let invalid = Wire.completeTaggedShared 99L unread
+        let present = Wire.completeTaggedShared 1L (fun () -> pair)
         check "shared absence still publishes both valid nonempty prefixes"
             (Output.complete absent [good; good] = Output.Success (None, [1UL; 1UL]))
         check "shared absence still checks capacity"
@@ -1808,7 +1876,7 @@ module BorrowExamples =
           Identity = identity (int slot.DeclaringInterface) (byte slot.Ordinal)
           Pair = pair 11n (100n + nativeint slot.Ordinal)
           BorrowSourceMode = mode
-          Guard = receiverRoot; Optional = true }
+          Guard = receiverRoot; Tag = Some 1L }
 
     let private fixtures declarations grants =
         let matching property value =
@@ -1876,9 +1944,9 @@ module BorrowExamples =
         refused empty authority start (issue [] (Request.SelectFacet (Access.Exclusive, shared)))
 
     // Rust in exclusive_com.rs (Container::child_read takes &mut self).
-    //     let read = container.child_read().unwrap();
-    //     assert!(read.value().is_ok()); // last use of the child borrow
-    //     container.remove().unwrap();
+    //     let read = rust_option(container.child_read()).unwrap();
+    //     assert_eq!(read.value(), 57); // last use of the child borrow
+    //     container.remove();
     // The proof/tests/fail/read_mutably_borrowed_source.rs probe places a
     // receiver access before the child's last use and gets E0502.
     // F# constraint (Lean Borrow.exclusive_source_suspends_source_access). The
@@ -1914,10 +1982,10 @@ module BorrowExamples =
         require "Sync alone supplies no owner transfer." (Boxed.advance context sync receiverRoot idle (Boxed.Action.Transfer 2UL) = None)
 
     // Rust in exclusive_com.rs (abi_container_transfer_and_removal_preserve_exclusive_ownership).
-    //     let first = container.child().unwrap();
-    //     let second = container.child().unwrap();
+    //     let first = rust_option(container.child()).unwrap();
+    //     let second = rust_option(container.child()).unwrap();
     //     assert!(first.same_object(second));
-    //     let mut child = container.child_mut().unwrap(); // after both reads
+    //     let mut child = rust_option(container.child_mut().into_result().unwrap()).unwrap(); // after both reads
     // F# constraint (Lean Borrow.Tree and Borrow.BorrowStep). Two edges can
     // name the same field. Finish [older] to remove just the first one.
     // A writer needs both edges to end.
@@ -1942,7 +2010,7 @@ module BorrowExamples =
         //     let transfer = receiver.transfer_child();
         //     assert_eq!(shared.as_raw().object, transfer.as_raw().object);
         //     std::thread::scope(|scope| {
-        //         assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
+        //         assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), 42);
         //     });
         // F# constraint (Lean Borrow.read_worker_requires_sync). The newest
         // edge is Send-only, so its read cannot go to a worker. The older
@@ -1961,13 +2029,14 @@ module BorrowExamples =
         refused widenedContext authority start (result [] Delivery.Ordinary stronger)
 
     // Rust in exclusive_com.rs (scoped_mutable_result_holds_field_guard_through_joined_worker).
-    //     IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
+    //     IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| {
+    //         let mut borrow = rust_option(borrow).unwrap();
     //         std::thread::scope(|scope| {
     //             let mut borrow = borrow.as_com_mut();
-    //             scope.spawn(move || borrow.set(84)).join().unwrap().unwrap();
+    //             scope.spawn(move || borrow.set(84)).join().unwrap();
     //         });
-    //         assert_eq!(borrow.value(), Ok(84));
-    //     }).unwrap().unwrap();
+    //         assert_eq!(borrow.value(), 84);
+    //     }).into_result().unwrap();
     // F# constraint (Lean Borrow.Step and Borrow.writing_worker_checks_returned_permission).
     // The implementation's RefCell guard owns the selected field projection. The
     // path is guard -> field -> reborrow -> callback -> worker. The returned
@@ -1987,7 +2056,7 @@ module BorrowExamples =
         let external =
             { grant with Invocation = 9UL; Slot = { grant.Slot with Ordinal = 11UL } }
         let context = fixtures
-                            [(grant.Slot, declaration grant Delivery.Callback)
+                            [(grant.Slot, { declaration grant Delivery.Callback with Returns = Wire.Fallible })
                              (relay.Slot, declaration relay Delivery.Ordinary)
                              (external.Slot, declaration external Delivery.Ordinary)]
                             [(grant, Delivery.Callback); (other, Delivery.Callback); (replacement, Delivery.Callback)
@@ -2093,13 +2162,14 @@ module BorrowExamples =
             ((advance localFinished (finish [] Scope.Ordinary)).Borrows = Tree.Idle)
 
     // Rust in exclusive_com.rs (derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results).
-    //     let read = derived.child_read().unwrap();
-    //     std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
-    //     derived.reset().unwrap();
-    //     let written = IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+    //     let read = rust_option(derived.child_read()).unwrap();
+    //     std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), 42)).join().unwrap());
+    //     derived.reset();
+    //     IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |child| {
+    //         let mut child = rust_option(child).unwrap();
     //         std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
     //     });
-    //     assert_eq!(written, Ok(Some(Ok(()))));
+    //     assert_eq!(rust_option(derived.child_read()).unwrap().value(), 73);
     // F# constraint (Lean BorrowExamples.lean). Both grants use slots from
     // the base interface and reserve the derived receiver. Its next use
     // waits for the worker and result borrow to finish.
@@ -2126,15 +2196,77 @@ module BorrowExamples =
         require "Ordinary and callback results release the same receiver after their workers join."
             (finished.Borrows = Tree.Idle && receiptFinished callbackGrant finished)
 
+    // The C control takes an exclusive receiver for each access call. Read and
+    // Edit select distinct grants. Only Own transfers a shared credit.
+    let private nativeAccess () =
+        let method = { DeclaringInterface = 21UL; Ordinal = 6UL }
+        let value = identity 22 31uy
+        let actions = identity 21 19uy
+        let cases = Wire.Tagged [ Wire.BorrowCase (Access.Shared, local, value)
+                                  Wire.BorrowCase (Access.Exclusive, local, actions)
+                                  Wire.SharedOwner value ]
+        let slot = { ReceiverAccess = Access.Exclusive; Delivery = Delivery.Ordinary
+                     Returns = Wire.Fallible; Cases = cases }
+        let read =
+            { fieldGrant 40UL method Access.Exclusive local Access.Shared local with
+                Tag = Some 0L; Identity = value; Pair = pair 11n 71n }
+        let edit =
+            { fieldGrant 42UL method Access.Exclusive local Access.Exclusive local with
+                Tag = Some 1L; Identity = actions; Pair = pair 12n 72n
+                BorrowSource = descend receiverRoot [1UL]; BorrowSourceObject = 12n }
+        let context =
+            { fixtures [(method, slot)] [read, Delivery.Ordinary; edit, Delivery.Ordinary] with
+                InvokedSlot = fun id -> if List.contains id [40UL; 41UL; 42UL] then Some method else None }
+        let decode id tag readPair =
+            let declared = context.InvokedSlot id |> Option.bind context.Slots |> expect "missing access slot"
+            Wire.completeMethodResult 0L
+                (fun () -> Wire.completeCase (direction declared.Delivery) declared.Cases (Some tag) context.IdentityAt readPair)
+                (fun () -> failwith "read inactive error payload")
+        let receiver = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
+        let advance = accepted context receiver
+        let borrow state grant =
+            require "wire case and installed borrow agree on access and pair"
+                (decode grant.Invocation grant.Tag.Value (fun () -> Wire.toRaw grant.Pair) =
+                    Wire.Accepted (Some (Wire.Borrowed (grant.Access, grant.Pair))))
+            let live = advance state (result [] Delivery.Ordinary grant)
+            require "the result suspends the exclusive receiver"
+                (borrowSourceAccess receiver.Access live.Borrows = None)
+            advance live (finish [] Scope.Ordinary)
+        let afterRead = borrow start read
+        let before = Map.ofList [(11n, Shared.initial)]
+        let _, cloned = SharedCustody.clone 2I read.Pair before |> expect "clone source for Own"
+        let owner =
+            match decode 41UL 2L (fun () -> Wire.toRaw read.Pair) with
+            | Wire.Accepted (Some (Wire.Owned (Wire.Shared pair))) -> pair
+            | other -> failwithf "expected shared transfer, received %A" other
+        let call : SharedCustody.TypedSharedCall =
+            { Result = Wire.Value (SharedCustody.RequiredShared (fun () -> owner))
+              Transfers = fun pair _ -> pair = read.Pair
+              Prefixes = [] }
+        let publish phase = SharedCustody.settleTyped 2I ((=) 11n) call phase cloned
+        require "Own publishes the cloned pair once without a retain"
+            (publish SharedCustody.InFlight = Some (SharedCustody.Publication ((read.Pair, []), cloned))
+             && publish SharedCustody.Published = None && cloned[11n].Strong = 2I)
+        let released =
+            SharedCustody.stepAt 2I owner.ObjectWord (Shared.Ordinary Shared.ReleaseStrong) cloned
+            |> expect "release received owner"
+        require "one owner remains before Edit" (released.After = before)
+        require "Edit uses the same slot and receiver after Own" ((borrow afterRead edit).Borrows = Tree.Idle)
+        let wrong = { edit with Tag = Some 0L }
+        let permissive = { context with Granted = fun _ _ -> true }
+        refused permissive receiver start (result [] Delivery.Ordinary wrong)
+        for tag in [-1L; 3L; Int64.MaxValue] do
+            require "an invalid ordinal reads no payload"
+                (decode 41UL tag (fun () -> failwith "invalid tag read pair") = Wire.Rejected (Wire.InvalidTag, None))
+        let stale = pair read.Pair.ObjectWord edit.Pair.TableWord
+        require "a complete transfer rejected for identity still owes its original credit"
+            (decode 41UL 2L (fun () -> Wire.toRaw stale) =
+                Wire.Rejected (Wire.WrongIdentity, Some (Wire.Shared stale)))
+        require "scoped and input enums exclude shared ownership even on Read"
+            (Wire.select Wire.Input cases (Some 0L) = None && Wire.select Wire.Callback cases (Some 0L) = None)
+
     // Rust in exclusive_com.rs (moved_inputs_support_receiver_and_scoped_borrows).
-    //     assert_eq!(
-    //         IContainerAbi::with_visit_input(container.as_com_ref(), child, |borrow| {
-    //             assert_eq!(local_drops.load(Ordering::SeqCst), 0);
-    //             borrow.value().unwrap()
-    //         }),
-    //         Some(42)
-    //     );
-    //     assert_eq!(local_drops.load(Ordering::SeqCst), 1);
+    // The callback unwraps a present ComOption and reads 42 before the input drops.
     // F# constraint (Lean BorrowExamples.implementation_local_borrow_ends_before_moved_input_drops).
     // The call owns the moved box. Its local authority root provides to the
     // callback. Destroy can succeed only after the callback borrow ends.
@@ -2193,7 +2325,7 @@ module BorrowExamples =
                     Receiver = recv.Place; ReceiverObject = recv.Object; BorrowSource = target.Place; BorrowSourceObject = target.Object
                     BorrowSourceMode = source.Mode; BorrowSourceAccess = source.Access; Guard = source.Place
                     Identity = identity 4 9uy; Pair = pair target.Object 42n
-                    Optional = (delivery = Delivery.Callback) }
+                    Tag = if delivery = Delivery.Callback then Some 1L else None }
             let selected: BorrowCall.Selection =
                 { Receiver = receiver; BorrowSource = borrowSource; Taken = taken; Grant = grant; Delivery = delivery; Arguments = [] }
             let context: BorrowCall.Context =
@@ -2209,7 +2341,7 @@ module BorrowExamples =
                 (BorrowCall.validReservations reserved && BorrowCall.validReservations delivered)
             call, delivered
         let present body = BorrowCall.Present ([], body, [])
-        let absence = BorrowCall.Absence ([], [])
+        let absence = BorrowCall.Absence ([], [], [])
         let readView key =
             [BorrowCall.BorrowFrom (key, Scope.Ordinary, Access.Shared); BorrowCall.EndReborrow (key + 1UL, Scope.Ordinary)]
         let staticSource = baseFrame.Edges[1UL].View
@@ -2267,24 +2399,46 @@ module BorrowExamples =
              && Option.isSome (BorrowCall.scopedReturn ctx call 1 (present [spawn; join]) reserved))
         let unknownContract = { ctx with Results = Borrow.empty }
         let otherSlot = { ctx with Results = { ctx.Results with InvokedSlot = fun _ -> Some { select.Grant.Slot with Ordinal = 99UL } } }
-        let otherDecl = { (declaration select.Grant select.Delivery) with ResultAccess = Access.Exclusive }
+        let otherDecl = { declaration select.Grant select.Delivery with Cases = Wire.Direct (borrowCase select.Grant) }
         let different = { ctx with Results = { ctx.Results with Slots = fun _ -> Some otherDecl } }
-        let required = { select with Grant = { select.Grant with Optional = false } }
-        let requiredContext =
-            { ctx with Results = fixtures [(required.Grant.Slot, declaration required.Grant required.Delivery)] []
-                       Selected = fun _ -> Some required }
-        require "the declaring slot, invocation, and optional scoped shape must be established for absent delivery"
-            ([unknownContract; otherSlot; different; requiredContext] |> List.forall (fun candidate ->
+        require "the declaring slot, invocation and selected case must agree"
+            ([unknownContract; otherSlot; different] |> List.forall (fun candidate ->
                 BorrowCall.beginCall candidate select.Grant.Invocation readers |> Option.isNone))
+
+        // Inherited IVisit.visit delivers a required token or a declared error.
+        let requiredGrant =
+            { select.Grant with Tag = None; Slot = { DeclaringInterface = 7UL; Ordinal = 0UL }
+                                BorrowSource = descend (root 0UL) [0UL]; BorrowSourceAccess = Access.Shared }
+        let required = { select with Grant = requiredGrant; BorrowSource = 0UL }
+        let requiredSlot = { declaration required.Grant Delivery.Callback with Returns = Wire.Fallible }
+        let requiredContext =
+            { ctx with Results = fixtures [(required.Grant.Slot, requiredSlot)] [(required.Grant, Delivery.Callback)]
+                       Selected = fun _ -> Some required }
+        let visit status delivery = BorrowCall.runCall requiredContext required.Grant.Invocation status delivery readers
+        let plainDirect = { requiredContext with Results = { requiredContext.Results with Slots = fun _ -> Some { requiredSlot with Returns = Wire.Plain } } }
+        require "a direct scoped borrow needs the outer status result"
+            (BorrowCall.beginCall plainDirect requiredGrant.Invocation readers = None)
+        require "a required callback runs the user with the borrow and cannot deliver absence"
+            ((visit 0 (present [spawn; join]) |> Option.exists (fun (_, events, after) ->
+                events = [Wire.Value (Some required.Grant.Pair)] && List.forall BorrowCall.runsUser events && after.Edges = readers.Edges))
+             && visit 0 absence = None)
+        for code in [0; 7; -11] do
+            let rejection = BorrowCall.Application (code, [], [])
+            require "a declared error reaches the ABI callback once and skips the user"
+                ((visit 0 rejection |> Option.exists (fun (status, events, after) ->
+                    status = 0 && events = [Wire.DeclaredError code] && not (List.exists BorrowCall.runsUser events)
+                    && after.Delivered.IsEmpty && after.Edges = readers.Edges))
+                 && visit -7 rejection = None
+                 && BorrowCall.scopedReturn ctx call 0 rejection reserved = None)
         let noPair = { ctx with Results = { ctx.Results with Granted = (fun _ _ -> false); IdentityAt = fun _ -> None } }
         require "absence requires neither a live implementation source nor readable result metadata"
             (Option.isSome (BorrowCall.runCall noPair select.Grant.Invocation 1 absence readers)
              && BorrowCall.runCall unknownContract select.Grant.Invocation 1 absence readers = None)
         let refused = BorrowCall.Refusal []
         require "trusted scoped success records one delivery including absence; refusal records none"
-            (BorrowCall.complete call normal |> Option.exists (fun (status, events, _) -> status = 1 && events = [Some select.Grant.Pair])
+            (BorrowCall.complete call normal |> Option.exists (fun (status, events, _) -> status = 1 && events = [Wire.Value (Some select.Grant.Pair)])
              && (BorrowCall.scopedReturn ctx call 1 absence reserved |> Option.bind (BorrowCall.complete call)
-                 |> Option.exists (fun (_, events, _) -> events = [None]))
+                 |> Option.exists (fun (_, events, _) -> events = [Wire.Value None] && List.forall BorrowCall.runsUser events))
              && (BorrowCall.scopedReturn ctx call -7 refused reserved |> Option.bind (BorrowCall.complete call)
                  |> Option.exists (fun (status, events, _) -> status = -7 && events = [])))
         require "no success by omission, no delivery followed by refusal, no substituted completion"
@@ -2316,7 +2470,7 @@ module BorrowExamples =
 
 
         // Rust: with_inspect_container(receiver, input.as_com_mut(), |container| {
-        //     let child = container.child().unwrap(); child.value()
+        //     let child = rust_option(container.child()).unwrap(); child.value()
         // }). The callback result and ordinary child have different addresses and
         // interface tables. beginCall reborrows input even though neither result uses it.
         let container = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 84n; Access = Access.Shared }
@@ -2337,9 +2491,14 @@ module BorrowExamples =
                   else None } : BorrowCall.Context
         let _, during = openCall (withOuter [outer], outer) baseFrame
         let _, unrelated = make 27UL 2UL 2UL Access.Shared Access.Shared Access.Shared baseFrame.Edges[2UL].View Delivery.Callback baseFrame
+        let fallible slot (ctx: BorrowCall.Context) =
+            let slots candidate =
+                ctx.Results.Slots candidate
+                |> Option.map (fun declared -> if candidate = slot then { declared with Returns = Wire.Fallible } else declared)
+            { ctx with Results = { ctx.Results with Slots = slots } }
         let refuseInsideCallback steps =
             let outcome = present [BorrowCall.Nested (27UL, -11, BorrowCall.Refusal steps)]
-            BorrowCall.runCall (withOuter [outer; unrelated]) 20UL 0 outcome baseFrame
+            BorrowCall.runCall (withOuter [outer; unrelated] |> fallible unrelated.Grant.Slot) 20UL 0 outcome baseFrame
         // A caller can use container in its callback. An unrelated method that
         // receives no such argument cannot read that caller's variable.
         require "an unrelated implementation may refuse inside the outer callback"
@@ -2348,7 +2507,7 @@ module BorrowExamples =
             (refuseInsideCallback [BorrowCall.BorrowFrom (5UL, Scope.Worker, Access.Shared); BorrowCall.EndReborrow (7UL, Scope.Worker)] = None)
         let child = { container with Place = descend container.Place [0UL]; Object = 42n }
         let _, inner = make 21UL 5UL 5UL Access.Shared Access.Shared Access.Shared child Delivery.Ordinary during
-        let inner = { inner with Grant = { inner.Grant with Identity = identity 5 10uy; Pair = pair 42n 43n; Optional = true } }
+        let inner = { inner with Grant = { inner.Grant with Identity = identity 5 10uy; Pair = pair 42n 43n; Tag = Some 1L } }
         let ctx = withOuter [outer; inner]
         let run events = BorrowCall.runCall ctx 20UL 0 (present events) baseFrame
         let getter = BorrowCall.OrdinaryPresent 21UL
@@ -2361,18 +2520,20 @@ module BorrowExamples =
             (run [getter] = None && run [getter; read; lastUse] = None)
         let secondChild =
             { inner with Grant = { inner.Grant with Invocation = 24UL } }
-        let repeated = withOuter [outer; inner; secondChild]
+        let repeated = withOuter [outer; inner; secondChild] |> fallible inner.Grant.Slot
         let observe events = BorrowCall.runCall repeated 20UL 0 (present events) baseFrame
         let firstCall, _ = BorrowCall.beginCall repeated 21UL during |> Option.get
         let secondCall, _ = BorrowCall.beginCall repeated 24UL during |> Option.get
-        require "failed Rust getters return the status and release their reservations"
+        let failure = Wire.DeclaredError -7
+        require "only a fallible getter returns a recoverable error and releases its reservation"
             (inner.Grant.Slot = secondChild.Grant.Slot
-             && BorrowCall.ordinaryOutcome firstCall -7 = Some (BorrowCall.EmptyOutcome.Error -7)
-             && BorrowCall.ordinaryOutcome secondCall -7 = Some (BorrowCall.EmptyOutcome.Error -7)
-             && (observe [BorrowCall.OrdinaryEmpty (24UL, -7); BorrowCall.OrdinaryEmpty (21UL, -7)]
+             && BorrowCall.admitsEmpty repeated firstCall failure
+             && not (BorrowCall.admitsEmpty ctx firstCall failure)
+             && BorrowCall.admitsEmpty repeated secondCall failure
+             && (observe [BorrowCall.OrdinaryEmpty (24UL, failure); BorrowCall.OrdinaryEmpty (21UL, failure)]
                  |> Option.exists (fun (_, _, after) ->
                     after.Edges = baseFrame.Edges && after.Issued = Set.ofList [20UL; 21UL; 24UL]))
-             && (observe [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome))
+             && (observe [BorrowCall.OrdinaryEmpty (21UL, Wire.Value ())] |> Option.isSome))
 
         // A nested getter can obtain its own argument or an independent borrow source.
         // It cannot steal the outer call's private ComMut, even with an exact grant.
@@ -2392,7 +2553,7 @@ module BorrowExamples =
         let containerField = baseFrame.Edges[2UL].View
         let fieldChild = { containerField with Place = descend containerField.Place [0UL]; Object = 42n }
         let _, getter = make 26UL 2UL 2UL Access.Shared Access.Shared Access.Shared fieldChild Delivery.Ordinary baseFrame
-        let getter = { getter with Receiver = 5UL; BorrowSource = 5UL; Grant = { getter.Grant with Optional = true; Pair = pair fieldChild.Object 43n } }
+        let getter = { getter with Receiver = 5UL; BorrowSource = 5UL; Grant = { getter.Grant with Tag = Some 1L; Pair = pair fieldChild.Object 43n } }
         let _, usingGetter = make 25UL 0UL 2UL Access.Shared Access.Shared Access.Shared fieldChild Delivery.Callback baseFrame
         let usingGetter =
             { usingGetter with Arguments = [Some 1UL]; BorrowSource = 7UL; Grant = { usingGetter.Grant with Pair = getter.Grant.Pair } }
@@ -2409,7 +2570,7 @@ module BorrowExamples =
             BorrowCall.runCall (getterContext getter) 25UL 0 (BorrowCall.Present (prepare, body, cleanup)) baseFrame
         require "the implementation's ordinary getter preserves its exact pair until the outer callback returns"
             (useGetter getChild (readView 8UL) [endChild; endContainer] |> Option.exists (fun (status, events, after) ->
-                status = 0 && events = [Some getter.Grant.Pair] && after.Edges = baseFrame.Edges
+                status = 0 && events = [Wire.Value (Some getter.Grant.Pair)] && after.Edges = baseFrame.Edges
                 && after.Issued = Set.ofList [25UL; 26UL] && after.Delivered = after.Issued))
         require "last use releases the getter's receiver and the callback sees only its delivered view"
             (useGetter (getChild @ [endContainer]) [] [endChild] = None
@@ -2466,14 +2627,14 @@ module BorrowExamples =
         let receive = relay 31UL 2UL 4UL 4UL
         let again = relay 32UL 2UL 4UL 4UL
         let relayCtx selections = { withOuter selections with Parameters = fun _ -> [sharedInput] }
-        let chain = relayCtx [supply; receive; again]
+        let chain = relayCtx [supply; receive; again] |> fallible supply.Grant.Slot
         let reader = BorrowCall.BorrowFrom (4UL, Scope.Worker, Access.Shared)
         let joinReader = BorrowCall.EndReborrow (5UL, Scope.Worker)
         let forward context cleanup outcome =
             BorrowCall.runCall context 30UL 0 (BorrowCall.Forward ([reader], 31UL, 1, outcome, cleanup)) baseFrame
         require "outer callback uses the exact inner pair before both methods return"
             (forward chain [joinReader] (present (readView 9UL)) |> Option.exists (fun (_, events, after) ->
-                events = [Some receive.Grant.Pair] && after.Edges = baseFrame.Edges
+                events = [Wire.Value (Some receive.Grant.Pair)] && after.Edges = baseFrame.Edges
                 && after.Issued = Set.ofList [30UL; 31UL] && after.Delivered = after.Issued))
         let _, supplyReserved = BorrowCall.beginCall chain 30UL baseFrame |> Option.get
         let changed = { supply with Grant = { supply.Grant with Pair = pair sharedSource.Object 43n } }
@@ -2486,30 +2647,39 @@ module BorrowExamples =
         let localRead invocation key = BorrowCall.Nested (invocation, 0, present (readView key))
 
         // Rust in exclusive_com.rs (scoped_refusal_keeps_inner_execution_and_releases_the_argument).
-        // ForwardingRelay propagates the inner return with Err(status) => deliver.unwrap()(Err(status)).
-        // RefusingRelay can also first call with_relay_read(inner.as_com_ref(), input, |view|
-        //     self.observed.set(view.value().ok()));
-        // then return via deliver(Err(NC_E_BUSY)). Only the inner callback runs in
-        // the second trace. Both returns release the outer input for input.set(57).
-        let busyStatus = -11 // NC_E_BUSY
-        let readAndRefuse = BorrowCall.Nested (31UL, busyStatus, BorrowCall.Refusal (readView 6UL))
-        let refuseAfter steps = BorrowCall.runCall chain 30UL busyStatus (BorrowCall.Refusal steps) baseFrame
+        // RefusingRelay delivers Err(NC_E_BUSY) after reading directly or
+        // via an inner user callback. Both traces release input for set(57).
+        let busyStatus = -11
+        let busy steps = BorrowCall.Application (busyStatus, steps, [])
+        let innerError = BorrowCall.Nested (31UL, 0, busy (readView 6UL))
+        let rejectAfter steps = BorrowCall.runCall chain 30UL 0 (busy steps) baseFrame
         let finishesWith delivered next =
             Option.exists (fun (status, events, (after: BorrowCall.Frame)) ->
-                status = busyStatus && events = [] && after.Issued = Set.ofList [30UL; 31UL] && after.Delivered = delivered
+                status = 0 && events = [Wire.DeclaredError busyStatus] && not (List.exists BorrowCall.runsUser events)
+                && after.Issued = Set.ofList [30UL; 31UL] && after.Delivered = delivered
                 && after.Edges = baseFrame.Edges && after.Next = next
                 && Option.isSome (BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive after))
-        require "an outer refusal retains the inner refusal and delivers zero times"
-            (refuseAfter [readAndRefuse] |> finishesWith Set.empty 8UL)
-        require "an outer refusal retains a successful inner delivery and delivers zero times"
-            (refuseAfter [localRead 31UL 7UL] |> finishesWith (Set.singleton 31UL) 9UL)
-        require "refusal still requires independent implementation workers to end"
-            (refuseAfter [readAndRefuse; BorrowCall.BorrowFrom (2UL, Scope.Worker, Access.Shared)] = None)
+        require "propagating an inner error delivers one outer error"
+            (rejectAfter [innerError] |> finishesWith Set.empty 8UL)
+        require "the outer error retains a successful inner delivery"
+            (rejectAfter [localRead 31UL 7UL] |> finishesWith (Set.singleton 31UL) 9UL)
+        require "an error still requires independent implementation workers to end"
+            (rejectAfter [innerError; BorrowCall.BorrowFrom (2UL, Scope.Worker, Access.Shared)] = None)
+        let withWorker cleanup =
+            BorrowCall.runCall chain 30UL 0 (BorrowCall.Application (7, [reader], cleanup)) baseFrame
+        require "an argument worker must join before returning from a positive error delivery"
+            (withWorker [] = None && (withWorker [joinReader] |> Option.exists (fun (status, events, after) ->
+                status = 0 && events = [Wire.DeclaredError 7] && after.Edges = baseFrame.Edges
+                && Option.isSome (BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive after))))
+        require "a real native refusal has no delivery and preserves the nested history"
+            (BorrowCall.runCall chain 30UL busyStatus (BorrowCall.Refusal [localRead 31UL 7UL]) baseFrame
+             |> Option.exists (fun (status, events, after) ->
+                 status = busyStatus && events.IsEmpty && after.Delivered = Set.singleton 31UL && after.Edges = baseFrame.Edges))
 
-        let absentBetweenReads = BorrowCall.Absence ([localRead 31UL 7UL], [localRead 32UL 11UL])
+        let absentBetweenReads = BorrowCall.Absence ([localRead 31UL 7UL], [], [localRead 32UL 11UL])
         require "supplier reads from two distinct inner calls around absent outer delivery"
             (BorrowCall.runCall chain 30UL 0 absentBetweenReads baseFrame |> Option.exists (fun (_, events, after) ->
-                events = [None] && after.Edges = baseFrame.Edges && after.Issued = Set.ofList [30UL; 31UL; 32UL]
+                events = [Wire.Value None] && List.forall BorrowCall.runsUser events && after.Edges = baseFrame.Edges && after.Issued = Set.ofList [30UL; 31UL; 32UL]
                 && after.Delivered = Set.ofList [31UL; 32UL]))
 
         // Rust: inspect_input starts a worker with input.as_com_ref(), delivers
@@ -2552,6 +2722,7 @@ module BorrowExamples =
         independentGuard ()
         callbackLedger ()
         inheritedBorrows ()
+        nativeAccess ()
         movedInputBorrow ()
         movedInputCustody ()
         liveCallDependencies ()
@@ -2948,8 +3119,7 @@ module SharedExamples =
         let badPrefix : Output.Prefix = { shortPrefix with Written = 3UL; Check = fun _ -> failwith "over-capacity prefix read" }
         let skippedPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> failwith "inactive buffer checked" }
         let call =
-            { Status = 1
-              Slot = OptionalShared (fun () -> Some original)
+            { Result = Wire.Value (OptionalShared (fun () -> Some original))
               Prefixes = [shortPrefix; badPrefix; skippedPrefix]
               Transfers = fun proposal _ -> proposal = original }
         let settle call phase = settleTyped 4I knownControl call phase world
@@ -2964,20 +3134,18 @@ module SharedExamples =
         require "typed output publishes the original pair and valid lengths without retaining"
             (settle success InFlight = Some (Publication ((original, [1UL]), world)))
         require "required typed output also releases the original pair on late failure"
-            (settle { call with Slot = RequiredShared (fun () -> original) } InFlight = settle call InFlight)
+            (settle { call with Result = Wire.Value (RequiredShared (fun () -> original)) } InFlight = settle call InFlight)
         require "typed transfer cannot settle from either terminal phase"
             (settle { call with Prefixes = [skippedPrefix] } Released = None
              && settle { call with Prefixes = [skippedPrefix] } Published = None)
         require "another transfer declaration cannot settle this invocation's typed credit"
             (settle { call with Transfers = fun proposal _ -> proposal = root } InFlight = None)
-        let absent = { call with Slot = OptionalShared (fun () -> None); Prefixes = [badPrefix] }
+        let absent = { call with Result = Wire.Value (OptionalShared (fun () -> None)); Prefixes = [badPrefix] }
         let goodAbsent = { absent with Prefixes = [shortPrefix; { shortPrefix with Written = 2UL }] }
-        require "status +1 with an absent owner publishes both valid counts"
+        require "success with an absent owner publishes both valid counts"
             (completeTyped goodAbsent = Output.Success (None, [1UL; 2UL]))
-        let failed =
-            { call with Status = -5; Slot = OptionalShared (fun () -> failwith "negative status read owner")
-                        Prefixes = [skippedPrefix] }
-        for inactive, cause in [absent, Output.Error.CountOutOfRange; failed, Output.Error.Result (Wire.Native 5u)] do
+        let failed = { call with Result = Wire.DeclaredError -5; Prefixes = [skippedPrefix] }
+        for inactive, cause in [absent, Output.Error.CountOutOfRange; failed, Output.Error.Result (Wire.Application -5)] do
             require "without an active typed owner there is no settlement"
                 (completeTyped inactive = Output.Failure (cause, None) && settle inactive InFlight = None)
 

@@ -1,0 +1,17 @@
+/// The fixed payload alone needs 65 visits in a bounded traversal.
+enum Choice: u8 { Empty, Data([u32; 64]) }
+
+/// A dynamic control exercises the actual local acquisition policy.
+struct Packet { values: Vec<u8> }
+
+/// Both compiler builds must derive exactly this contract.
+interface IRead {
+    fn calls(&self) -> u32;
+    fn scalar(&self) -> u32;
+    fn get(&self) -> [u32; 64];
+    fn checked(&self) -> ComResult<[u32; 64], Status>;
+    fn echo(&self, input: Choice) -> Choice;
+    fn flags(&self, input: &[bool], output: &mut [bool]);
+    fn converted(&self, input: &[ComOption<()>], output: &mut [ComOption<()>]) -> ComResult<(), Status>;
+    fn acquire(&self, input: &Packet) -> ComResult<u32, Status>;
+}

@@ -147,8 +147,8 @@ macro_rules! exercise {
 /// Both generated tables must accept the same native writer call through their own marker types.
 #[test]
 fn persistable_has_one_native_write_slot() {
-    let _: unsafe extern "C" fn(*mut c_void, ComRaw<builtin::IObjectWriterAbi>, *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus = builtin::IPersistableVtblFor::<Builtin>::VTABLE.write;
-    let _: unsafe extern "C" fn(*mut c_void, ComRaw<peer::IObjectWriterAbi>, *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus = peer::IPersistableVtblFor::<Fresh>::VTABLE.write;
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<builtin::IObjectWriterAbi>, *mut neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>) = builtin::IPersistableVtblFor::<Builtin>::VTABLE.write;
+    let _: unsafe extern "C" fn(*mut c_void, ComRaw<peer::IObjectWriterAbi>, *mut neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>) = peer::IPersistableVtblFor::<Fresh>::VTABLE.write;
     assert_eq!(builtin::IPersistableAbi::INTERFACE_ID, peer::IPersistableAbi::INTERFACE_ID);
     let chain: [neocogi_com_sdk::NcInterfaceId; 1] = [builtin::IPersistableAbi::INTERFACE_ID];
     assert_eq!(builtin::IPersistableAbi::INTERFACE_CHAIN, chain);

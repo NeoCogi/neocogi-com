@@ -180,7 +180,7 @@ _Static_assert(sizeof(NativeValueOwner) == sizeof(NcRawSharedOwner), "typed shar
 
 struct INativeValueVTable {
     IUnknownVTable unknown;
-    NcStatus (*value)(void *self, int32_t *out);
+    void (*value)(void *self, int32_t *out);
 };
 
 /* A raw borrowed/owned capability; ownership follows the enclosing operation. */
@@ -198,18 +198,18 @@ typedef struct NativeAggregate {
 struct INativeCalculatorVTable {
     /* The complete INativeValue contract is the physical prefix. */
     INativeValueVTable base;
-    NcStatus (*add)(void *self, int32_t a, int32_t b, int32_t *out);
-    NcStatus (*reset)(void *self);
-    NcStatus (*make_value)(void *self, int32_t value, NativeValueOwner *out);
-    NcStatus (*read_value)(void *self, INativeValueAbi value, int32_t *out);
-    NcStatus (*sum_buffer)(
+    void (*add)(void *self, int32_t a, int32_t b, int32_t *out);
+    void (*reset)(void *self);
+    void (*make_value)(void *self, int32_t value, NativeValueOwner *out);
+    void (*read_value)(void *self, INativeValueAbi value, int32_t *out);
+    void (*sum_buffer)(
         void *self,
         uint64_t offset,
         uint64_t len,
         const uint8_t *input,
         uint64_t *out
     );
-    NcStatus (*fill_buffer)(
+    void (*fill_buffer)(
         void *self,
         uint64_t offset,
         uint64_t len,
@@ -217,7 +217,7 @@ struct INativeCalculatorVTable {
         uint64_t *written,
         UnitResult *result
     );
-    NcStatus (*transform)(
+    void (*transform)(
         void *self,
         NativeAggregate input,
         NativeAggregate *out
@@ -258,15 +258,12 @@ typedef struct NativeCResults {
     int32_t sum;
     int32_t made_value;
     int32_t borrowed_value;
-    int32_t reset_status;
     uint32_t add_ref_count;
     uint32_t release_extra_count;
     uint32_t release_query_count;
     uint32_t release_value_count;
     uint64_t buffer_sum;
     uint8_t filled_buffer[4];
-    int32_t zero_copy_from_status;
-    int32_t zero_copy_to_status;
     NativeAggregate aggregate;
 } NativeCResults;
 
@@ -405,7 +402,8 @@ NcStatus nc_c_exercise_calculator(
     INativeCalculatorAbi calculator = {unknown.view.object, (const INativeCalculatorVTable *)selected};
     NcRawInterface calculator_unknown = {calculator.object, selected};
     int32_t inherited = 0;
-    if (calculator.vtable->base.value(calculator.object, &inherited) != 0 || inherited != 23) {
+    calculator.vtable->base.value(calculator.object, &inherited);
+    if (inherited != 23) {
         status = -99;
         goto release_calculator;
     }
@@ -415,95 +413,48 @@ NcStatus nc_c_exercise_calculator(
     results->release_extra_count =
         nc_test_shared_release((NcRawSharedOwner){ calculator_unknown });
 
-    status = calculator.vtable->add(calculator.object, 2, 3, &results->sum);
-    if (failed(status)) {
-        goto release_calculator;
-    }
-
-    results->reset_status = calculator.vtable->reset(calculator.object);
-    if (failed(results->reset_status)) {
-        status = results->reset_status;
-        goto release_calculator;
-    }
-
-    NativeValueOwner value = {0};
-    status = calculator.vtable->make_value(calculator.object, 42, &value);
-    if (failed(status)) {
-        goto release_calculator;
-    }
-    if (value.view.object == 0 || value.view.vtable == 0) {
+    calculator.vtable->add(calculator.object, 2, 3, &results->sum);
+    calculator.vtable->reset(calculator.object);
+    NativeValueOwner value;
+    calculator.vtable->make_value(calculator.object, 42, &value);
+    if (!value.view.object || !value.view.vtable) {
         status = pointer_status;
         goto release_calculator;
     }
-
-    status = value.view.vtable->value(value.view.object, &results->made_value);
-    if (failed(status)) {
-        goto release_value;
-    }
-
-    status = calculator.vtable->read_value(calculator.object, value.view, &results->borrowed_value);
-    if (failed(status)) {
-        goto release_value;
-    }
+    value.view.vtable->value(value.view.object, &results->made_value);
+    calculator.vtable->read_value(calculator.object, value.view, &results->borrowed_value);
 
     const uint8_t input[] = {1, 2, 3, 4};
-    status = calculator.vtable->sum_buffer(
-        calculator.object,
-        15,
-        sizeof(input),
-        input,
-        &results->buffer_sum
-    );
-    if (failed(status)) {
-        goto release_value;
-    }
-
+    calculator.vtable->sum_buffer(calculator.object, 15, sizeof(input), input, &results->buffer_sum);
     uint64_t written = UINT64_MAX;
     UnitResult filled;
-    status = calculator.vtable->fill_buffer(
-        calculator.object,
-        7,
-        sizeof(results->filled_buffer),
-        results->filled_buffer,
-        &written, &filled
-    );
-    if (failed(status) || filled.tag != 0 || filled.payload.ok != 0 || written != sizeof(results->filled_buffer)) {
+    calculator.vtable->fill_buffer(calculator.object, 7, sizeof(results->filled_buffer),
+                                   results->filled_buffer, &written, &filled);
+    if (filled.tag != 0 || filled.payload.ok != 0 || written != sizeof(results->filled_buffer)) {
+        status = NC_E_INVALID_ARG;
         goto release_value;
     }
 
     uint64_t zero_sum = UINT64_MAX;
-    results->zero_copy_from_status = calculator.vtable->sum_buffer(
-        calculator.object,
-        0,
-        0,
-        0,
-        &zero_sum
-    );
-    if (failed(results->zero_copy_from_status) || zero_sum != 0) {
-        status = failed(results->zero_copy_from_status)
-            ? results->zero_copy_from_status
-            : pointer_status;
+    calculator.vtable->sum_buffer(calculator.object, 0, 0, NULL, &zero_sum);
+    calculator.vtable->fill_buffer(calculator.object, 0, 0, NULL, &written, &filled);
+    if (zero_sum != 0 || filled.tag != 0 || filled.payload.ok != 0 || written != 0) {
+        status = NC_E_INVALID_ARG;
         goto release_value;
     }
 
-    results->zero_copy_to_status = calculator.vtable->fill_buffer(
-        calculator.object,
-        0,
-        0,
-        0,
-        &written, &filled
-    );
-    if (failed(results->zero_copy_to_status) || filled.tag != 0 || filled.payload.ok != 0 || written != 0) {
-        status = results->zero_copy_to_status;
+    /* The first byte fits and the second overflows. No prefix can be
+     * published after this application error, even after a partial write. */
+    uint8_t discarded[2];
+    written = UINT64_MAX;
+    calculator.vtable->fill_buffer(calculator.object, 255, 2, discarded, &written, &filled);
+    if (filled.tag != 1 || filled.payload.err != NC_E_OUT_OF_RANGE || written != 0) {
+        status = NC_E_INVALID_ARG;
         goto release_value;
     }
 
     const NativeAggregate aggregate = {3, 5, 11};
-    status = calculator.vtable->transform(
-        calculator.object,
-        aggregate,
-        &results->aggregate
-    );
+    calculator.vtable->transform(calculator.object, aggregate, &results->aggregate);
 
 release_value:
     results->release_value_count =
@@ -565,34 +516,26 @@ typedef struct {
 } NativeChoiceWire;
 _Static_assert(offsetof(NativeChoiceWire, payload) == 4 && sizeof(NativeChoiceWire) == 8, "NativeChoice: i32");
 
-/* The plain projection treats a failed native call as a broken guarantee. */
-NcStatus nc_c_copied_choice(void *object, uint32_t mode, NativeChoiceWire *out) {
+/* The malformed mode initializes an unrestricted tag for the checked caller. */
+void nc_c_copied_choice(void *object, uint32_t mode, NativeChoiceWire *out) {
     (void)object;
-    if (mode == 2) return -14; /* NC_E_DROPPED, without touching output. */
-    NativeChoiceWire value = {0};
-    value.tag = mode == 1 ? INT32_MAX : 0;
-    value.payload.flag.enabled = 1;
-    *out = value;
-    return 0;
+    out->tag = mode == 1 ? INT32_MAX : 0;
+    if (out->tag == 0) out->payload.flag.enabled = 1;
 }
 
 DECLARE_RESULT(ChoiceResult, NativeChoiceWire);
 
-/* A failed native call leaves even the tag uninitialized. A successful call can
- * deliver Err(0). An unknown tag does not initialize either payload. */
-NcStatus nc_c_checked_choice(void *object, uint32_t mode, ChoiceResult *out) {
-    if (mode == 2) return NC_E_DROPPED;
-    if (mode == 3) {
+/* Err(0) is data. An unknown tag has no active payload. */
+void nc_c_checked_choice(void *object, uint32_t mode, ChoiceResult *out) {
+    if (mode == 2 || mode == 3) {
         out->tag = 1;
-        out->payload.err = NC_OK;
-        return 1;
-    }
-    if (mode == 4) {
+        out->payload.err = mode == 2 ? NC_E_DROPPED : NC_OK;
+    } else if (mode == 4) {
         out->tag = 99;
-        return 1;
+    } else {
+        out->tag = 0;
+        nc_c_copied_choice(object, mode, &out->payload.ok);
     }
-    out->tag = 0;
-    return nc_c_copied_choice(object, mode, &out->payload.ok);
 }
 
 /* This test runs alone in a fresh process. Check the opaque pointer by identity
@@ -645,29 +588,33 @@ int32_t nc_c_exercise_catalog(const NcPluginApi *api, const NcPluginDescriptor *
 }
 
 /* Real generated Rust thunk, using the same C calling convention as plugin slots. */
-typedef int32_t (*NativeChoiceEcho)(void *, NativeChoiceWire, NativeChoiceWire *);
+typedef void (*NativeChoiceEcho)(void *, NativeChoiceWire, ChoiceResult *);
 
-/* Malformed data stays in unrestricted C storage until the thunk rejects it. */
+/* The explicit result reports malformed input before entering the method. */
 int32_t nc_c_exercise_choice(void *object, NativeChoiceEcho echo, int32_t invalid_tag, int32_t invalid_bool) {
-    NativeChoiceWire input = {0}, output = {0};
+    NativeChoiceWire input = {0};
+    ChoiceResult output;
     input.tag = 1;
     input.payload.empty.empty = 255; /* Inactive bytes must not be validated/read. */
-    if (echo(object, input, &output) != 0 || output.tag != 1) return 0;
+    echo(object, input, &output);
+    if (output.tag != 0 || output.payload.ok.tag != 1) return 0;
     input.tag = 0;
     for (uint8_t enabled = 0; enabled < 2; ++enabled) {
         input.payload.flag.enabled = enabled;
-        if (echo(object, input, &output) != 0 || output.tag != 0 ||
-            output.payload.flag.enabled != enabled) return 0;
+        echo(object, input, &output);
+        if (output.tag != 0 || output.payload.ok.tag != 0 ||
+            output.payload.ok.payload.flag.enabled != enabled) return 0;
     }
     input.payload.flag.enabled = 2;
-    if (echo(object, input, &output) != invalid_bool) return 0;
+    echo(object, input, &output);
+    if (output.tag != 1 || output.payload.err != invalid_bool) return 0;
     input.tag = -1;
-    if (echo(object, input, &output) != invalid_tag) return 0;
-    return 1;
+    echo(object, input, &output);
+    return output.tag == 1 && output.payload.err == invalid_tag;
 }
 
 /* Generic output uses four arguments, plus the ordinary required-total return. */
-typedef NcStatus (*NativeChoiceOutput)(void *, uint64_t, uint64_t,
+typedef void (*NativeChoiceOutput)(void *, uint64_t, uint64_t,
     NativeChoiceWire *, uint64_t *, U32Result *);
 
 /* These initialized C bytes are intentionally invalid as native Rust bool/enums.
@@ -680,13 +627,13 @@ int32_t nc_c_exercise_choice_output(void *object, NativeChoiceOutput output) {
     memcpy(tail, &slots[2], sizeof tail);
     uint64_t written = UINT64_MAX;
     U32Result required;
-    if (output(object, 0, 3, slots, &written, &required) != 0 ||
-        required.tag != 0 || required.payload.ok != 2 || written != 2 || slots[0].tag != 0 ||
+    output(object, 0, 3, slots, &written, &required);
+    if (required.tag != 0 || required.payload.ok != 2 || written != 2 || slots[0].tag != 0 ||
         slots[0].payload.flag.enabled != 1 || slots[1].tag != 1 ||
         memcmp(&slots[2], tail, sizeof tail) != 0) return 0;
     /* Zero capacity is a valid query; required total is not its written count. */
-    if (output(object, 0, 0, NULL, &written, &required) != 0 ||
-        written != 0 || required.tag != 0 || required.payload.ok != 2) return 0;
+    output(object, 0, 0, NULL, &written, &required);
+    if (required.tag != 0 || required.payload.ok != 2 || written != 0) return 0;
     return 1;
 }
 
@@ -742,8 +689,8 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
 /* Exact completed serializer projection, independently declared in C. */
 typedef struct NcSerializationOutputVTable {
     IUnknownVTable unknown;
-    NcStatus (*byte_len)(void *, U64Result *);
-    NcStatus (*copy_to)(void *, uint64_t, uint64_t, uint8_t *, uint64_t *, U64Result *);
+    void (*byte_len)(void *, U64Result *);
+    void (*copy_to)(void *, uint64_t, uint64_t, uint8_t *, uint64_t *, U64Result *);
 } NcSerializationOutputVTable;
 
 /* Canonical schema and UUIDv5 for example.Gain with one U16 field. */
@@ -884,13 +831,15 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     api->destroy_context(context);
     context = NULL;
     const NcSerializationOutputVTable *output_table = (const NcSerializationOutputVTable *)output_owner.vtable;
-    if (output_table->byte_len(output_owner.object, &copied) != NC_OK || copied.tag != 0) goto done;
+    output_table->byte_len(output_owner.object, &copied);
+    if (copied.tag != 0) goto done;
     length = copied.payload.ok;
     if (length < 2 || length > sizeof(document)) goto done;
-    if (output_table->copy_to(output_owner.object, 0, 1, document, &written, &copied) != NC_OK ||
-        copied.tag != 1 || copied.payload.err != NC_E_OUT_OF_RANGE || written != 0) goto done;
-    if (output_table->copy_to(output_owner.object, 0, sizeof(document), document, &written, &copied) != NC_OK ||
-        copied.tag != 0 || written != length || copied.payload.ok != length) goto done;
+    written = UINT64_MAX;
+    output_table->copy_to(output_owner.object, 0, 1, document, &written, &copied);
+    if (copied.tag != 1 || copied.payload.err != NC_E_OUT_OF_RANGE || written != 0) goto done;
+    output_table->copy_to(output_owner.object, 0, sizeof(document), document, &written, &copied);
+    if (copied.tag != 0 || written != length || copied.payload.ok != length) goto done;
     if (api->create_context(&context) != NC_OK || !context ||
         api->register_arc(context, &row) != NC_OK) goto done;
 
@@ -1143,26 +1092,26 @@ DECLARE_RESULT(ChildResult, NativeBoxedActions);
 DECLARE_RESULT(AccessResult, NativeAccess);
 struct NativeBoxedActionsTable {
     IUnknownVTable unknown;
-    NcStatus (*find)(void *, NativeOptionalValueOwner *);
-    NcStatus (*invalidate)(void *);
-    NcStatus (*child)(void *, ChildResult *);
-    NcStatus (*child_mut)(void *, ChildResult *);
+    void (*find)(void *, NativeOptionalValueOwner *);
+    void (*invalidate)(void *);
+    void (*child)(void *, ChildResult *);
+    void (*child_mut)(void *, ChildResult *);
     NcStatus (*visit_child)(void *, void *, NativeBoxedCallback);
-    NcStatus (*replace_child)(void *, NativeBoxedActions, uint32_t, UnitResult *);
-    NcStatus (*access)(void *, uint32_t, AccessResult *);
+    void (*replace_child)(void *, NativeBoxedActions, uint32_t, UnitResult *);
+    void (*access)(void *, uint32_t, AccessResult *);
 };
 typedef struct NativeCapabilityTable {
     IUnknownVTable unknown;
-    NcStatus (*find)(void *, uint32_t, OwnerResult *);
-    NcStatus (*load)(void *, uint32_t, OwnerResult *);
+    void (*find)(void *, uint32_t, OwnerResult *);
+    void (*load)(void *, uint32_t, OwnerResult *);
     NcStatus (*observed)(void *, uint32_t, void *, NativeValueCallback);
-    NcStatus (*read)(void *, NativeOptionalValueBorrow, int32_t *);
-    NcStatus (*invalidate)(void *, UnitResult *);
-    NcStatus (*invalidate_borrowed)(void *, NativeBoxedActions);
-    NcStatus (*stable)(void *, uint32_t, BorrowResult *);
-    NcStatus (*direct_borrow)(void *, uint32_t, BorrowResult *);
-    NcStatus (*read_borrow)(void *, NativeBorrow, int32_t *);
-    NcStatus (*find_borrow)(void *, uint32_t, TaggedBorrowResult *);
+    void (*read)(void *, NativeOptionalValueBorrow, I32Result *);
+    void (*invalidate)(void *, UnitResult *);
+    void (*invalidate_borrowed)(void *, NativeBoxedActions);
+    void (*stable)(void *, uint32_t, BorrowResult *);
+    void (*direct_borrow)(void *, uint32_t, BorrowResult *);
+    void (*read_borrow)(void *, NativeBorrow, I32Result *);
+    void (*find_borrow)(void *, uint32_t, TaggedBorrowResult *);
     NcStatus (*visit_borrow)(void *, uint32_t, void *, NativeResultBorrowCallback);
 } NativeCapabilityTable;
 struct NativeCapability {
@@ -1184,8 +1133,10 @@ int nc_c_matches_callable_slot_layout(size_t size, size_t alignment, size_t obje
 }
 
 /* The Rust slot agrees on the independently declared result geometry. */
-int nc_c_matches_tagged_owner_layout(size_t size, size_t alignment) {
-    return size == sizeof(OwnerResult) && alignment == _Alignof(OwnerResult);
+int nc_c_matches_tagged_owner_layout(size_t size, size_t alignment, size_t payload, size_t owner) {
+    return size == sizeof(OwnerResult) && alignment == _Alignof(OwnerResult) &&
+        payload == offsetof(OwnerResult, payload) &&
+        owner == offsetof(OwnerResult, payload.ok.payload.some);
 }
 
 /* The Rust harness supplies a portable thread-local address probe. */
@@ -1214,8 +1165,10 @@ static void on_native_value(void *context, BorrowResult delivery) {
     NativeOptionalValueBorrow borrow = delivery.payload.ok;
     if (borrow.tag == 0) {
         state->value = -1;
-    } else if (borrow.tag != 1 || borrow.payload.some.vtable->value(borrow.payload.some.object, &state->value) != NC_OK) {
-        state->value = -2;
+    } else if (borrow.tag == 1) {
+        borrow.payload.some.vtable->value(borrow.payload.some.object, &state->value);
+    } else {
+        state->value = NC_E_INVALID_TAG;
     }
 }
 
@@ -1230,8 +1183,10 @@ static void on_result_borrow(void *context, VisitResult delivery) {
     NativeResultBorrow borrow = delivery.payload.ok;
     if (borrow.tag == 1) {
         state->value = borrow.payload.err;
-    } else if (borrow.tag != 0 || borrow.payload.ok.vtable->value(borrow.payload.ok.object, &state->value) != NC_OK) {
-        state->value = -2;
+    } else if (borrow.tag == 0) {
+        borrow.payload.ok.vtable->value(borrow.payload.ok.object, &state->value);
+    } else {
+        state->value = NC_E_INVALID_TAG;
     }
 }
 
@@ -1239,7 +1194,12 @@ static void on_result_borrow(void *context, VisitResult delivery) {
 static void on_native_boxed_actions(void *context, NativeOptionalBoxedBorrow borrow) {
     NativeCallbackState *state = context;
     if (!record_native_callback(state)) return;
-    state->value = borrow.tag == 0 ? -1 : borrow.tag == 1 ? borrow.payload.some.vtable->invalidate(borrow.payload.some.object) : NC_E_INVALID_TAG;
+    if (borrow.tag == 1) {
+        borrow.payload.some.vtable->invalidate(borrow.payload.some.object);
+        state->value = NC_OK;
+    } else {
+        state->value = borrow.tag == 0 ? -1 : NC_E_INVALID_TAG;
+    }
 }
 
 int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProbe thread) {
@@ -1249,15 +1209,23 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProb
     NativeOptionalValueBorrow absent = {0};
     NativeCallbackState callback_state = {thread, thread(), 0, 0};
     int32_t value;
-    if (table->load(object, 0, &result) != NC_OK || result.tag != 0) return 1;
+    table->load(object, 0, &result);
+    if (result.tag != 0) return 1;
     NativeOptionalValueOwner output = result.payload.ok;
     if (output.tag != 1 || !output.payload.some.view.object || !output.payload.some.view.vtable) return 1;
-    if (table->find(object, 1, &result) != NC_OK || result.tag != 0 || result.payload.ok.tag != 0) return 2;
-    if (table->load(object, 2, &result) != NC_OK || result.tag != 1 || result.payload.err != NC_E_DROPPED) return 3;
-    if (table->read(object, (NativeOptionalValueBorrow){.tag = 99}, &value) != NC_E_INVALID_TAG) return 18;
-    if (table->read(object, (NativeOptionalValueBorrow){1, {.some = {NULL, NULL}}}, &value) != NC_E_POINTER) return 19;
-    if (table->read(object, absent, &value) != NC_OK || value != -1) return 4;
-    if (table->read(object, (NativeOptionalValueBorrow){1, {.some = output.payload.some.view}}, &value) != NC_OK || value != 42) return 6;
+    table->find(object, 1, &result);
+    if (result.tag != 0 || result.payload.ok.tag != 0) return 2;
+    table->load(object, 2, &result);
+    if (result.tag != 1 || result.payload.err != NC_E_DROPPED) return 3;
+    I32Result decoded;
+    table->read(object, (NativeOptionalValueBorrow){.tag = 99}, &decoded);
+    if (decoded.tag != 1 || decoded.payload.err != NC_E_INVALID_TAG) return 18;
+    table->read(object, (NativeOptionalValueBorrow){1, {.some = {NULL, NULL}}}, &decoded);
+    if (decoded.tag != 1 || decoded.payload.err != NC_E_POINTER) return 19;
+    table->read(object, absent, &decoded);
+    if (decoded.tag != 0 || decoded.payload.ok != -1) return 4;
+    table->read(object, (NativeOptionalValueBorrow){1, {.some = output.payload.some.view}}, &decoded);
+    if (decoded.tag != 0 || decoded.payload.ok != 42) return 6;
     if (table->observed(object, 0, &callback_state, on_native_value) != NC_OK ||
         callback_state.calls != 1 || callback_state.value != 42) return 7;
     if (table->observed(object, 1, &callback_state, on_native_value) != NC_OK ||
@@ -1265,24 +1233,35 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProb
     if (table->observed(object, 2, &callback_state, on_native_value) != NC_OK ||
         callback_state.calls != 3 || callback_state.value != NC_E_DROPPED) return 9;
     UnitResult invalidated;
-    if (table->invalidate(object, &invalidated) != NC_OK || invalidated.tag != 0 || invalidated.payload.ok != 0) return 11;
+    table->invalidate(object, &invalidated);
+    if (invalidated.tag != 0 || invalidated.payload.ok != 0) return 11;
     INativeValueAbi owned = output.payload.some.view;
-    if (owned.vtable->value(owned.object, &value) != NC_OK || value != 42) return 12;
+    owned.vtable->value(owned.object, &value);
+    if (value != 42) return 12;
     BorrowResult borrowed;
-    if (table->stable(object, 0, &borrowed) != NC_OK || borrowed.tag != 0) return 13;
+    table->stable(object, 0, &borrowed);
+    if (borrowed.tag != 0) return 13;
     NativeOptionalValueBorrow borrow = borrowed.payload.ok;
     if (borrow.tag != 1 || borrow.payload.some.object != owned.object || borrow.payload.some.vtable != owned.vtable) return 13;
     /* The source remains live after the slot returns. This pair owns nothing. */
-    if (borrow.payload.some.vtable->value(borrow.payload.some.object, &value) != NC_OK || value != 42) return 14;
-    if (table->stable(object, 2, &borrowed) != NC_OK || borrowed.tag != 1 || borrowed.payload.err != NC_E_DROPPED) return 15;
-    if (table->stable(object, 1, &borrowed) != NC_OK || borrowed.tag != 0 || borrowed.payload.ok.tag != 0) return 16;
+    borrow.payload.some.vtable->value(borrow.payload.some.object, &value);
+    if (value != 42) return 14;
+    table->stable(object, 2, &borrowed);
+    if (borrowed.tag != 1 || borrowed.payload.err != NC_E_DROPPED) return 15;
+    table->stable(object, 1, &borrowed);
+    if (borrowed.tag != 0 || borrowed.payload.ok.tag != 0) return 16;
     TaggedBorrowResult tagged;
-    if (table->find_borrow(object, 0, &tagged) != NC_OK || tagged.tag != 0 || tagged.payload.ok.tag != 1 ||
+    table->find_borrow(object, 0, &tagged);
+    if (tagged.tag != 0 || tagged.payload.ok.tag != 1 ||
         tagged.payload.ok.payload.view.object != owned.object || tagged.payload.ok.payload.view.vtable != owned.vtable) return 20;
-    if (table->read_borrow(object, tagged.payload.ok, &value) != NC_OK || value != 42) return 21;
-    if (table->find_borrow(object, 1, &tagged) != NC_OK || tagged.tag != 0 || tagged.payload.ok.tag != 2 || tagged.payload.ok.payload.number != 17) return 22;
-    if (table->read_borrow(object, tagged.payload.ok, &value) != NC_OK || value != 17) return 23;
-    if (table->read_borrow(object, (NativeBorrow){.tag = -1}, &value) != NC_E_INVALID_TAG) return 24;
+    table->read_borrow(object, tagged.payload.ok, &decoded);
+    if (decoded.tag != 0 || decoded.payload.ok != 42) return 21;
+    table->find_borrow(object, 1, &tagged);
+    if (tagged.tag != 0 || tagged.payload.ok.tag != 2 || tagged.payload.ok.payload.number != 17) return 22;
+    table->read_borrow(object, tagged.payload.ok, &decoded);
+    if (decoded.tag != 0 || decoded.payload.ok != 17) return 23;
+    table->read_borrow(object, (NativeBorrow){.tag = -1}, &decoded);
+    if (decoded.tag != 1 || decoded.payload.err != NC_E_INVALID_TAG) return 24;
     if (table->visit_borrow(object, 0, &callback_state, on_result_borrow) != NC_OK ||
         callback_state.calls != 4 || callback_state.value != 42) return 25;
     if (table->visit_borrow(object, 1, &callback_state, on_result_borrow) != NC_OK ||
@@ -1300,34 +1279,41 @@ int32_t nc_c_exercise_boxed_borrow_slots(NativeCapability receiver, NativeBoxedA
     const NativeBoxedActionsTable *table = root.vtable;
     ChildResult child;
     NativeOptionalValueOwner value = {0};
-    if (table->child(root.object, &child) != NC_OK || child.tag != 0) return 1;
+    table->child(root.object, &child);
+    if (child.tag != 0) return 1;
     NativeBoxedActions read = child.payload.ok;
     if (!read.object || !read.vtable) return 1;
-    if (read.vtable->find(read.object, &value) != NC_OK || value.tag != 1 || !value.payload.some.view.object || !value.payload.some.view.vtable) return 2;
+    read.vtable->find(read.object, &value);
+    if (value.tag != 1 || !value.payload.some.view.object || !value.payload.some.view.vtable) return 2;
     int32_t number;
     INativeValueAbi owned = value.payload.some.view;
-    NcStatus status = owned.vtable->value(owned.object, &number);
+    owned.vtable->value(owned.object, &number);
     nc_test_shared_release((NcRawSharedOwner){ { owned.object, &owned.vtable->unknown } });
-    if (status != NC_OK || number != 42) return 3;
+    if (number != 42) return 3;
 
-    if (table->child_mut(root.object, &child) != NC_OK || child.tag != 0) return 4;
+    table->child_mut(root.object, &child);
+    if (child.tag != 0) return 4;
     NativeBoxedActions edit = child.payload.ok;
     if (!edit.object || !edit.vtable) return 4;
     /* The shared child borrow has ended. Transfer this reborrow for the call. */
-    if (receiver.vtable->invalidate_borrowed(receiver.object, edit) != NC_OK) return 5;
+    receiver.vtable->invalidate_borrowed(receiver.object, edit);
     value.tag = 1;
     value.payload.some.view = owned;
-    if (edit.vtable->find(edit.object, &value) != NC_OK || value.tag != 0) return 6;
+    edit.vtable->find(edit.object, &value);
+    if (value.tag != 0) return 6;
 
     NativeCallbackState callback_state = {thread, thread(), 0, 0};
     if (table->visit_child(root.object, &callback_state, on_native_boxed_actions) != NC_OK ||
         callback_state.calls != 1 || callback_state.value != NC_OK) return 7;
 
     /* The leaf delivers an error instead of another child tagged. */
-    if (table->child(root.object, &child) != NC_OK || child.tag != 0) return 9;
+    table->child(root.object, &child);
+    if (child.tag != 0) return 9;
     read = child.payload.ok;
-    if (read.vtable->child(read.object, &child) != NC_OK || child.tag != 1 || child.payload.err != NC_E_DROPPED) return 10;
-    if (table->child_mut(root.object, &child) != NC_OK || child.tag != 0) return 11;
+    read.vtable->child(read.object, &child);
+    if (child.tag != 1 || child.payload.err != NC_E_DROPPED) return 10;
+    table->child_mut(root.object, &child);
+    if (child.tag != 0) return 11;
     edit = child.payload.ok;
     if (edit.vtable->visit_child(edit.object, &callback_state, on_native_boxed_actions) != NC_OK ||
         callback_state.calls != 2 || callback_state.value != -1) return 12;
@@ -1339,21 +1325,30 @@ int32_t nc_c_exercise_mixed_result(NativeBoxedActions receiver) {
     const NativeBoxedActionsTable *table = receiver.vtable;
     AccessResult result;
     int32_t number = 0;
-    if (table->access(receiver.object, 0, &result) != NC_OK || result.tag != 0 || result.payload.ok.tag != 0 ||
-        result.payload.ok.payload.read.vtable->value(result.payload.ok.payload.read.object, &number) != NC_OK || number != 73) return 1;
-    if (table->access(receiver.object, 2, &result) != NC_OK || result.tag != 0 || result.payload.ok.tag != 2 ||
-        result.payload.ok.payload.own.view.vtable->value(result.payload.ok.payload.own.view.object, &number) != NC_OK || number != 73) return 2;
-    if (nc_test_shared_release((NcRawSharedOwner){{result.payload.ok.payload.own.view.object, &result.payload.ok.payload.own.view.vtable->unknown}}) != 1) return 3;
-    if (table->access(receiver.object, 1, &result) != NC_OK || result.tag != 0 || result.payload.ok.tag != 1 ||
-        result.payload.ok.payload.edit.vtable->invalidate(result.payload.ok.payload.edit.object) != NC_OK) return 4;
+    table->access(receiver.object, 0, &result);
+    if (result.tag != 0 || result.payload.ok.tag != 0) return 1;
+    INativeValueAbi read = result.payload.ok.payload.read;
+    read.vtable->value(read.object, &number);
+    if (number != 73) return 1;
+    table->access(receiver.object, 2, &result);
+    if (result.tag != 0 || result.payload.ok.tag != 2) return 2;
+    INativeValueAbi own = result.payload.ok.payload.own.view;
+    number = 0;
+    own.vtable->value(own.object, &number);
+    if (nc_test_shared_release((NcRawSharedOwner){{own.object, &own.vtable->unknown}}) != 1) return 3;
+    if (number != 73) return 2;
+    table->access(receiver.object, 1, &result);
+    if (result.tag != 0 || result.payload.ok.tag != 1) return 4;
+    NativeBoxedActions edit = result.payload.ok.payload.edit;
+    edit.vtable->invalidate(edit.object);
     return 0;
 }
 
 /* Passing the aggregate by value transfers the child into the Rust thunk. */
 NcStatus nc_c_move_boxed_child(NativeBoxedActions root, NativeBoxedActions child) {
     UnitResult result;
-    NcStatus status = root.vtable->replace_child(root.object, child, UINT32_C(7), &result);
-    if (status < 0) return status;
+    root.vtable->replace_child(root.object, child, UINT32_C(7), &result);
+    if (result.tag == 1) return result.payload.err;
     return result.tag == 0 && result.payload.ok == 0 ? NC_OK : NC_E_INVALID_ARG;
 }
 
@@ -1361,18 +1356,24 @@ NcStatus nc_c_move_boxed_child(NativeBoxedActions root, NativeBoxedActions child
 extern INativeValueAbi nc_rust_optional_borrow(void *object);
 extern NativeValueOwner nc_rust_owned_optional_value(void *object);
 extern NativeValueOwner nc_rust_stale_optional_value(void);
-/* Status 1 has the usual success semantics for both absence and presence. */
-NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, OwnerResult *result) {
-    if (mode == 2) return NC_E_DROPPED; /* Leave output untouched. */
+/* Every return initializes a tag and the selected payload. A malformed
+ * nested tag deliberately leaves both nested payload arms inactive. */
+void nc_c_adverse_optional_result(void *object, uint32_t mode, OwnerResult *result) {
+    if (mode == 2) {
+        result->tag = 1;
+        result->payload.err = NC_E_DROPPED;
+        return;
+    }
     result->tag = 0;
     NativeOptionalValueOwner *out = &result->payload.ok;
     if (mode == 0) {
         out->tag = 0;
-        return INT32_C(1);
+        out->payload.none = 0;
+        return;
     }
     if (mode == 5) {
         out->tag = 17; /* Unknown tag. Leave the payload uninitialized. */
-        return INT32_C(1);
+        return;
     }
     out->tag = 1;
     if (mode == 3) {
@@ -1386,7 +1387,6 @@ NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, OwnerResult *
         if (mode == 4) result.view.vtable = (const INativeValueVTable *)(uintptr_t)1;
         out->payload.some = result;
     }
-    return INT32_C(1);
 }
 
 /* Each successful return delivers its exact pair once, including absence. */
@@ -1410,16 +1410,19 @@ NcStatus nc_c_scoped_result(void *object, uint32_t mode, void *context, NativeVa
 
 int nc_c_exercise_owner_borrows(
     NcRawInterface receiver, NcRawSharedBorrow shared, NcSharedWeakRaw weak, NcRawBoxedBorrow boxed,
-    NcStatus (*call)(void *, NcRawSharedBorrow, NcSharedWeakRaw, NcRawBoxedBorrow, I32Result *)
+    void (*call)(void *, NcRawSharedBorrow, NcSharedWeakRaw, NcRawBoxedBorrow, I32Result *)
 ) {
     I32Result value;
-    if (call(receiver.object, shared, weak, boxed, &value) != NC_OK || value.tag != 0 || value.payload.ok != 118)
-        return 0;
+    call(receiver.object, shared, weak, boxed, &value);
+    if (value.tag != 0 || value.payload.ok != 118) return 0;
 
     value.tag = -1;
-    if (call(receiver.object, (NcRawSharedBorrow){0}, weak, boxed, &value) != NC_E_POINTER || value.tag != -1)
-        return 0;
-    if (call(receiver.object, shared, (NcSharedWeakRaw){0}, boxed, &value) != NC_E_POINTER || value.tag != -1)
-        return 0;
-    return call(receiver.object, shared, weak, (NcRawBoxedBorrow){0}, &value) == NC_E_POINTER && value.tag == -1;
+    call(receiver.object, (NcRawSharedBorrow){0}, weak, boxed, &value);
+    if (value.tag != 1 || value.payload.err != NC_E_POINTER) return 0;
+    value.tag = -1;
+    call(receiver.object, shared, (NcSharedWeakRaw){0}, boxed, &value);
+    if (value.tag != 1 || value.payload.err != NC_E_POINTER) return 0;
+    value.tag = -1;
+    call(receiver.object, shared, weak, (NcRawBoxedBorrow){0}, &value);
+    return value.tag == 1 && value.payload.err == NC_E_POINTER;
 }

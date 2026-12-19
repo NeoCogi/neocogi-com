@@ -23,9 +23,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    158u8, 121u8, 72u8, 199u8, 182u8, 175u8, 225u8, 92u8, 252u8, 151u8, 117u8, 51u8,
-    93u8, 13u8, 140u8, 246u8, 51u8, 32u8, 74u8, 170u8, 215u8, 152u8, 165u8, 226u8, 55u8,
-    48u8, 99u8, 212u8, 85u8, 169u8, 225u8, 169u8,
+    183u8, 212u8, 194u8, 18u8, 70u8, 205u8, 89u8, 184u8, 94u8, 14u8, 251u8, 123u8, 163u8,
+    69u8, 48u8, 185u8, 42u8, 197u8, 9u8, 250u8, 100u8, 169u8, 53u8, 10u8, 129u8, 93u8,
+    20u8, 122u8, 169u8, 106u8, 37u8, 127u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -83,38 +83,41 @@ pub struct __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire {
     pub payload: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_union,
 }
 impl __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire {
+    /// Directional cases may also contain ordinary self-contained data.
+    #[doc(hidden)]
+    pub const __NC_INLINE: ::core::primitive::bool = true;
+    /// Every copied field can deliver all valid values without failure.
+    #[doc(hidden)]
+    pub const __NC_INFALLIBLE: ::core::primitive::bool = true;
     /// Writes the active tag and its fields.
     #[doc(hidden)]
     pub fn __nc_encode(
         __nc_value: self::ComOptionInstance2bb307c883f75d859a4aee695ae73155,
     ) -> ::core::result::Result<Self, crate::NcStatus> {
-        crate::ValueBudget::default()
-            .value(|__nc_budget| {
-                match __nc_value {
-                    self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::None => {
-                        ::core::result::Result::Ok(Self {
-                            tag: 0,
-                            payload: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_union {
-                                case_0: ::core::mem::ManuallyDrop::new(__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_case_0 {
-                                    empty: 0,
-                                }),
-                            },
-                        })
-                    }
-                    self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::Some(
-                        __nc_value_0,
-                    ) => {
-                        ::core::result::Result::Ok(Self {
-                            tag: 1,
-                            payload: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_union {
-                                case_1: ::core::mem::ManuallyDrop::new(__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_case_1 {
-                                    field_0: __nc_value_0.into_raw(),
-                                }),
-                            },
-                        })
-                    }
-                }
-            })
+        match __nc_value {
+            self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::None => {
+                ::core::result::Result::Ok(Self {
+                    tag: 0,
+                    payload: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_union {
+                        case_0: ::core::mem::ManuallyDrop::new(__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_case_0 {
+                            empty: 0,
+                        }),
+                    },
+                })
+            }
+            self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::Some(
+                __nc_value_0,
+            ) => {
+                ::core::result::Result::Ok(Self {
+                    tag: 1,
+                    payload: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_union {
+                        case_1: ::core::mem::ManuallyDrop::new(__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire_case_1 {
+                            field_0: __nc_value_0.into_raw(),
+                        }),
+                    },
+                })
+            }
+        }
     }
     /// Converts the active fields. An unknown tag reads no payload.
     ///
@@ -129,33 +132,41 @@ impl __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire {
         self::ComOptionInstance2bb307c883f75d859a4aee695ae73155,
         crate::NcStatus,
     > {
-        crate::ValueBudget::default()
-            .value(|__nc_budget| {
-                match self.tag {
-                    0 => {
-                        ::core::result::Result::Ok(
-                            self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::None,
-                        )
-                    }
-                    1 => {
-                        let __nc_payload = unsafe {
-                            ::core::mem::ManuallyDrop::into_inner(self.payload.case_1)
-                        };
-                        ::core::result::Result::Ok(
-                            self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::Some(
-                                unsafe {
-                                    crate::ComArc::<
-                                        crate::IUnknown,
-                                    >::try_from_raw(__nc_payload.field_0)
-                                }?,
-                            ),
-                        )
-                    }
-                    _ => ::core::result::Result::Err(crate::NC_E_INVALID_TAG),
-                }
-            })
+        match self.tag {
+            0 => {
+                ::core::result::Result::Ok(
+                    self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::None,
+                )
+            }
+            1 => {
+                let __nc_payload = unsafe {
+                    ::core::mem::ManuallyDrop::into_inner(self.payload.case_1)
+                };
+                ::core::result::Result::Ok(
+                    self::ComOptionInstance2bb307c883f75d859a4aee695ae73155::Some(
+                        unsafe {
+                            crate::ComArc::<
+                                crate::IUnknown,
+                            >::try_from_raw(__nc_payload.field_0)
+                        }?,
+                    ),
+                )
+            }
+            _ => ::core::result::Result::Err(crate::NC_E_INVALID_TAG),
+        }
     }
 }
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        self::__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire::__NC_INLINE,
+        "matched enum requires inline fields"
+    );
+};
 /// Constructs fields from the current object body in a bounded restore session.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:22:11` (module `neocogi.com.persistence`).
 pub trait IObjectReader: crate::serialization::IDeserializer {
@@ -200,15 +211,15 @@ pub struct IObjectReaderVTable {
     /// IDL source: `neocogi/com/persistence/objects.ncidl:24:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::read_arc`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `crate :: NcRawSharedOwner < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
@@ -217,21 +228,24 @@ pub struct IObjectReaderVTable {
     )]
     pub read_arc: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<crate::NcRawSharedOwner<crate::IUnknown>>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            crate::NcRawSharedOwner<crate::IUnknown>,
+            crate::NcStatus,
+        >,
+    ),
     /// Constructs and returns an inline exclusive owner.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::read_box`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `crate :: ComBox < crate :: IUnknown >` for `crate :: ComBox < crate :: IUnknown >`. The caller receives the sole exclusive owner; interface queries cannot duplicate it.
     #[allow(
@@ -240,21 +254,24 @@ pub struct IObjectReaderVTable {
     )]
     pub read_box: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<crate::ComBox<crate::IUnknown>>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            crate::ComBox<crate::IUnknown>,
+            crate::NcStatus,
+        >,
+    ),
     /// Binds a weak field once all of the shared definitions are available.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::read_weak_into`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `assignment` uses ABI storage `crate :: NcRawSharedBorrow < self :: IWeakAssignmentAbi >` for `crate :: SharedBorrow < '_ , self :: IWeakAssignmentAbi >`. Supply a complete exact shared owner pair. Keep the original strong reference live during the call and its selected table, metadata and code live for all owners retained from this borrow.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -265,21 +282,24 @@ pub struct IObjectReaderVTable {
     pub read_weak_into: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: crate::NcRawSharedBorrow<self::IWeakAssignmentAbi>,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Provides an optional caller-supplied construction capability.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::construction_context`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///
     ///The success payload is `self :: __nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire`. The signed ordinal tag selects the active enum case. An owning case transfers one strong reference to the caller.
     #[allow(
@@ -288,10 +308,11 @@ pub struct IObjectReaderVTable {
     )]
     pub construction_context: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcMethodResult<
+        __nc_out: *mut crate::ValueResult<
             self::__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire,
+            crate::NcStatus,
         >,
-    ) -> crate::NcStatus,
+    ),
 }
 unsafe impl crate::ComInterface for IObjectReaderAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -302,7 +323,7 @@ unsafe impl crate::ComInterface for IObjectReaderAbi {
             data4: [159u8, 125u8, 96u8, 180u8, 134u8, 130u8, 252u8, 88u8],
         },
         crate::NcAbiDigest::from_static(
-            b"v\x11$R\xB6\x0BrU!,\xB5\x81\xE8\xD0~\xC0\xA8D\xD2\xB0\xCA\xA5\xC9\xCDl\x89\xAAv\xD5\x0B\xB3\x8F",
+            b"P\xC3x(|\xD7\x19!\x7F\x1Co\xCE\x1B1\xA4\xBC\xB9\x82\x0B\xA3*\xDE=o\xEA&.\xE4\xC2\x1C\xA7\xEB",
         ),
     );
     type VTable = IObjectReaderVTable;
@@ -329,16 +350,15 @@ unsafe impl crate::ComRustInterface for IObjectReaderAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_out_1,
-        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_this_2,
-        identity as __nc_status_2, identity as __nc_result_2, identity as __nc_out_2,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
+        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
+        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
+        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
+        identity as __nc_this_2, identity as __nc_result_2, identity as __nc_out_2,
         identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_ok_3,
-        identity as __nc_error_3, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_ok_4,
-        identity as __nc_error_4, identity as __nc_ok_5, identity as __nc_error_5,
+        identity as __nc_error_3, identity as __nc_this_3, identity as __nc_result_3,
+        identity as __nc_out_3, identity as __nc_ok_4, identity as __nc_error_4,
+        identity as __nc_ok_5, identity as __nc_error_5,
     };
     impl IObjectReaderWrapper {
         /// Retrieves an owner of an earlier shared definition.
@@ -346,7 +366,7 @@ const _: () = {
         ///
         ///Calls [`IObjectReader::read_arc`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
@@ -354,16 +374,16 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<crate::ComArc<crate::IUnknown>, crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<crate::NcRawSharedOwner<crate::IUnknown>>,
+                crate::ValueResult<
+                    crate::NcRawSharedOwner<crate::IUnknown>,
+                    crate::NcStatus,
+                >,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .read_arc)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             crate::ComResult::Ok({
                 let __nc_result_0 = match unsafe { __nc_out_0.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok) => __nc_ok,
@@ -374,7 +394,7 @@ const _: () = {
                 match unsafe { crate::ComArc::try_from_raw(__nc_result_0) } {
                     ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                     ::core::result::Result::Err(__nc_error_0) => {
-                        return crate::ComResult::Err(__nc_error_0);
+                        return crate::ComResult::Err(__nc_error_0.normalize_error());
                     }
                 }
             })
@@ -384,7 +404,7 @@ const _: () = {
         ///
         ///Calls [`IObjectReader::read_box`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///On success, returns `crate :: ComBox < crate :: IUnknown >`. The caller receives the sole exclusive owner; interface queries cannot duplicate it.
@@ -392,16 +412,13 @@ const _: () = {
             &mut self,
         ) -> crate::ComResult<crate::ComBox<crate::IUnknown>, crate::NcStatus> {
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<crate::ComBox<crate::IUnknown>>,
+                crate::ValueResult<crate::ComBox<crate::IUnknown>, crate::NcStatus>,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .read_box)(__nc_this_1.object, __nc_out_1.as_mut_ptr())
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             crate::ComResult::Ok(
                 match unsafe { __nc_out_1.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
@@ -416,7 +433,7 @@ const _: () = {
         ///
         ///Calls [`IObjectReader::read_weak_into`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `assignment` supplies a call-scoped `SharedBorrow` while the original credit remains with its owner.
         ///
@@ -426,10 +443,10 @@ const _: () = {
             __nc_arg_0: crate::SharedBorrow<'_, self::IWeakAssignmentAbi>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
+            unsafe {
                 ((*__nc_this_2.vtable)
                     .read_weak_into)(
                     __nc_this_2.object,
@@ -437,9 +454,6 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            if __nc_status_2.is_err() {
-                return crate::ComResult::Err(__nc_status_2);
-            }
             {
                 let () = {
                     let __nc_result_2 = match unsafe {
@@ -453,7 +467,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
                         ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
                         ::core::result::Result::Err(__nc_error_3) => {
-                            return crate::ComResult::Err(__nc_error_3);
+                            return crate::ComResult::Err(__nc_error_3.normalize_error());
                         }
                     }
                 };
@@ -465,7 +479,7 @@ const _: () = {
         ///
         ///Calls [`IObjectReader::construction_context`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///
         ///The signed ordinal tag selects the active enum case. An owning case transfers one strong reference to the caller.
@@ -476,18 +490,16 @@ const _: () = {
             crate::NcStatus,
         > {
             let mut __nc_out_3 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<
+                crate::ValueResult<
                     self::__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire,
+                    crate::NcStatus,
                 >,
             >::uninit();
             let __nc_this_3 = self.__nc_pointer.as_raw();
-            let __nc_status_3 = unsafe {
+            unsafe {
                 ((*__nc_this_3.vtable)
                     .construction_context)(__nc_this_3.object, __nc_out_3.as_mut_ptr())
             };
-            if __nc_status_3.is_err() {
-                return crate::ComResult::Err(__nc_status_3);
-            }
             crate::ComResult::Ok({
                 let __nc_result_3 = match unsafe { __nc_out_3.assume_init().take() } {
                     ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
@@ -498,7 +510,7 @@ const _: () = {
                 match unsafe { __nc_result_3.__nc_decode() } {
                     ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
                     ::core::result::Result::Err(__nc_error_5) => {
-                        return crate::ComResult::Err(__nc_error_5);
+                        return crate::ComResult::Err(__nc_error_5.normalize_error());
                     }
                 }
             })
@@ -531,11 +543,26 @@ impl IObjectReaderAbi {
 impl IObjectReaderAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        238u8, 82u8, 197u8, 18u8, 222u8, 194u8, 251u8, 126u8, 71u8, 222u8, 108u8, 187u8,
-        208u8, 187u8, 96u8, 206u8, 151u8, 29u8, 115u8, 157u8, 164u8, 203u8, 161u8, 220u8,
-        249u8, 244u8, 183u8, 190u8, 24u8, 105u8, 72u8, 77u8,
+        250u8, 78u8, 159u8, 14u8, 34u8, 235u8, 134u8, 251u8, 56u8, 141u8, 110u8, 146u8,
+        60u8, 225u8, 101u8, 182u8, 158u8, 38u8, 185u8, 57u8, 77u8, 80u8, 65u8, 84u8,
+        193u8, 96u8, 167u8, 173u8, 21u8, 195u8, 108u8, 98u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:12:11` (module `neocogi.com.persistence`).
 pub trait IObjectWriter: crate::serialization::ISerializer {
@@ -574,15 +601,15 @@ pub struct IObjectWriterVTable {
     /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectWriter::write_arc`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `source` uses ABI storage `crate :: NcRawSharedBorrow < crate :: IUnknown >` for `crate :: SharedBorrow < '_ , crate :: IUnknown >`. Supply a complete exact shared owner pair. Keep the original strong reference live during the call and its selected table, metadata and code live for all owners retained from this borrow.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -593,21 +620,24 @@ pub struct IObjectWriterVTable {
     pub write_arc: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: crate::NcRawSharedBorrow<crate::IUnknown>,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes a weak reference to an Arc definition.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectWriter::write_weak`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `source` uses ABI storage `crate :: NcSharedWeakRaw` for `crate :: WeakBorrow < '_ , crate :: IUnknown >`. Supply a non-null weak control pointer and retain its weak reference for the call, including if the value has expired.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -618,21 +648,24 @@ pub struct IObjectWriterVTable {
     pub write_weak: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_0: crate::NcSharedWeakRaw,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
     /// Writes an inline exclusive object.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectWriter::write_box`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `source` uses ABI storage `crate :: NcRawBoxedBorrow < self :: IPersistableAbi >` for `crate :: BoxBorrow < '_ , self :: IPersistableAbi >`. Supply a complete exact read-only pair backed by a live boxed owner retained for the call.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -643,8 +676,11 @@ pub struct IObjectWriterVTable {
     pub write_box: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_1: crate::NcRawBoxedBorrow<self::IPersistableAbi>,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
 }
 unsafe impl crate::ComInterface for IObjectWriterAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -655,7 +691,7 @@ unsafe impl crate::ComInterface for IObjectWriterAbi {
             data4: [176u8, 100u8, 239u8, 41u8, 246u8, 213u8, 239u8, 76u8],
         },
         crate::NcAbiDigest::from_static(
-            b"1}2\xB3\x82E\xDD\xBE.\xF1\xBF[Q\xE5\xC2\xB0\xAAK\xD6\tz\xCD\xC7\x04\xC0\xBCy\xFE\xEDl\xC7\xAA",
+            b"\x84l\xBCA\xEC\x03\xD8\xE8\tf\xB5\xBE\xACv\xA3h3\tw\xFF\x84ra\xF1C\xF6'b\x19\xA6\xE0\xE7",
         ),
     );
     type VTable = IObjectWriterVTable;
@@ -683,12 +719,11 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_this_0, identity as __nc_status_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
-        identity as __nc_error_2, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_this_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_ok, identity as __nc_error, identity as __nc_ok_0,
+        identity as __nc_error_0, identity as __nc_this_1, identity as __nc_result_1,
+        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
+        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_this_2,
         identity as __nc_result_2, identity as __nc_out_2, identity as __nc_ok_3,
         identity as __nc_error_3, identity as __nc_ok_4, identity as __nc_error_4,
     };
@@ -698,7 +733,7 @@ const _: () = {
         ///
         ///Calls [`IObjectWriter::write_arc`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `source` supplies a call-scoped `SharedBorrow` while the original credit remains with its owner.
         ///
@@ -708,10 +743,10 @@ const _: () = {
             __nc_arg_0: crate::SharedBorrow<'_, crate::IUnknown>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .write_arc)(
                     __nc_this_0.object,
@@ -719,9 +754,6 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             {
                 let () = {
                     let __nc_result_0 = match unsafe {
@@ -735,7 +767,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
                         ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                         ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0);
+                            return crate::ComResult::Err(__nc_error_0.normalize_error());
                         }
                     }
                 };
@@ -747,7 +779,7 @@ const _: () = {
         ///
         ///Calls [`IObjectWriter::write_weak`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `source` supplies a call-scoped `WeakBorrow` while the original credit remains with its owner.
         ///
@@ -757,10 +789,10 @@ const _: () = {
             __nc_arg_0_0: crate::WeakBorrow<'_, crate::IUnknown>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
+            unsafe {
                 ((*__nc_this_1.vtable)
                     .write_weak)(
                     __nc_this_1.object,
@@ -768,9 +800,6 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_1.is_err() {
-                return crate::ComResult::Err(__nc_status_1);
-            }
             {
                 let () = {
                     let __nc_result_1 = match unsafe {
@@ -784,7 +813,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
                         ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
                         ::core::result::Result::Err(__nc_error_2) => {
-                            return crate::ComResult::Err(__nc_error_2);
+                            return crate::ComResult::Err(__nc_error_2.normalize_error());
                         }
                     }
                 };
@@ -796,7 +825,7 @@ const _: () = {
         ///
         ///Calls [`IObjectWriter::write_box`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `source` supplies a call-scoped `BoxBorrow` while the original credit remains with its owner.
         ///
@@ -806,10 +835,10 @@ const _: () = {
             __nc_arg_0_1: crate::BoxBorrow<'_, self::IPersistableAbi>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
+            unsafe {
                 ((*__nc_this_2.vtable)
                     .write_box)(
                     __nc_this_2.object,
@@ -817,9 +846,6 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            if __nc_status_2.is_err() {
-                return crate::ComResult::Err(__nc_status_2);
-            }
             {
                 let () = {
                     let __nc_result_2 = match unsafe {
@@ -833,7 +859,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
                         ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
                         ::core::result::Result::Err(__nc_error_4) => {
-                            return crate::ComResult::Err(__nc_error_4);
+                            return crate::ComResult::Err(__nc_error_4.normalize_error());
                         }
                     }
                 };
@@ -868,11 +894,16 @@ impl IObjectWriterAbi {
 impl IObjectWriterAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        154u8, 113u8, 60u8, 26u8, 174u8, 217u8, 186u8, 252u8, 181u8, 5u8, 88u8, 242u8,
-        152u8, 21u8, 22u8, 183u8, 26u8, 232u8, 129u8, 245u8, 185u8, 14u8, 213u8, 116u8,
-        5u8, 230u8, 41u8, 134u8, 133u8, 51u8, 171u8, 117u8,
+        173u8, 45u8, 81u8, 251u8, 6u8, 43u8, 131u8, 63u8, 36u8, 133u8, 253u8, 2u8, 112u8,
+        178u8, 34u8, 75u8, 172u8, 142u8, 108u8, 192u8, 141u8, 113u8, 172u8, 216u8, 155u8,
+        228u8, 241u8, 15u8, 17u8, 44u8, 77u8, 99u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
 /// Writes a persistable object's fields through a call-scoped object writer.
 /// Saved values stay stable for the complete save, including provider reentry.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:6:11` (module `neocogi.com.persistence`).
@@ -899,15 +930,15 @@ pub struct IPersistableVTable {
     /// IDL source: `neocogi/com/persistence/objects.ncidl:8:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IPersistable::write`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `writer` uses ABI storage `crate :: ComRaw < self :: IObjectWriterAbi >` for `crate :: ComMut < '_ , self :: IObjectWriterAbi >`. Supply two non-null pointers to the exact interface with exclusive target access through the call.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -918,8 +949,11 @@ pub struct IPersistableVTable {
     pub write: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: crate::ComRaw<self::IObjectWriterAbi>,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
 }
 unsafe impl crate::ComInterface for IPersistableAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -930,7 +964,7 @@ unsafe impl crate::ComInterface for IPersistableAbi {
             data4: [141u8, 234u8, 184u8, 83u8, 224u8, 13u8, 180u8, 88u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xDD\xD1\r\xF9\x87J\x07\xCF\xE8^c\x8DI\xA1a98\x13\n\0-\xD4@\xCCl\x972\\-{\x03C",
+            b"\xD3\x04z*5\0&d\x9F\xFDQ\xF9U\x91sEt\x85\x02\x8C\xF8M\x11\xD3YF\xBA\x9B&\xD1\x87\xDC",
         ),
     );
     type VTable = IPersistableVTable;
@@ -957,9 +991,9 @@ unsafe impl crate::ComRustInterface for IPersistableAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
+        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
+        identity as __nc_ok_0, identity as __nc_error_0,
     };
     impl IPersistableWrapper {
         /// Writes the current concrete object's typed fields.
@@ -967,7 +1001,7 @@ const _: () = {
         ///
         ///Calls [`IPersistable::write`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `writer` is a required mutable borrow of the `self :: IObjectWriterAbi` interface for the call.
         ///
@@ -977,10 +1011,10 @@ const _: () = {
             __nc_arg_0: crate::ComMut<'_, self::IObjectWriterAbi>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .write)(
                     __nc_this_0.object,
@@ -988,9 +1022,6 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             {
                 let () = {
                     let __nc_result_0 = match unsafe {
@@ -1004,7 +1035,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
                         ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                         ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0);
+                            return crate::ComResult::Err(__nc_error_0.normalize_error());
                         }
                     }
                 };
@@ -1023,11 +1054,16 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        140u8, 0u8, 61u8, 32u8, 20u8, 214u8, 120u8, 179u8, 201u8, 134u8, 213u8, 14u8,
-        231u8, 149u8, 217u8, 142u8, 83u8, 195u8, 88u8, 223u8, 213u8, 64u8, 38u8, 75u8,
-        243u8, 206u8, 197u8, 126u8, 37u8, 129u8, 23u8, 73u8,
+        58u8, 169u8, 104u8, 88u8, 88u8, 102u8, 24u8, 152u8, 45u8, 88u8, 199u8, 62u8,
+        93u8, 115u8, 232u8, 17u8, 200u8, 163u8, 246u8, 106u8, 155u8, 39u8, 187u8, 119u8,
+        100u8, 187u8, 0u8, 150u8, 107u8, 53u8, 5u8, 194u8,
     ];
 }
+const _: () = {
+    ::core::assert!(
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
+    );
+};
 /// Deferred assignment to an independently retained weak field.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:34:11` (module `neocogi.com.persistence`).
 pub trait IWeakAssignment {
@@ -1054,15 +1090,15 @@ pub struct IWeakAssignmentVTable {
     /// IDL source: `neocogi/com/persistence/objects.ncidl:36:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IWeakAssignment::assign`].
     ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
+    ///Returns void. Every normal return initializes the active representation in the caller’s `out` slot.
+    ///Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload.
     ///
     ///# Safety
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
+    ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `target` uses ABI storage `crate :: NcRawSharedBorrow < crate :: IUnknown >` for `crate :: SharedBorrow < '_ , crate :: IUnknown >`. Supply a complete exact shared owner pair. Keep the original strong reference live during the call and its selected table, metadata and code live for all owners retained from this borrow.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -1073,8 +1109,11 @@ pub struct IWeakAssignmentVTable {
     pub assign: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: crate::NcRawSharedBorrow<crate::IUnknown>,
-        __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-    ) -> crate::NcStatus,
+        __nc_out: *mut crate::ValueResult<
+            <() as crate::ComValue>::AbiRepr,
+            crate::NcStatus,
+        >,
+    ),
 }
 unsafe impl crate::ComInterface for IWeakAssignmentAbi {
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
@@ -1085,7 +1124,7 @@ unsafe impl crate::ComInterface for IWeakAssignmentAbi {
             data4: [185u8, 98u8, 61u8, 156u8, 30u8, 241u8, 221u8, 133u8],
         },
         crate::NcAbiDigest::from_static(
-            b"\xD8f!8\xF9\xAC\x84\xA1T\xF5\xDC\xC6\xB8Z\x8F\x0E.\xE1\x03!/\xFB\xF8\xD1\x99-\xA0\xC1\x86\xFD\xDD\xC3",
+            b"\xDC\xADRj\xE8Q\x84\xD5\xC9x2\xAB\xE1\x81\xBA\xA6\x1F}L\xDC6\xE7\x9D0\xC7Q\x89\xBAU\xF5\x98E",
         ),
     );
     type VTable = IWeakAssignmentVTable;
@@ -1112,9 +1151,9 @@ unsafe impl crate::ComRustInterface for IWeakAssignmentAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
+        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
+        identity as __nc_ok_0, identity as __nc_error_0,
     };
     impl IWeakAssignmentWrapper {
         /// Initializes the field with a weak credit of this completed target.
@@ -1122,7 +1161,7 @@ const _: () = {
         ///
         ///Calls [`IWeakAssignment::assign`] through the generated COM ABI vtable.
         ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return.
         ///A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers.
         ///- `target` supplies a call-scoped `SharedBorrow` while the original credit remains with its owner.
         ///
@@ -1132,10 +1171,10 @@ const _: () = {
             __nc_arg_0: crate::SharedBorrow<'_, crate::IUnknown>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
+                crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
+            unsafe {
                 ((*__nc_this_0.vtable)
                     .assign)(
                     __nc_this_0.object,
@@ -1143,9 +1182,6 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            if __nc_status_0.is_err() {
-                return crate::ComResult::Err(__nc_status_0);
-            }
             {
                 let () = {
                     let __nc_result_0 = match unsafe {
@@ -1159,7 +1195,7 @@ const _: () = {
                     match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
                         ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
                         ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0);
+                            return crate::ComResult::Err(__nc_error_0.normalize_error());
                         }
                     }
                 };
@@ -1178,9 +1214,9 @@ impl IWeakAssignmentAbi {
 impl IWeakAssignmentAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        31u8, 126u8, 149u8, 233u8, 251u8, 137u8, 150u8, 104u8, 27u8, 65u8, 99u8, 32u8,
-        163u8, 207u8, 116u8, 164u8, 188u8, 144u8, 77u8, 226u8, 185u8, 86u8, 1u8, 54u8,
-        238u8, 71u8, 249u8, 93u8, 145u8, 110u8, 228u8, 105u8,
+        194u8, 45u8, 182u8, 18u8, 207u8, 247u8, 61u8, 23u8, 32u8, 30u8, 140u8, 93u8,
+        160u8, 155u8, 131u8, 151u8, 178u8, 88u8, 130u8, 99u8, 152u8, 29u8, 106u8, 253u8,
+        205u8, 19u8, 116u8, 55u8, 19u8, 108u8, 214u8, 142u8,
     ];
 }
 const _: () = {
@@ -1224,14 +1260,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::IDeserializerAbi as crate ::ComInterface >
         ::INTERFACE_ID.abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"\xD9\x0B`%\x82\xBF\xD7\xFC\x08@\x15;0\xC5\x95\x0E0j\x0B\x88~H\xBB^1\xC4\xF6?\xE1Cj\x8B")),
+        ::NcAbiDigest::from_static(b"\xC4\x85\xD7\xFB\xFFhvz_\r \xEF\x05\x97\"`\xB6?f\xD7\x0B\xBB%\\\xA2\x8Cx\xFD\xACM(\xED")),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
     ::core::assert!(
         ::core::matches!(crate ::serialization::IDeserializerAbi::__NC_RUST_BINDING,
-        [0u8, 132u8, 61u8, 73u8, 184u8, 14u8, 197u8, 28u8, 2u8, 69u8, 148u8, 134u8,
-        113u8, 83u8, 59u8, 75u8, 182u8, 131u8, 249u8, 129u8, 232u8, 63u8, 226u8, 4u8,
-        34u8, 22u8, 47u8, 116u8, 214u8, 55u8, 232u8, 203u8]),
+        [158u8, 203u8, 239u8, 37u8, 183u8, 101u8, 50u8, 242u8, 152u8, 78u8, 186u8, 116u8,
+        137u8, 90u8, 131u8, 39u8, 42u8, 169u8, 210u8, 8u8, 43u8, 34u8, 173u8, 121u8,
+        97u8, 131u8, 191u8, 75u8, 63u8, 59u8, 220u8, 120u8]),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
 };
@@ -1276,14 +1312,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::ISerializerAbi as crate ::ComInterface > ::INTERFACE_ID
         .abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"$\xE5\xF7\xAA\xAE\xEB\xF3\xD3j5\x9F\x10\xFB\xDB\xB2\xEB\x99\xE4#\xB2\xFCf\x18|\xF4v\x90\xF0\xEF\xA7~J")),
+        ::NcAbiDigest::from_static(b"J\xFB\xB0\x03%\xF5C\x9A\x98CJ\x89\x05\x91\x0F>{\x93\xF7v\x14\xC7A/\x81\xAC\xF2\x0B\xEB\xC7\xADa")),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
     ::core::assert!(
-        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING, [59u8,
-        21u8, 114u8, 211u8, 40u8, 50u8, 63u8, 105u8, 23u8, 188u8, 40u8, 86u8, 206u8,
-        178u8, 101u8, 213u8, 167u8, 200u8, 211u8, 191u8, 116u8, 66u8, 203u8, 254u8,
-        149u8, 135u8, 79u8, 52u8, 219u8, 60u8, 225u8, 82u8]),
+        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING,
+        [238u8, 171u8, 153u8, 239u8, 196u8, 227u8, 171u8, 37u8, 158u8, 50u8, 214u8,
+        100u8, 203u8, 53u8, 160u8, 111u8, 137u8, 238u8, 242u8, 48u8, 104u8, 27u8, 184u8,
+        103u8, 229u8, 64u8, 14u8, 110u8, 68u8, 192u8, 246u8, 196u8]),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
 };

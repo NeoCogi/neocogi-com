@@ -79,10 +79,11 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn read_arc_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::NcMethodResult<
+            __nc_out: *mut crate::ValueResult<
                 crate::NcRawSharedOwner<crate::IUnknown>,
+                crate::NcStatus,
             >,
-        ) -> crate::NcStatus {
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
@@ -91,7 +92,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectReader>::read_arc(
@@ -101,16 +108,15 @@ const _: () = {
                 crate::ComResult::Ok(__nc_value) => {
                     let __nc_raw = __nc_value.into_raw();
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
+                        __nc_out.write(crate::ValueResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        __nc_out.write(crate::ValueResult::err(__nc_status));
                     }
                 }
             }
-            crate::NC_OK
         }
         /// Constructs and returns an inline exclusive owner.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
@@ -128,8 +134,11 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn read_box_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::NcMethodResult<crate::ComBox<crate::IUnknown>>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                crate::ComBox<crate::IUnknown>,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
@@ -138,7 +147,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectReader>::read_box(
@@ -148,16 +163,15 @@ const _: () = {
                 crate::ComResult::Ok(__nc_value) => {
                     let __nc_raw = __nc_value;
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
+                        __nc_out.write(crate::ValueResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        __nc_out.write(crate::ValueResult::err(__nc_status));
                     }
                 }
             }
-            crate::NC_OK
         }
         /// Binds a weak field once all of the shared definitions are available.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
@@ -176,15 +190,24 @@ const _: () = {
         unsafe extern "C" fn read_weak_into_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: crate::NcRawSharedBorrow<self::IWeakAssignmentAbi>,
-            __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                <() as crate::ComValue>::AbiRepr,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::SharedBorrow::<self::IWeakAssignmentAbi>::try_from_raw(__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_dispatch_value = match unsafe {
@@ -194,7 +217,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectReader>::read_weak_into(
@@ -203,23 +232,24 @@ const _: () = {
             );
             match __nc_result {
                 crate::ComResult::Ok(ref __nc_value) => {
-                    let __nc_raw = match crate::encode_inline(__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
+                        ::core::result::Result::Ok(()) => {}
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
                         }
-                    };
-                    unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        crate::ValueResult::write_err(__nc_out, __nc_status);
                     }
                 }
             }
-            crate::NC_OK
         }
         /// Provides an optional caller-supplied construction capability.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
@@ -237,10 +267,11 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn construction_context_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::NcMethodResult<
+            __nc_out: *mut crate::ValueResult<
                 self::__nc_idl_type_definition_0_2bb307c883f75d859a4aee695ae73155_wire,
+                crate::NcStatus,
             >,
-        ) -> crate::NcStatus {
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
@@ -249,7 +280,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectReader>::construction_context(
@@ -262,20 +299,25 @@ const _: () = {
                     ) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
+                            return;
                         }
                     };
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
+                        __nc_out.write(crate::ValueResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        __nc_out.write(crate::ValueResult::err(__nc_status));
                     }
                 }
             }
-            crate::NC_OK
         }
     }
 };
@@ -290,8 +332,8 @@ const _: () = {
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
         identity as __nc_arg_0_0, identity as __nc_arg_0_1, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
-        identity as __nc_result, identity as __nc_out, identity as __nc_identity,
+        identity as __nc_status, identity as __nc_value, identity as __nc_result,
+        identity as __nc_out, identity as __nc_identity,
     };
     impl<__NcImplementation> IObjectWriterVtblFor<__NcImplementation>
     where
@@ -357,15 +399,24 @@ const _: () = {
         unsafe extern "C" fn write_arc_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: crate::NcRawSharedBorrow<crate::IUnknown>,
-            __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                <() as crate::ComValue>::AbiRepr,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::SharedBorrow::<crate::IUnknown>::try_from_raw(__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_dispatch_value = match unsafe {
@@ -375,7 +426,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectWriter>::write_arc(
@@ -384,23 +441,24 @@ const _: () = {
             );
             match __nc_result {
                 crate::ComResult::Ok(ref __nc_value) => {
-                    let __nc_raw = match crate::encode_inline(__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
+                        ::core::result::Result::Ok(()) => {}
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
                         }
-                    };
-                    unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        crate::ValueResult::write_err(__nc_out, __nc_status);
                     }
                 }
             }
-            crate::NC_OK
         }
         /// Writes a weak reference to an Arc definition.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
@@ -419,15 +477,24 @@ const _: () = {
         unsafe extern "C" fn write_weak_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: crate::NcSharedWeakRaw,
-            __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                <() as crate::ComValue>::AbiRepr,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0_0 = match unsafe {
                 crate::WeakBorrow::<crate::IUnknown>::try_from_raw(__nc_arg_0_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_dispatch_value = match unsafe {
@@ -437,7 +504,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectWriter>::write_weak(
@@ -446,23 +519,24 @@ const _: () = {
             );
             match __nc_result {
                 crate::ComResult::Ok(ref __nc_value) => {
-                    let __nc_raw = match crate::encode_inline(__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
+                        ::core::result::Result::Ok(()) => {}
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
                         }
-                    };
-                    unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        crate::ValueResult::write_err(__nc_out, __nc_status);
                     }
                 }
             }
-            crate::NC_OK
         }
         /// Writes an inline exclusive object.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
@@ -481,15 +555,24 @@ const _: () = {
         unsafe extern "C" fn write_box_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_1: crate::NcRawBoxedBorrow<self::IPersistableAbi>,
-            __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                <() as crate::ComValue>::AbiRepr,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0_1 = match unsafe {
                 crate::BoxBorrow::<self::IPersistableAbi>::try_from_raw(__nc_arg_0_1)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_dispatch_value = match unsafe {
@@ -499,7 +582,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IObjectWriter>::write_box(
@@ -508,23 +597,24 @@ const _: () = {
             );
             match __nc_result {
                 crate::ComResult::Ok(ref __nc_value) => {
-                    let __nc_raw = match crate::encode_inline(__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
+                        ::core::result::Result::Ok(()) => {}
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
                         }
-                    };
-                    unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        crate::ValueResult::write_err(__nc_out, __nc_status);
                     }
                 }
             }
-            crate::NC_OK
         }
     }
 };
@@ -538,8 +628,8 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
-        identity as __nc_result, identity as __nc_out, identity as __nc_identity,
+        identity as __nc_status, identity as __nc_value, identity as __nc_result,
+        identity as __nc_out, identity as __nc_identity,
     };
     impl<__NcImplementation> IPersistableVtblFor<__NcImplementation>
     where
@@ -592,8 +682,11 @@ const _: () = {
         unsafe extern "C" fn write_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: crate::ComRaw<self::IObjectWriterAbi>,
-            __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                <() as crate::ComValue>::AbiRepr,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = unsafe {
                 crate::ComMut::<self::IObjectWriterAbi>::from_raw(__nc_arg_0)
@@ -603,7 +696,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IPersistable>::write(
@@ -612,23 +711,24 @@ const _: () = {
             );
             match __nc_result {
                 crate::ComResult::Ok(ref __nc_value) => {
-                    let __nc_raw = match crate::encode_inline(__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
+                        ::core::result::Result::Ok(()) => {}
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
                         }
-                    };
-                    unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        crate::ValueResult::write_err(__nc_out, __nc_status);
                     }
                 }
             }
-            crate::NC_OK
         }
     }
 };
@@ -642,8 +742,8 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
-        identity as __nc_result, identity as __nc_out, identity as __nc_identity,
+        identity as __nc_status, identity as __nc_value, identity as __nc_result,
+        identity as __nc_out, identity as __nc_identity,
     };
     impl<__NcImplementation> IWeakAssignmentVtblFor<__NcImplementation>
     where
@@ -696,15 +796,24 @@ const _: () = {
         unsafe extern "C" fn assign_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: crate::NcRawSharedBorrow<crate::IUnknown>,
-            __nc_out: *mut crate::NcMethodResult<<() as crate::ComValue>::AbiRepr>,
-        ) -> crate::NcStatus {
+            __nc_out: *mut crate::ValueResult<
+                <() as crate::ComValue>::AbiRepr,
+                crate::NcStatus,
+            >,
+        ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::SharedBorrow::<crate::IUnknown>::try_from_raw(__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_dispatch_value = match unsafe {
@@ -712,7 +821,13 @@ const _: () = {
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
+                    unsafe {
+                        crate::ValueResult::write_err(
+                            __nc_out,
+                            __nc_status.normalize_error(),
+                        );
+                    }
+                    return;
                 }
             };
             let __nc_result = <__NcImplementation as IWeakAssignment>::assign(
@@ -721,23 +836,24 @@ const _: () = {
             );
             match __nc_result {
                 crate::ComResult::Ok(ref __nc_value) => {
-                    let __nc_raw = match crate::encode_inline(__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
+                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
+                        ::core::result::Result::Ok(()) => {}
                         ::core::result::Result::Err(__nc_status) => {
-                            return __nc_status.normalize_error();
+                            unsafe {
+                                crate::ValueResult::write_err(
+                                    __nc_out,
+                                    __nc_status.normalize_error(),
+                                );
+                            }
                         }
-                    };
-                    unsafe {
-                        __nc_out.write(crate::NcMethodResult::ok(__nc_raw));
                     }
                 }
                 crate::ComResult::Err(__nc_status) => {
                     unsafe {
-                        __nc_out.write(crate::NcMethodResult::err(__nc_status));
+                        crate::ValueResult::write_err(__nc_out, __nc_status);
                     }
                 }
             }
-            crate::NC_OK
         }
     }
 };

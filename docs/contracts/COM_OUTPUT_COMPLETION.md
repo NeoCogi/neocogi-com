@@ -1,13 +1,16 @@
 # Prepared output completion for COM calls
 
-Generated callers prepare copied output buffers before native dispatch. They
+Prepare copied output buffers before native dispatch. Generated callers
 publish the results together after acquiring the declared result and every
 output buffer.
 
 A method can declare `ComResult<T, Status>` to report preparation, writer
-and completion failures. A plain method promises success. Its provider must
-handle writer errors locally, and a generated caller panics if it cannot
-deliver the promised result. A successful call can publish an empty prefix.
+and completion failures. A plain method promises delivery and consumes
+`PreparedOutput` in Rust. The provider must handle writer errors locally.
+If a provider detects that it cannot deliver a promised plain result, it
+must terminate without unwinding across the native boundary. The Rust
+caller can panic on checked preparation or completion errors. A successful
+call can publish an empty prefix.
 
 ## Example
 
@@ -56,14 +59,15 @@ sequenceDiagram
     participant C as Generated caller
     participant T as Generated implementation thunk
     participant P as Implementation
-    C->>C: Acquire output views; discard every previous result
-    C->>C: Admit maximum output cost and reserve the required storage
+    C->>C: Acquire output views and discard every previous result
+    C->>C: Check extents and reserve the required storage
     C->>T: Move boxed pairs by value and provide raw output storage
-    T->>T: Own the moved boxes, check copied arguments, and borrow the receiver
+    T->>T: Own the moved boxes and clear every output count
+    T->>T: Check arguments and borrow the receiver
     T->>P: Invoke with typed owners and output writers
     P-->>T: Return success
     T->>T: Encode result and publish initialized-prefix counts
-    T-->>C: Success
+    T-->>C: Return void with the declared result initialized
     C->>C: Acquire result, check each count and convert differing layouts
     C->>C: Publish all results together
 ```
@@ -77,8 +81,8 @@ occupy spare native capacity. The visible length or forwarded count stays
 zero through errors, unwinding, and dropping or forgetting an acquired guard.
 A retry prepares a fresh output using the same destination and allocation.
 Unused capacity may remain uninitialized.
-The implementation may have modified raw bytes on failure, but neither safe callers nor
-raw callers may interpret those bytes as results after a failed status.
+An implementation may modify raw bytes before delivering an error. Every
+caller must ignore those bytes on the error path.
 
 Implementations write directly into the caller's wire storage and guarantee
 valid active elements in the successful prefix. With matching layouts, the
@@ -94,40 +98,43 @@ through the same raw slots. The delegating wrapper reuses the writer's capacity
 admission. The nested thunk admits the capacity at its own boundary, and the
 nested wrapper checks the count before updating the outer thunk's private
 count. The outer call publishes its count only after complete acquisition.
+To call a plain method with any of these views, first call
+`NcOutput::prepare()`. It needs no further allocation for stack storage or
+forwarded slots. A method with an outer bundled `ComResult<_, Status>`
+accepts the unprepared view and performs this step in its Rust wrapper.
 
-## Maximum output cost
+## Storage and conversion
 
-A valid implementation can select the most expensive enum alternative:
+A provider can choose any valid alternative for each element.
 
 ```rust,ignore
 struct Details { flags: [bool; 2] }
 enum Choice { Idle, Filled(Details) }
 ```
 
-`Idle` visits one value; `Filled` visits five. With the default 1,000,000-value
-limit, an output capacity of 200,001 is rejected before dispatch even
-if the implementation would have returned only cheap `Idle` elements. There
-are no incoming output elements whose actual contents could justify admission.
+In a bounded copy of a dynamic tree, `Idle` visits one value and `Filled`
+visits five. A matched output buffer with 200,001 elements must be able to
+deliver `Filled` in every slot when the storage is available. Neither peer
+may apply its private traversal limits to that buffer or any other fixed
+inline value.
 
 | Position | Preparation rule |
 | --- | --- |
-| Restricted or converted output | Finite allocation-free element maximum. Maximum depth and the capacity-scaled logical cost, native bytes and wire bytes must fit before invocation. |
-| Unrestricted output | Recursive `BORROW_ABI_REPR` proof, representable region and pre-reserved native capacity. |
-| Readable input | Matched calls borrow producer-valid, layout-compatible elements after extent admission. Layout conversion applies the actual-input resource limits. |
-| Copied scalar or aggregate return | Actual-value budget applied during result conversion. |
+| Matching output layout | Check the extent and reserve one region or supply caller-owned slots. |
+| Converted output | Check and reserve wire and native regions before invocation. The provider writes only wire storage. |
+| Readable input | Plain calls require direct borrowing on both sides. A fallible call can reserve separately converted storage at either end. |
+| Copied scalar or aggregate return | Supply one exclusive destination for the complete result wire. |
 
-Fresh caller preparation checks the capacity against the applicable element maximum
-and reserves storage before dispatch. Implementation thunks also check admission
-before invoking the implementation. Each side checks the sizes for its own
-compiler. The per-buffer limits are 8 MiB of element storage, 1,000,000 visited
-values, and depth 64. Checked multiplication rejects overflow. Empty output
-capacities consume no element work.
+Each peer checks count conversion, multiplication and addressability for
+each region it uses locally. Storage must be correctly aligned and each
+region must fit in one allocation. Empty buffers need no element storage.
 
-`MAX_COST` is an unsafe codec promise about capacity admission. It keeps
-prepaid conversion free of later allocation or budget failures. Checked raw
-imports still require valid booleans and tags. On matched calls the signed
-producer obligation and layout proof allow direct publication after the
-count check.
+Every inline codec must validate active fields without allocation or
+resource accounting. For plain methods it must also succeed on every valid
+value. This [codec proof](RECURSIVE_VALUE_CONTRACT.md#resource-and-memory-obligations)
+applies independently of layout compatibility. A checked raw import still
+validates restricted fields. A matched call with a compatible layout can
+publish a producer-valid prefix after checking its count.
 
 ## Errors and ownership
 
@@ -137,10 +144,11 @@ drops owners still in its locals. If the thunk rejects the call, Rust drops
 its owning parameters. Once the implementation receives the boxes, Rust manages them
 according to the implementation's moves.
 
-A negative native status leaves output storage unread. On native success,
-the `Err` arm of an outer `ComResult<T, Status>` delivers only its status
-payload. The caller skips all buffers even if a writer touched the storage.
-Other enums, including `ComResult<T, u32>`, can publish buffers in either case.
+On every normal return, an ordinary method initializes its declared result.
+The `Err` arm of an outer bundled `ComResult<T, Status>` delivers only its
+error payload, including zero or a positive code. All counts stay zero.
+The caller skips all buffers even if a writer touched the storage. Other
+enums, including `ComResult<T, u32>`, can publish buffers in either case.
 
 For a plain result or the `Ok` arm, the wrapper takes any transferred owner
 before checking buffer counts. An optional owner result writes a tag for absence
@@ -156,13 +164,20 @@ the storage protocol.
 
 [Output primitive tests](../../tests/com/integration-tests/output_buffers.rs)
 cover uninitialized/short prefixes, bad tags and nested booleans, count/pointer
-shape, resource admission, allocation failure, reuse, and grouped publication.
+shape, region extents, allocation failure, reuse, and grouped publication.
 [Generated-call tests](../../tests/com/integration-tests/output_completion.rs)
 run the [shared fixture](../../tests/com/integration-tests/support/output_completion_fixture.rs)
 through two independently [compiled IDL paths](../../crates/idl/tests/output_completion.rs).
 The fixture exercises discarding previous results, caller-side preparation
 failures, destruction of moved owners, output completion with allocation
-disabled, maximum-cost rejection, and excessive reported counts.
+disabled, large fixed results and output capacities, and excessive reported counts.
+[Generated transfer tests](../../tests/com/integration-tests/foundation_values.rs)
+deny reservations on each side of a box transfer. They check native entry,
+body entry, early count clearing and destruction separately. They also deny
+all allocations during forwarding and acquisition of a prepared plain output
+that needs separate native and wire storage.
+[Independent builds](../../tests/com/integration-tests/fixtures/sdk-limits/src/main.rs)
+exercise both compiler directions with different acquisition limits.
 [Core tests](../../crates/core/src/output.rs) count visits to valid restricted
 elements on the matched and checked paths.
 
@@ -181,7 +196,7 @@ its own allocation's boxed backing.
 needs only the count bound. It also checks group publication, the first
 failing checked element and buffer, and the private count
 for a single forwarded output. It records the cleanup obligation for transferred boxed, strong shared, and
-weak shared returns. Negative status leaves the entire out slot unread. The
+weak shared returns. A declared error leaves the success arm unread. The
 absent enum case carries no cleanup. The raw import proofs cover rejection
 before a typed owner can be constructed.
 [SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the typed

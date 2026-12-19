@@ -854,11 +854,14 @@ mod tests {
         let mut scope = ScopedComObject::new(writer());
         let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scope);
         let raw = interface.as_raw();
-        // SAFETY: only the scalar wire is malformed; the object/table pair is real and live.
-        assert_eq!(
-            unsafe { ((*raw.vtable).serialize_bool)(raw.object, 2, core::mem::MaybeUninit::uninit().as_mut_ptr()) },
-            neocogi_com_sdk::NC_E_INVALID_ARG
-        );
+        let mut out = core::mem::MaybeUninit::uninit();
+        // SAFETY: the live serializer accepts a checked raw byte and initializes
+        // the tagged result even when that byte fails validation.
+        let result = unsafe {
+            ((*raw.vtable).serialize_bool)(raw.object, 2, out.as_mut_ptr());
+            out.assume_init().take()
+        };
+        assert_eq!(result, Err(neocogi_com_sdk::NC_E_INVALID_ARG));
         interface.serialize_bool(true).into_result().unwrap();
         interface.finish().into_result().unwrap();
     }

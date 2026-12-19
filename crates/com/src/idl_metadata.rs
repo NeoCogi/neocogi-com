@@ -354,7 +354,7 @@ pub struct MethodMetadata {
     pub parameters: &'static [ParameterMetadata],
     /// True for a declared method-root `ComResult<T, Status>`.
     pub fallible: bool,
-    /// Successful return shape, excluding the native status channel.
+    /// Success shape after separating any declared outer status result.
     pub returns: MethodType,
 }
 

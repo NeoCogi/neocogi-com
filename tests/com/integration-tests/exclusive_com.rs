@@ -64,7 +64,7 @@ thread_local! {
     static COPIED_VALUE_CALLS: Cell<usize> = const { Cell::new(0) };
 }
 /// Forwards the exact generated checked call while observing use of copied dispatch.
-unsafe extern "C" fn copied_value_call(object: *mut core::ffi::c_void, output: *mut u32) -> NcStatus {
+unsafe extern "C" fn copied_value_call(object: *mut core::ffi::c_void, output: *mut u32) {
     COPIED_VALUE_CALLS.set(COPIED_VALUE_CALLS.get() + 1);
     // SAFETY: this matching Value allocation/output satisfies the original thunk's contract.
     unsafe { (IValueVtblFor::<Value>::VTABLE.value)(object, output) }
@@ -299,7 +299,7 @@ fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results() {
     assert_eq!(rust_option(base.child_read()).unwrap().value(), 0);
 }
 
-/// A status-only move and ordinary or scoped borrows use the same transfer.
+/// A move into a unit method and ordinary or scoped borrows use the same transfer.
 #[test]
 fn moved_inputs_support_receiver_and_scoped_borrows() {
     let mut container = ComBox::<IContainerAbi>::new(Container { child: None });
@@ -466,13 +466,12 @@ fn boxed_inputs_drop_on_early_rejection() {
         let left_drops = left.drops.clone();
         let right = value();
         let right_drops = right.drops.clone();
-        let mut output = neocogi_com_sdk::NcMethodResult::ok(17);
+        let mut output = neocogi_com_sdk::ValueResult::ok(17);
         // SAFETY: the receiver and output are live and each box is a genuine
         // independent owner. The thunk checks the copied boolean's raw byte.
-        let status = unsafe { ((*raw.vtable).offer)(raw.object, copied_value_owner(left), copied, copied_value_owner(right), &mut output) };
-        assert_eq!(status, expected);
-        // SAFETY: the refused call preserves the initialized sentinel.
-        assert_eq!(unsafe { output.take() }, Ok(17));
+        unsafe { ((*raw.vtable).offer)(raw.object, copied_value_owner(left), copied, copied_value_owner(right), &mut output) };
+        // SAFETY: both refusal paths must initialize the error arm.
+        assert_eq!(unsafe { output.take() }, Err(expected));
         assert_eq!(left_drops.load(Ordering::SeqCst), 1);
         assert_eq!(right_drops.load(Ordering::SeqCst), 1);
         assert_eq!(calls.get(), 0);

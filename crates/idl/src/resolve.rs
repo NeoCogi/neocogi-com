@@ -1589,6 +1589,7 @@ fn validate_methods(
                 &mut diagnostics,
                 validate_parameter(
                     parameter,
+                    method.is_fallible(),
                     entries,
                     values,
                     values_with_empty_arrays,
@@ -2073,6 +2074,36 @@ fn validate_value_type(
     }
 }
 
+/// A plain call cannot recover if the provider must allocate to decode a
+/// readable slice. Unit has a distinct wire byte. Integer-domain wrappers
+/// accept raw values outside the live domain and require checked conversion.
+/// Traverse each bound declaration once. Generated assertions cover remaining
+/// target-specific layout facts and imported Rust bindings.
+fn needs_input_conversion<'a>(ty: &'a IdlType, entries: &'a [ModuleEntry]) -> bool {
+    let mut work = vec![ty];
+    let mut visited = BTreeSet::new();
+    while let Some(ty) = work.pop() {
+        match ty {
+            IdlType::Unit => return true,
+            IdlType::Array { element, .. } => work.push(element),
+            IdlType::Named(name) => {
+                let Ok(symbol) = resolve_named(name, entries) else { continue };
+                if !visited.insert((symbol.module, symbol.declaration)) {
+                    continue;
+                }
+                let declaration = &entries[symbol.module].module.declarations[symbol.declaration];
+                match &declaration.kind {
+                    DeclarationKind::BitEnum(_) => return true,
+                    DeclarationKind::Enum(enumeration) if !enumeration.has_payload() => return true,
+                    _ => work.extend(value_fields(declaration)),
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Checks array lengths in a closed callable value position. The cached named
 /// proof already covers all fields and does not need to unfold a declaration.
 fn validate_live_array_lengths(
@@ -2109,6 +2140,7 @@ fn validate_live_array_lengths(
 /// Validates the payload using its already selected directional passing contract.
 fn validate_parameter(
     parameter: &crate::Parameter,
+    fallible: bool,
     entries: &[ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
@@ -2139,7 +2171,16 @@ fn validate_parameter(
             validate_live_array_lengths(payload, entries, values_with_empty_arrays, context, span)
         }
         Some(ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer) => {
-            validate_value_type(payload, entries, values, values_with_empty_arrays, context, span)
+            validate_value_type(payload, entries, values, values_with_empty_arrays, context, span)?;
+            if !fallible && parameter.passing() == Some(ParameterPassing::InputBuffer) && needs_input_conversion(payload, entries) {
+                return Err(source_error(
+                    "EIDL102",
+                    span,
+                    format!("{context} needs a converted input slice"),
+                    "the provider may need to allocate storage. Declare ComResult<…, Status> or use a directly borrowable element",
+                ));
+            }
+            Ok(())
         }
         Some(ParameterPassing::Copied) => match ty {
             IdlType::Named(name) if name.is_str() => Err(source_error(
@@ -2682,13 +2723,14 @@ fn encode_methods(
     for method in methods {
         // Uninstantiated templates have no directional passing yet. The
         // authored annotation still distinguishes their callback contract.
-        // Retire the implicit-status grammar (0 and 1). Sign the delivery
+        // Retire modes 0 through 5. Sign the ordinary void convention and
+        // budget-independent matched conversion, including the delivery
         // form and failure contract even when the native slot types coincide.
         encoder.tag(match (method.is_scoped(), method.is_fallible()) {
-            (false, false) => 2,
-            (true, false) => 3,
-            (false, true) => 4,
-            (true, true) => 5,
+            (false, false) => 6,
+            (true, false) => 7,
+            (false, true) => 8,
+            (true, true) => 9,
         });
         encoder.text(&method.name, &entries[scope.module].name)?;
         encoder.tag(match method.receiver {

@@ -1,5 +1,6 @@
 /* Independent C spelling of the method-root ComResult<W, Status> wire.
- * Inspect the tag only after native success. Only tag zero publishes counts. */
+ * Ordinary slots return void and initialize the tag on every return.
+ * Only tag zero permits reading the success payload and published counts. */
 #ifndef NC_TEST_METHOD_RESULT_H
 #define NC_TEST_METHOD_RESULT_H
 #include <stdint.h>

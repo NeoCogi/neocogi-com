@@ -25,6 +25,7 @@ enum Storage {
 impl Storage {
     /// A matched layout alone never grants access to unchecked Rust values.
     const fn of<T: ComInlineValue>() -> Self {
+        const { assert!(T::INLINE, "copied output needs an allocation-free inline codec") };
         if T::BORROW_ABI_REPR {
             Self::Direct
         } else if T::BORROW_MATCHED_ABI_REPR {
@@ -83,7 +84,10 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
 
     /// Capacity bounds apply to every caller. Raw imports also check pointer shape.
     unsafe fn borrow_slots<const CHECK_POINTER: bool>(offset: u64, pointer: *mut T::AbiRepr, capacity: u64, written: &'a mut u64) -> Result<Self, NcStatus> {
-        let count = crate::value::checked_output_count::<T>(capacity)?;
+        let count = usize::try_from(capacity).map_err(|_| NC_E_OUT_OF_RANGE)?;
+        // Only the caller materializes a native result. This writer borrows
+        // exactly the wire slots, including when forwarding the whole region.
+        crate::value::check_extent::<T::AbiRepr>(count)?;
         let pointer = match count {
             0 => core::ptr::NonNull::<MaybeUninit<T::AbiRepr>>::dangling().as_ptr(),
             _ if CHECK_POINTER && (pointer.is_null() || !pointer.is_aligned()) => return Err(NC_E_POINTER),
@@ -150,9 +154,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
     #[inline(never)]
     fn encode_converted(&mut self, values: &[T]) -> Result<(), NcStatus> {
         for value in values {
-            // SAFETY: admission prepaid the maximum cost of every slot. The
-            // caller checked space for the entire append before conversion.
-            let wire = unsafe { value.encode_prechecked() }?.0;
+            let wire = crate::encode_inline(value)?;
             let index = self.written();
             self.slots[index].write(wire);
             *self.written += 1;
@@ -226,7 +228,7 @@ impl<T: ComInlineValue> NcOutputBuffer<T> {
         for (slot, wire) in native.iter_mut().zip(wires) {
             // SAFETY: keep the decoded prefix private until grouped publication.
             let wire = unsafe { wire.assume_init_ref() };
-            slot.write(unsafe { T::decode_prechecked(wire) }?);
+            slot.write(unsafe { crate::decode_inline::<T>(wire) }?);
         }
         Ok(())
     }
@@ -259,8 +261,8 @@ impl<T: ComInlineValue> NcOutputBuffer<T> {
     /// Borrows this buffer for one getter with explicit source offset and capacity.
     /// Immediately discards previous results while retaining both allocations,
     /// even if this view is never prepared or the generated call fails earlier.
-    /// Storage and limit checks occur inside the generated wrapper before owners
-    /// move to the implementation. Constructing this argument does not allocate.
+    /// Pass this view to a fallible method or call [NcOutput::prepare] for a
+    /// plain method. Constructing this view requires no allocation.
     pub fn output(&mut self, offset: u64, capacity: usize) -> NcOutput<'_, T> {
         self.values.clear();
         NcOutput {
@@ -293,7 +295,7 @@ impl<T: ComInlineValue> core::ops::Deref for NcOutputBuffer<T> {
 ///
 /// Acquiring this view clears the destination's previous published results, even
 /// if the view is abandoned or another argument fails before this one prepares.
-/// Preparation validates limits and reserves storage before implementation entry.
+/// Preparation checks extents and reserves storage before implementation entry.
 /// Only successful acquisition of every output publishes the new initialized
 /// prefixes. Failure or abandonment leaves no published result; reusable caller
 /// allocations remain caller-owned.
@@ -327,7 +329,8 @@ enum OutputTarget<'a, T: ComInlineValue> {
     },
 }
 
-/// Prepared output with writable wire storage and a private count for one ABI call.
+/// A plain method's caller supplies this reserved destination. The raw storage
+/// and private count are valid for one synchronous ABI call.
 ///
 /// Only a successfully acquired output can publish its prefix.
 ///
@@ -343,7 +346,6 @@ enum OutputTarget<'a, T: ComInlineValue> {
 ///     let _second = unsafe { output.convert_output() };
 /// }
 /// ```
-#[doc(hidden)]
 pub struct PreparedOutput<'a, T: ComInlineValue> {
     /// Exclusive destination, still visibly empty.
     output: NcOutput<'a, T>,
@@ -380,11 +382,10 @@ impl<'a, T: ComInlineValue> NcOutput<'a, T> {
             }
         }
     }
-    /// Admits fresh capacity and reserves storage before dispatch.
-    /// A forwarded writer already established the same capacity and slot layout.
-    /// View acquisition already discarded old results; preparation may short-circuit
-    /// without visiting other supplied views. Completion guards discard new results.
-    #[doc(hidden)]
+    /// Reserves all storage for a plain call before moving any input owner.
+    /// Fallible methods perform this step in their generated caller. Forwarded
+    /// and caller-provided slots need no allocation. A failure leaves this
+    /// destination empty, including when it previously contained published data.
     pub fn prepare(mut self) -> Result<PreparedOutput<'a, T>, NcStatus> {
         if !matches!(&self.target, OutputTarget::Forward { .. }) {
             crate::value::check_output_capacity::<T>(self.capacity)?;
@@ -531,6 +532,7 @@ mod tests {
 
         // SAFETY: transparent storage and all conversions use the bool contract.
         unsafe impl ComValue for Flag {
+            const INFALLIBLE_INLINE: bool = true;
             const BORROW_MATCHED_ABI_REPR: bool = bool::BORROW_MATCHED_ABI_REPR;
             const FIXED_COST: Option<ValueCost> = bool::FIXED_COST;
             type AbiRepr = u8;
@@ -628,16 +630,17 @@ mod tests {
             (2, 0, Err(NC_E_INVALID_TAG)),
         ] {
             let mut prepared = NcOutput::from_slots(0, &mut slots, &mut count).unwrap().prepare().unwrap();
-            let mut raw = encode_inline(&Item::Ok(ComOption::Some([true, false]))).unwrap();
+            let mut raw = if tag == 0 {
+                let mut inner = encode_inline(&ComOption::Some([true, false])).unwrap();
+                // SAFETY: the encoder initialized the active Some array.
+                unsafe { inner.payload.some.elements[1] = byte };
+                crate::ValueResult::ok(inner)
+            } else {
+                crate::ValueResult::err(byte)
+            };
             raw.tag = tag;
-            // SAFETY: the encoder initialized the active Ok array. For Err,
-            // assign its whole raw payload before passing the wire to validation.
+            // SAFETY: every recognized tag selects initialized storage.
             let result = unsafe {
-                if tag == 0 {
-                    raw.payload.ok.payload.some.elements[1] = byte;
-                } else {
-                    raw.payload.err = byte;
-                }
                 prepared.as_mut_ptr().write(raw);
                 *prepared.written_ptr() = 1;
                 prepared.convert_output().map(AcquiredOutput::publish)

@@ -13,13 +13,13 @@ test_contracts::output_completion!();
 
 #[path = "support/output_completion_fixture.rs"]
 mod generated_calls;
-use generated_calls::Excessive;
+use generated_calls::LargeArray;
 
 #[com_object(IOrdinaryOutputs)]
-/// Deliberately produces valid native outputs exceeding ordinary conversion limits.
+/// Deliberately produces valid native outputs exceeding local traversal budgets.
 struct OrdinaryOutputs;
 impl IOrdinaryOutputs for OrdinaryOutputs {
-    /// A Filled prefix may exceed this buffer's independent value budget.
+    /// A Filled prefix may exceed the traversal budget for owned data.
     fn buffers(&self, mut flags: NcOutputWriter<'_, bool>, mut choices: NcOutputWriter<'_, Choice>) -> ComResult<(), NcStatus> {
         ComResult::from_fn(|| {
             for _ in 0..flags.capacity() {
@@ -31,48 +31,36 @@ impl IOrdinaryOutputs for OrdinaryOutputs {
             Ok(())
         })
     }
-    /// Returns a compact array that exceeds the logical value limit.
-    fn result(&self, mut flags: NcOutputWriter<'_, bool>) -> ComResult<Excessive, NcStatus> {
-        ComResult::from_fn(|| {
-            for _ in 0..flags.capacity() {
-                flags.push(true)?;
-            }
-            Ok(generated_calls::excessive_payload())
-        })
+    fn get(&self) -> LargeArray {
+        generated_calls::large_payload()
+    }
+
+    fn atoms(&self, mut output: NcOutputWriter<'_, CountAtom>) {
+        for _ in 0..output.capacity() {
+            output.push(CountAtom { value: Default::default() }).unwrap();
+        }
     }
 }
 
 #[test]
-fn implementation_rejects_excessive_capacity_or_result_before_publishing_counts() {
-    let implementation = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
-    let raw = implementation.as_raw();
-    let mut flags = [0_u8];
-    let mut flags_written = 0;
-    let mut choices_written = 0;
-    let mut choices = vec![encode_inline(&Choice::Idle).unwrap(); MAX_VALUE_COUNT / 5 + 1];
-    // SAFETY: live initialized writable wire buffers and a valid implementation object.
-    let status = unsafe {
-        ((*raw.vtable).buffers)(
-            raw.object,
-            0,
-            1,
-            flags.as_mut_ptr(),
-            &mut flags_written,
-            0,
-            choices.len() as u64,
-            choices.as_mut_ptr(),
-            &mut choices_written,
-            core::mem::MaybeUninit::uninit().as_mut_ptr(),
-        )
-    };
-    assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert_eq!(flags, [0]);
-    assert!(choices.iter().all(|wire| unsafe { decode_inline::<Choice>(wire) }.unwrap() == Choice::Idle));
-    let mut out = std::mem::MaybeUninit::uninit();
-    // SAFETY: output storage matches the copied wire and cannot alias the buffer.
-    let status = unsafe { ((*raw.vtable).result)(raw.object, 0, 1, flags.as_mut_ptr(), &mut flags_written, out.as_mut_ptr()) };
-    assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert_eq!(flags_written, 0);
+fn fixed_results_and_full_prefixes_ignore_local_conversion_limits() {
+    let implementation = ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let mut flags = NcOutputBuffer::new();
+    let mut choices = NcOutputBuffer::new();
+    let count = if cfg!(miri) { 2 } else { MAX_VALUE_COUNT / 5 + 1 };
+    implementation.buffers(flags.output(0, 1), choices.output(0, count)).into_result().unwrap();
+    assert_eq!(flags.as_slice(), &[true]);
+    assert_eq!(choices.as_slice().len(), count);
+    assert!(choices.as_slice().iter().all(|v| *v == Choice::Filled(Details { flags: [true; 2] })));
+    let result = implementation.get();
+    assert_eq!(result.len(), 100_000);
+    let expected = CountAtom { value: Default::default() };
+    assert!(result.iter().all(|atom| *atom == expected));
+    let mut atoms = NcOutputBuffer::new();
+    let capacity = if cfg!(miri) { 2 } else { 100_001 };
+    implementation.atoms(atoms.output(0, capacity).prepare().unwrap());
+    assert_eq!(atoms.len(), capacity);
+    assert!(atoms.iter().all(|atom| *atom == expected));
 }
 
 /// Return two valid values and overstate the second count without overrunning storage.
@@ -86,8 +74,8 @@ unsafe extern "C" fn invalid_later_buffer(
     choices_len: u64,
     choices: *mut <Choice as ComValue>::AbiRepr,
     choices_written: *mut u64,
-    result: *mut neocogi_com_sdk::NcMethodResult<u8>,
-) -> NcStatus {
+    result: *mut neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>,
+) {
     assert_eq!((flags_len, choices_len), (1, 1));
     // SAFETY: this test's caller supplies two distinct writable single-element buffers.
     unsafe {
@@ -95,9 +83,8 @@ unsafe extern "C" fn invalid_later_buffer(
         *choices = encode_inline(&Choice::Idle).unwrap();
         *flags_written = 1;
         *choices_written = choices_len + 1;
-        result.write(neocogi_com_sdk::NcMethodResult::ok(0));
+        result.write(neocogi_com_sdk::ValueResult::ok(0));
     }
-    NC_OK
 }
 
 #[test]
@@ -120,7 +107,7 @@ fn caller_bounds_later_count_before_publishing_earlier_buffer() {
     assert!(choices.is_empty());
 }
 
-/// Native success does not make an arbitrary byte a valid unit payload.
+/// A success tag still requires a valid unit byte.
 #[test]
 fn invalid_tagged_unit_keeps_both_outputs_private() {
     // SAFETY: the table below is used only with a live OrdinaryOutputs receiver.
@@ -134,10 +121,10 @@ fn invalid_tagged_unit_keeps_both_outputs_private() {
         second_capacity: u64,
         choices: *mut <Choice as ComValue>::AbiRepr,
         second_written: *mut u64,
-        result: *mut neocogi_com_sdk::NcMethodResult<u8>,
-    ) -> NcStatus {
+        result: *mut neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>,
+    ) {
         // SAFETY: all arguments are the wrapper's original prepared slots.
-        let status = unsafe {
+        unsafe {
             (IOrdinaryOutputsVtblFor::<OrdinaryOutputs>::VTABLE.buffers)(
                 this,
                 offset,
@@ -151,10 +138,8 @@ fn invalid_tagged_unit_keeps_both_outputs_private() {
                 result,
             )
         };
-        assert_eq!(status, NC_OK);
         // SAFETY: replace the successful result with initialized, invalid wire data.
-        unsafe { result.write(neocogi_com_sdk::NcMethodResult::ok(7)) };
-        status
+        unsafe { result.write(neocogi_com_sdk::ValueResult::ok(7)) };
     }
 
     let owner = ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
@@ -199,15 +184,15 @@ fn ordinary_empty_success_replaces_seeded_outputs() {
 }
 
 #[test]
-fn consuming_output_admission_checks_bytes_count_depth_and_exact_boundaries() {
-    // bool is restricted, whereas u64 remains a direct in-place buffer.
+fn output_admission_checks_region_extents_independently_of_local_budgets() {
+    // Both restricted and unrestricted layouts use actual extent checks.
     assert_eq!(check_buffer_output::<bool>(MAX_VALUE_COUNT as u64), Ok(()));
-    assert_eq!(check_buffer_output::<bool>(MAX_VALUE_COUNT as u64 + 1), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(check_buffer_output::<bool>(MAX_VALUE_COUNT as u64 + 1), Ok(()));
     assert_eq!(check_buffer_output::<u64>(u64::MAX), Err(NC_E_OUT_OF_RANGE));
     // Identity output has no conversion budget, but its region must still fit
     // pointer arithmetic before allocation or a raw implementation call.
     assert_eq!(check_buffer_output::<Choice>((MAX_VALUE_COUNT / 5) as u64), Ok(()));
-    assert_eq!(check_buffer_output::<Choice>((MAX_VALUE_COUNT / 5 + 1) as u64), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(check_buffer_output::<Choice>((MAX_VALUE_COUNT / 5 + 1) as u64), Ok(()));
     assert_eq!(check_buffer_output::<Choice>(u64::MAX), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(check_buffer_output::<[u64; 2]>((MAX_VALUE_BYTES / 16 + 1) as u64), Ok(()));
     // This test codec deliberately pads wire and native storage differently, as
@@ -216,8 +201,9 @@ fn consuming_output_admission_checks_bytes_count_depth_and_exact_boundaries() {
     #[repr(align(64))]
     struct Padded(bool);
     // SAFETY: initialized raw bytes are checked as a boolean plus inert padding.
-    // The one-value maximum and both prechecked converters allocate nothing.
+    // Both inline converters allocate nothing.
     unsafe impl ComValue for Padded {
+        const INFALLIBLE_INLINE: bool = true;
         const FIXED_COST: Option<ValueCost> = Some(ValueCost::SCALAR);
         type AbiRepr = [u8; 128];
         type KeepAlive = ();
@@ -240,11 +226,11 @@ fn consuming_output_admission_checks_bytes_count_depth_and_exact_boundaries() {
     // SAFETY: the initialized wire contains no references or owned resources.
     unsafe impl ComInlineValue for Padded {}
     assert_eq!(check_buffer_output::<Padded>((MAX_VALUE_BYTES / 128) as u64), Ok(()));
-    assert_eq!(check_buffer_output::<Padded>((MAX_VALUE_BYTES / 128 + 1) as u64), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(check_buffer_output::<Padded>((MAX_VALUE_BYTES / 128 + 1) as u64), Ok(()));
     // Option nesting tests admission without materializing a recursive ABI layout.
     type Optional8<T> = ComOption<ComOption<ComOption<ComOption<ComOption<ComOption<ComOption<ComOption<T>>>>>>>>;
     type TooDeep = Optional8<Optional8<Optional8<Optional8<Optional8<Optional8<Optional8<Optional8<bool>>>>>>>>;
-    assert_eq!(check_buffer_output::<TooDeep>(1), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(check_buffer_output::<TooDeep>(1), Ok(()));
     assert_eq!(check_buffer_output::<TooDeep>(0), Ok(()));
 }
 
@@ -316,7 +302,7 @@ impl IOneWay for Forwarded {
     fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> ComResult<u32, NcStatus> {
         ComResult::from_fn(|| {
             let mut fresh = NcOutputBuffer::new();
-            let oversized = MAX_VALUE_COUNT / 5 + 1;
+            let oversized = usize::MAX;
             let inner = match self.mode {
                 Forwarding::FreshLeft => self.source.siblings(fresh.output(0, oversized), right.forward()?),
                 Forwarding::FreshRight => self.source.siblings(left.forward()?, fresh.output(0, oversized)),
@@ -345,10 +331,10 @@ unsafe extern "C" fn excessive_sibling_count(
     right_capacity: u64,
     right: *mut <Choice as ComValue>::AbiRepr,
     right_written: *mut u64,
-    out: *mut neocogi_com_sdk::NcMethodResult<u32>,
-) -> NcStatus {
+    out: *mut neocogi_com_sdk::ValueResult<u32, neocogi_com_sdk::NcStatus>,
+) {
     // SAFETY: callers supply real receiver backing and the generated slots.
-    let status = unsafe {
+    unsafe {
         (IOneWayVtblFor::<OneWay>::VTABLE.siblings)(
             this,
             scenario,
@@ -362,7 +348,7 @@ unsafe extern "C" fn excessive_sibling_count(
             out,
         )
     };
-    if status == NC_OK {
+    {
         // SAFETY: both count pointers are writable and separate from the slots.
         unsafe {
             assert_eq!((*left_written, *right_written), (2, 2));
@@ -373,7 +359,6 @@ unsafe extern "C" fn excessive_sibling_count(
             }
         }
     }
-    status
 }
 
 #[test]
@@ -445,10 +430,10 @@ fn outer_refusal_leaves_a_successfully_forwarded_prefix_private() {
     let raw = outer.as_raw();
     let mut slot = encode_inline(&Choice::Idle).unwrap();
     let mut written = 0;
-    let mut result = neocogi_com_sdk::NcMethodResult::ok(17);
+    let mut result = neocogi_com_sdk::ValueResult::ok(17);
     // SAFETY: the receiver and independent output, count and result slots are live.
-    let status = unsafe { ((*raw.vtable).get)(raw.object, 0, 0, 1, &mut slot, &mut written, &mut result) };
-    assert_eq!((status, written), (NC_OK, 0));
+    unsafe { ((*raw.vtable).get)(raw.object, 0, 0, 1, &mut slot, &mut written, &mut result) };
+    assert_eq!(written, 0);
     // SAFETY: success delivered the tagged error without publishing the prefix.
     assert_eq!(unsafe { result.take() }, Err(NC_E_CLOSED));
     // SAFETY: the test owns the initialized wire and observes the inner write directly.
@@ -499,17 +484,15 @@ unsafe extern "C" fn invalid_forwarded_output(
     capacity: u64,
     output: *mut <Choice as ComValue>::AbiRepr,
     written: *mut u64,
-    result: *mut neocogi_com_sdk::NcMethodResult<u32>,
-) -> NcStatus {
+    result: *mut neocogi_com_sdk::ValueResult<u32, neocogi_com_sdk::NcStatus>,
+) {
     // SAFETY: the exact OneWay receiver and caller-prepared slots are forwarded.
-    let status = unsafe { (IOneWayVtblFor::<OneWay>::VTABLE.get)(this, 0, offset, capacity, output, written, result) };
-    assert_eq!(status, NC_OK);
+    unsafe { (IOneWayVtblFor::<OneWay>::VTABLE.get)(this, 0, offset, capacity, output, written, result) };
     // SAFETY: OneWay succeeded, so its one reported record and count are initialized.
     unsafe {
         assert_eq!((capacity, *written), (1, 1));
         *written = capacity + 1;
     }
-    status
 }
 
 /// Recovery makes the inner error observable before the final caller can

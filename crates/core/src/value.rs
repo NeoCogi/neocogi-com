@@ -5,7 +5,10 @@
 //! remains owned by the call guard. No application model or allocation crosses
 //! the boundary, and no erased allocation registry participates in conversion.
 
-use core::{marker::PhantomData, mem::MaybeUninit};
+use core::{
+    marker::PhantomData,
+    mem::{ManuallyDrop, MaybeUninit},
+};
 use crate::{
     ComOption, ComResult, ValueCost, NcStatus, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, NC_E_POINTER,
     lang::{ComOptionTag, ComResultTag},
@@ -15,11 +18,11 @@ use alloc::{string::String, vec::Vec};
 #[cfg(feature = "alloc")]
 use crate::NC_E_OUT_OF_MEMORY;
 
-/// Default cumulative copied/temporary storage allowed for one value conversion.
+/// Default storage allowance for one bounded traversal.
 pub const MAX_VALUE_BYTES: usize = 8 * 1024 * 1024;
-/// Default cumulative number of values visited in one conversion.
+/// Default cumulative value count for one bounded traversal.
 pub const MAX_VALUE_COUNT: usize = 1_000_000;
-/// Default maximum number of values on a root-to-leaf conversion path.
+/// Default root-to-leaf depth for one bounded traversal.
 pub const MAX_VALUE_DEPTH: usize = 64;
 
 /// One conversion's finite resource policy and traversal state.
@@ -150,15 +153,19 @@ pub unsafe trait ComValue: Sized + 'static {
     /// Some(cost) promises that the hidden fixed converters validate the same raw
     /// fields as ordinary conversion without allocating or visiting dynamic data.
     const FIXED_COST: Option<ValueCost> = None;
-    /// Upper bound for allocation-free shapes, including differing enum alternatives.
+    /// A static, self-contained codec for all alternatives of the declared type.
     ///
-    /// Inline conversion can omit bookkeeping when every possible shape fits
-    /// its budget and otherwise counts the actual value. A converted output
-    /// buffer uses this bound to admit its entire capacity before invocation.
-    /// Both prechecked converters must work for every active shape covered here.
-    /// With that bound prepaid, valid native values cannot fail resource admission;
-    /// decoding still rejects invalid raw contents. Neither converter may allocate.
-    const MAX_COST: Option<ValueCost> = Self::FIXED_COST;
+    /// This unsafe promise requires both prechecked converters to validate active
+    /// fields without allocating, acquiring credits, or consulting any resource
+    /// policy. The wire must remain valid after dropping the source and any
+    /// keep-alive, and that cleanup must not allocate. A custom codec can
+    /// still report domain errors in explicitly fallible slots.
+    /// The proof is independent of both native layout and numerical visit counts.
+    const INLINE: bool = Self::INFALLIBLE_INLINE;
+    /// Additionally promises success for every valid value in the declared ABI
+    /// domain. Invalid scalar proposals, including open integer wrappers outside
+    /// their live domain, must still fail validation. This implies [Self::INLINE].
+    const INFALLIBLE_INLINE: bool = false;
     /// Call-scoped ABI representation, recursively composed of raw fields.
     type AbiRepr: Copy;
     /// Owns any converted indirect data needed to keep `AbiRepr` pointers valid.
@@ -167,25 +174,21 @@ pub unsafe trait ComValue: Sized + 'static {
     type KeepAlive;
     /// Encodes this value and returns the temporary allocations in `KeepAlive`.
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus>;
-    /// Converts fields after their resource requirements have been checked.
-    /// This is macro infrastructure, not an alternative unchecked wire format.
+    /// Converts using the same validators without recursive resource accounting.
     ///
     /// # Safety
-    /// In a shared recursive traversal, the exact FIXED_COST must be charged.
-    /// A MAX_COST proof is permitted only for a complete isolated conversion or
-    /// an admitted fresh output region whose remaining budget has no other user.
-    /// An upper bound must never spend hypothetical payload costs needed by siblings.
-    /// Every active child must have a finite allocation-free MAX_COST. Content
-    /// validation remains required even though budget bookkeeping is omitted.
+    /// The caller either charged the exact [Self::FIXED_COST] in a bounded
+    /// traversal or proved [Self::INLINE] for a standalone conversion. In both
+    /// cases every active child must support the same conversion.
     #[doc(hidden)]
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         unreachable!("unbounded codec cannot use prechecked conversion")
     }
-    /// Validates raw fields after proving the entire conversion fits its budget.
+    /// Checks active fields using the same codec as bounded decoding.
     ///
     /// # Safety
     /// The caller must satisfy decode_value's memory contract and encode_prechecked's
-    /// resource preflight contract. Restricted boolean/tag values still require checks.
+    /// conversion contract. Restricted boolean/tag values still require checks.
     #[doc(hidden)]
     unsafe fn decode_prechecked(_wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
         unreachable!("unbounded codec cannot use prechecked conversion")
@@ -215,7 +218,8 @@ pub trait ComValueType {
 /// # Safety
 /// The wire is self-contained and can be returned through a copied ABI out slot.
 /// Dropping the original application value cannot invalidate any wire field.
-/// Validation must accept exactly the values accepted by the prepaid decoder.
+/// [ComValue::INLINE] must hold. In-place validation must accept exactly the
+/// values accepted by the prechecked decoder and neither operation may allocate.
 /// With a matched layout, success permits publishing the same storage as Self.
 pub unsafe trait ComInlineValue: ComValue + Copy {
     /// Checks a raw output element without constructing a whole aggregate.
@@ -223,8 +227,8 @@ pub unsafe trait ComInlineValue: ComValue + Copy {
     /// keep stack usage independent of fixed array length.
     ///
     /// # Safety
-    /// The wire has initialized active fields, and the caller has prepaid its
-    /// full conversion cost. Padding and inactive storage may be uninitialized.
+    /// The wire has initialized active fields. Padding and inactive storage
+    /// may be uninitialized.
     #[doc(hidden)]
     unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
         if Self::BORROW_ABI_REPR {
@@ -235,39 +239,28 @@ pub unsafe trait ComInlineValue: ComValue + Copy {
     }
 }
 
-/// Admits a fresh output region and every possible converted element at its capacity.
-/// Native and wire storage retain the existing conversion byte/count/depth limits. Native and wire
-/// sizes may differ, including across independently compiled implementations;
-/// both sides check their local representation before implementation code uses the buffer.
+/// Checks the requested output capacity against both caller-side layouts.
+/// A provider writing wire slots only needs the wire extent.
 #[doc(hidden)]
 pub fn check_buffer_output<T: ComInlineValue>(len: u64) -> Result<(), NcStatus> {
-    checked_output_count::<T>(len).map(|_| ())
+    check_output_capacity::<T>(usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?)
 }
 
-/// Converts the wire capacity once and returns the count admitted for borrowing.
-pub(crate) fn checked_output_count<T: ComInlineValue>(len: u64) -> Result<usize, NcStatus> {
-    let count = usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?;
-    check_output_capacity::<T>(count)?;
-    Ok(count)
-}
-
-/// Checks both local representations before reservation or dispatch. Identity
-/// buffers still need representable extents even though conversion costs nothing.
+/// Both allocations must be addressable before the caller attempts either
+/// reservation. Equal layouts share a single allocation.
 pub(crate) fn check_output_capacity<T: ComInlineValue>(count: usize) -> Result<(), NcStatus> {
-    for size in [core::mem::size_of::<T>(), core::mem::size_of::<T::AbiRepr>()] {
-        count.checked_mul(size).filter(|bytes| *bytes <= isize::MAX as usize).ok_or(NC_E_OUT_OF_RANGE)?;
+    check_extent::<T::AbiRepr>(count)?;
+    check_extent::<T>(count)
+}
+
+/// Bounds a region by actual byte size, including on narrower targets.
+/// This is also necessary when a zero-sized native type has a nonempty wire.
+pub(crate) fn check_extent<T>(count: usize) -> Result<(), NcStatus> {
+    let bytes = count.checked_mul(core::mem::size_of::<T>()).ok_or(NC_E_OUT_OF_RANGE)?;
+    if bytes > isize::MAX as usize {
+        return Err(NC_E_OUT_OF_RANGE);
     }
-    match T::BORROW_ABI_REPR {
-        // Identity buffers have no conversion or allocation at completion.
-        true => Ok(()),
-        false => {
-            let cost = T::MAX_COST.and_then(|cost| cost.elements(count)).ok_or(NC_E_OUT_OF_RANGE)?;
-            let mut budget = ValueBudget::default();
-            budget.sequence::<T>(count)?;
-            ValueBudget::default().sequence::<T::AbiRepr>(count)?;
-            budget.fixed(cost)
-        }
-    }
+    Ok(())
 }
 
 /// Guard for a value's raw record and its call-scoped backing storage.
@@ -289,20 +282,51 @@ pub struct NcValueRef<'a, T: ComValue> {
     owner: PhantomData<&'a T>,
 }
 impl<'a, T: ComValue> NcValueRef<'a, T> {
-    /// Prepares a checked wire value, propagating bounded allocation failures.
+    /// Prepares a wire value with bounded defaults for indirect storage and
+    /// ownership. A fully inline value needs only its ordinary field checks.
     pub fn new(value: &'a T) -> Result<Self, NcStatus> {
-        let (wire, storage) = value.encode_value(&mut ValueBudget::default())?;
+        if T::INLINE {
+            // SAFETY: the complete type supplies a self-contained checked codec.
+            let (wire, storage) = unsafe { value.encode_prechecked() }?;
+            Ok(Self {
+                wire,
+                _storage: Some(storage),
+                owner: PhantomData,
+            })
+        } else {
+            Self::new_with_budget(value, &mut ValueBudget::default())
+        }
+    }
+
+    /// Charges the selected fields and any retained backing to an explicit
+    /// local budget. This also accounts for inline values on request.
+    pub fn new_with_budget(value: &'a T, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
+        let (wire, storage) = value.encode_value(budget)?;
         Ok(Self {
             wire,
             _storage: Some(storage),
             owner: PhantomData,
         })
     }
-    /// Acquires a fully validated application value before producer storage expires.
+
+    /// Acquires a checked value before producer storage expires. Inline values
+    /// use the same domain checks as ordinary copied arguments and results.
     pub fn to_owned(&self) -> Result<T, NcStatus> {
-        // SAFETY: construction retains the application borrow and wire storage;
-        // raw construction requires the equivalent active-field memory contract.
-        unsafe { T::decode_value(&self.wire, &mut ValueBudget::default()) }
+        if T::INLINE {
+            // SAFETY: the active wire remains live and the inline codec checks
+            // all restricted fields, including those in explicit raw imports.
+            unsafe { T::decode_prechecked(&self.wire) }
+        } else {
+            self.to_owned_with_budget(&mut ValueBudget::default())
+        }
+    }
+
+    /// Acquires an independent value with a caller-selected local budget for
+    /// the entire tree. Decoding does not change the borrowed wire snapshot.
+    pub fn to_owned_with_budget(&self, budget: &mut ValueBudget) -> Result<T, NcStatus> {
+        // SAFETY: construction retains the application borrow and wire storage.
+        // Raw construction requires the same active-field memory contract.
+        unsafe { T::decode_value(&self.wire, budget) }
     }
     /// Borrows the raw record while this guard retains its typed backing storage.
     pub fn as_ptr(&self) -> *const T::AbiRepr {
@@ -352,6 +376,7 @@ macro_rules! scalar_values {
         // SAFETY: these primitive wire values have no restricted bit patterns,
         // borrowed fields, or ownership obligations.
         unsafe impl ComValue for $ty {
+            const INFALLIBLE_INLINE: bool = true;
             const BORROW_ABI_REPR: bool = true;
             const FIXED_COST: Option<ValueCost> = Some(ValueCost::SCALAR);
             type AbiRepr = Self;
@@ -364,9 +389,9 @@ macro_rules! scalar_values {
             unsafe fn decode_value(wire: &Self, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
                 budget.value(|_| Ok(*wire))
             }
-            /// Copies a scalar whose resource requirements were already checked.
+            /// Copies a scalar without traversal accounting.
             unsafe fn encode_prechecked(&self) -> Result<(Self, ()), NcStatus> { Ok((*self, ())) }
-            /// Accepts unrestricted scalar bits after the enclosing resource check.
+            /// Accepts every initialized bit pattern for this scalar.
             unsafe fn decode_prechecked(wire: &Self) -> Result<Self, NcStatus> { Ok(*wire) }
         }
         // SAFETY: primitive scalar wires are self-contained copied values.
@@ -377,6 +402,7 @@ scalar_values!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize, f32, f64, cra
 
 // SAFETY: boolean wire storage is an unrestricted byte, checked before conversion.
 unsafe impl ComValue for bool {
+    const INFALLIBLE_INLINE: bool = true;
     // Rust bool uses the same byte layout. A matched producer supplies 0 or 1.
     const BORROW_MATCHED_ABI_REPR: bool = same_size_and_alignment::<Self, Self::AbiRepr>();
     const FIXED_COST: Option<ValueCost> = Some(ValueCost::SCALAR);
@@ -390,7 +416,7 @@ unsafe impl ComValue for bool {
     unsafe fn decode_value(wire: &u8, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| unsafe { Self::decode_prechecked(wire) })
     }
-    /// Encodes the sole active leaf after its enclosing resource check.
+    /// Converts a native boolean to its declared wire byte.
     unsafe fn encode_prechecked(&self) -> Result<(u8, ()), NcStatus> {
         Ok((u8::from(*self), ()))
     }
@@ -486,7 +512,8 @@ unsafe impl<T: ComValue> ComValue for ComOption<T> {
     const BORROW_MATCHED_ABI_REPR: bool = T::BORROW_MATCHED_ABI_REPR
         && same_size_and_alignment::<Self, Self::AbiRepr>()
         && core::mem::offset_of!(ValueOption<T::AbiRepr>, payload) == core::mem::size_of::<i64>().next_multiple_of(core::mem::align_of::<T>());
-    const MAX_COST: Option<ValueCost> = ValueCost::aggregate(&[T::MAX_COST]);
+    const INLINE: bool = T::INLINE;
+    const INFALLIBLE_INLINE: bool = T::INFALLIBLE_INLINE;
     type AbiRepr = ValueOption<T::AbiRepr>;
     type KeepAlive = Option<T::KeepAlive>;
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
@@ -506,12 +533,12 @@ unsafe impl<T: ComValue> ComValue for ComOption<T> {
                 .map(Into::into)
         })
     }
-    /// Converts the selected optional payload after the complete bound was checked.
+    /// Converts the selected payload using its inline proof.
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         match self {
             Self::None => Ok((ValueOption::from_option(None), None)),
             Self::Some(value) => {
-                // SAFETY: the enclosing bound includes the present child's maximum cost.
+                // SAFETY: the optional codec requires an inline child.
                 let (wire, storage) = unsafe { value.encode_prechecked() }?;
                 Ok((ValueOption::from_option(Some(wire)), Some(storage)))
             }
@@ -529,7 +556,7 @@ unsafe impl<T: ComValue> ComValue for ComOption<T> {
 // SAFETY: the optional wire is self-contained when the present field is.
 unsafe impl<T: ComInlineValue> ComInlineValue for ComOption<T> {
     unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
-        // SAFETY: as_option validates the tag before accessing the prepaid child.
+        // SAFETY: as_option validates the tag before accessing the inline child.
         if let Some(value) = unsafe { wire.as_option() }? {
             unsafe { T::validate_prechecked(value) }?;
         }
@@ -537,43 +564,126 @@ unsafe impl<T: ComInlineValue> ComInlineValue for ComOption<T> {
     }
 }
 
-/// Raw payload of a [`ComResult`] represented as an ordinary ABI enum.
+/// Storage shared by copied results and method results that transfer a credit.
+/// The record has no destructor. Only its selected arm is initialized and the
+/// consumer of a transfer must extract that arm exactly once.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union ValueResultPayload<T: Copy, E: Copy> {
-    /// The initialized field when the containing enum has tag zero.
-    pub ok: T,
-    /// The initialized field when the containing enum has tag one.
-    pub err: E,
-    /// Only the error field is initialized when that case is active.
+pub union ValueResultPayload<T, E> {
+    /// Success wire, which can own the transferred resource.
+    pub ok: ManuallyDrop<T>,
+    /// Error wire. Its numeric value has no effect on tag selection.
+    pub err: ManuallyDrop<E>,
+    /// Represents inactive success storage without requiring a valid T.
     #[doc(hidden)]
-    pub inactive_ok: MaybeUninit<T>,
-    /// Only the success field is initialized when that case is active.
+    pub inactive_ok: ManuallyDrop<MaybeUninit<T>>,
+    /// Represents inactive error storage without requiring a valid E.
     #[doc(hidden)]
-    pub inactive_err: MaybeUninit<E>,
+    pub inactive_err: ManuallyDrop<MaybeUninit<E>>,
 }
 
-/// Raw ABI record for a [`ComResult`]. The tag and active payload are data.
+/// C representation of a declared [`ComResult`]. The wire is copyable exactly
+/// when both arms are copyable. A method selects its directional payload wire
+/// before constructing this record, so a transferred box stays move-only.
 #[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ValueResult<T: Copy, E: Copy> {
-    /// Zero selects `Ok` and one selects `Err`.
+pub struct ValueResult<T, E> {
+    /// Zero selects success and one selects error.
     pub tag: i64,
-    /// Only the field selected by the tag must be initialized.
+    /// Read only the arm selected by the validated tag.
     pub payload: ValueResultPayload<T, E>,
 }
 
-impl<T: Copy, E: Copy> ValueResult<T, E> {
-    /// Select the active payload once for both decoding and in-place validation.
+impl<T: Copy, E: Copy> Copy for ValueResult<T, E> {}
+impl<T: Copy, E: Copy> Clone for ValueResult<T, E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T, E> ValueResult<T, E> {
+    /// Places a success wire in the record, transferring any active credit.
+    pub fn ok(value: T) -> Self {
+        Self {
+            tag: RESULT_OK_TAG,
+            payload: ValueResultPayload { ok: ManuallyDrop::new(value) },
+        }
+    }
+
+    /// Stores the exact declared error, including a nonnegative status.
+    pub fn err(error: E) -> Self {
+        Self {
+            tag: RESULT_ERR_TAG,
+            payload: ValueResultPayload { err: ManuallyDrop::new(error) },
+        }
+    }
+
+    /// Reads the tag before borrowing either arm.
     ///
     /// # Safety
-    /// The selected raw field must be initialized. Invalid tags need no payload.
+    /// Each recognized tag requires its selected wire to be initialized.
     unsafe fn active(&self) -> Result<ComResult<&T, &E>, NcStatus> {
         match self.tag {
             // SAFETY: each recognized tag selects its own initialized field.
             RESULT_OK_TAG => Ok(ComResult::Ok(unsafe { &self.payload.ok })),
             RESULT_ERR_TAG => Ok(ComResult::Err(unsafe { &self.payload.err })),
             _ => Err(NC_E_INVALID_TAG),
+        }
+    }
+}
+
+impl<W> ValueResult<W, NcStatus> {
+    /// Initializes only the error arm, even when W is a large fixed array.
+    ///
+    /// # Safety
+    /// The caller grants aligned, exclusive, uninitialized result storage.
+    #[doc(hidden)]
+    pub unsafe fn write_err(slot: *mut Self, status: NcStatus) {
+        // SAFETY: raw field pointers do not require an initialized record.
+        unsafe {
+            (&raw mut (*slot).payload.err).write(ManuallyDrop::new(status));
+            (&raw mut (*slot).tag).write(RESULT_ERR_TAG);
+        }
+    }
+
+    /// Encodes a copied success in its final slot. If conversion fails, the
+    /// caller must write the error arm before returning across the ABI.
+    ///
+    /// # Safety
+    /// The destination is exclusive, aligned and disjoint from the input.
+    #[doc(hidden)]
+    pub unsafe fn write_ok<T: ComInlineValue<AbiRepr = W>>(slot: *mut Self, value: &T) -> Result<(), NcStatus> {
+        // SAFETY: ManuallyDrop has W's exact layout. Set the tag last.
+        unsafe {
+            write_inline((&raw mut (*slot).payload.ok).cast::<W>(), value)?;
+            (&raw mut (*slot).tag).write(RESULT_OK_TAG);
+        }
+        Ok(())
+    }
+
+    /// Borrows an ordinary copied success in the caller's return slot.
+    ///
+    /// # Safety
+    /// The producer initialized the selected arm for each recognized tag.
+    #[doc(hidden)]
+    pub unsafe fn ok_ref(&self) -> Result<&W, NcStatus> {
+        // SAFETY: the contract supplies the selected arm.
+        match unsafe { self.active() }? {
+            ComResult::Ok(value) => Ok(value),
+            ComResult::Err(status) => Err(*status),
+        }
+    }
+
+    /// Consumes a returned wire once, preserving any transferred credit.
+    ///
+    /// # Safety
+    /// A recognized tag selects initialized storage. The caller must have
+    /// exclusive custody of any selected owner and assume its obligations.
+    #[doc(hidden)]
+    pub unsafe fn take(self) -> Result<W, NcStatus> {
+        // SAFETY: validate the tag before moving the initialized success arm.
+        unsafe {
+            self.ok_ref()?;
+            Ok(ManuallyDrop::into_inner(self.payload.ok))
         }
     }
 }
@@ -593,7 +703,8 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
             && core::mem::offset_of!(ValueResult<T::AbiRepr, E::AbiRepr>, payload) == core::mem::size_of::<i64>().next_multiple_of(payload_alignment)
     };
     const FIXED_COST: Option<ValueCost> = ValueCost::alternatives(&[ValueCost::aggregate(&[T::FIXED_COST]), ValueCost::aggregate(&[E::FIXED_COST])]);
-    const MAX_COST: Option<ValueCost> = ValueCost::maximum(&[ValueCost::aggregate(&[T::MAX_COST]), ValueCost::aggregate(&[E::MAX_COST])]);
+    const INLINE: bool = T::INLINE && E::INLINE;
+    const INFALLIBLE_INLINE: bool = T::INFALLIBLE_INLINE && E::INFALLIBLE_INLINE;
     type AbiRepr = ValueResult<T::AbiRepr, E::AbiRepr>;
     type KeepAlive = Result<T::KeepAlive, E::KeepAlive>;
 
@@ -601,23 +712,11 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
         budget.value(|budget| match self {
             Self::Ok(value) => {
                 let (ok, storage) = value.encode_value(budget)?;
-                Ok((
-                    ValueResult {
-                        tag: RESULT_OK_TAG,
-                        payload: ValueResultPayload { ok },
-                    },
-                    Ok(storage),
-                ))
+                Ok((ValueResult::ok(ok), Ok(storage)))
             }
             Self::Err(error) => {
                 let (err, storage) = error.encode_value(budget)?;
-                Ok((
-                    ValueResult {
-                        tag: RESULT_ERR_TAG,
-                        payload: ValueResultPayload { err },
-                    },
-                    Err(storage),
-                ))
+                Ok((ValueResult::err(err), Err(storage)))
             }
         })
     }
@@ -635,32 +734,20 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         match self {
             Self::Ok(value) => {
-                // SAFETY: the enclosing bound includes this payload's maximum cost.
+                // SAFETY: the enclosing proof includes both alternatives.
                 let (ok, storage) = unsafe { value.encode_prechecked() }?;
-                Ok((
-                    ValueResult {
-                        tag: RESULT_OK_TAG,
-                        payload: ValueResultPayload { ok },
-                    },
-                    Ok(storage),
-                ))
+                Ok((ValueResult::ok(ok), Ok(storage)))
             }
             Self::Err(error) => {
-                // SAFETY: the enclosing bound includes this payload's maximum cost.
+                // SAFETY: the enclosing proof includes both alternatives.
                 let (err, storage) = unsafe { error.encode_prechecked() }?;
-                Ok((
-                    ValueResult {
-                        tag: RESULT_ERR_TAG,
-                        payload: ValueResultPayload { err },
-                    },
-                    Err(storage),
-                ))
+                Ok((ValueResult::err(err), Err(storage)))
             }
         }
     }
 
     unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
-        // SAFETY: the selected field is initialized and its cost has been admitted.
+        // SAFETY: the selected field is initialized and supports prechecked decoding.
         match unsafe { wire.active() }? {
             ComResult::Ok(value) => unsafe { T::decode_prechecked(value) }.map(Self::Ok),
             ComResult::Err(error) => unsafe { E::decode_prechecked(error) }.map(Self::Err),
@@ -671,7 +758,7 @@ unsafe impl<T: ComValue, E: ComValue> ComValue for ComResult<T, E> {
 // SAFETY: neither inline alternative can reference any source storage.
 unsafe impl<T: ComInlineValue, E: ComInlineValue> ComInlineValue for ComResult<T, E> {
     unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
-        // SAFETY: only the tag-selected field is inspected, within the prepaid cost.
+        // SAFETY: only the tag-selected inline field is inspected.
         match unsafe { wire.active() }? {
             ComResult::Ok(value) => unsafe { T::validate_prechecked(value) },
             ComResult::Err(error) => unsafe { E::validate_prechecked(error) },
@@ -692,7 +779,8 @@ unsafe impl<T: ComValue, const N: usize> ComValue for [T; N] {
     const BORROW_ABI_REPR: bool = T::BORROW_ABI_REPR && same_size_and_alignment::<Self, Self::AbiRepr>();
     const BORROW_MATCHED_ABI_REPR: bool = T::BORROW_MATCHED_ABI_REPR && same_size_and_alignment::<Self, Self::AbiRepr>();
     const FIXED_COST: Option<ValueCost> = ValueCost::array(T::FIXED_COST, N);
-    const MAX_COST: Option<ValueCost> = ValueCost::array(T::MAX_COST, N);
+    const INLINE: bool = T::INLINE;
+    const INFALLIBLE_INLINE: bool = T::INFALLIBLE_INLINE;
     type AbiRepr = ValueArray<T::AbiRepr, N>;
     type KeepAlive = [T::KeepAlive; N];
     /// Preflights a fixed array once or shares dynamic accounting with its children.
@@ -717,11 +805,11 @@ unsafe impl<T: ComValue, const N: usize> ComValue for [T; N] {
             None => budget.value(|budget| decode_array(wire, |raw| unsafe { T::decode_value(raw, budget) })),
         }
     }
-    /// Converts each statically accounted child without double charging it.
+    /// Each child is inline or already charged to a bounded traversal.
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         encode_array(self, |value| unsafe { T::encode_prechecked(value) })
     }
-    /// Validates each statically accounted child before assembling application storage.
+    /// Validates each active element before assembling application storage.
     unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
         decode_array(wire, |raw| unsafe { T::decode_prechecked(raw) })
     }
@@ -806,9 +894,7 @@ impl<W> NativeSlice<W> {
                 return Err(NC_E_INVALID_ARG);
             }
         }
-        if len.checked_mul(core::mem::size_of::<W>()).is_none_or(|bytes| bytes > isize::MAX as usize) {
-            return Err(NC_E_OUT_OF_RANGE);
-        }
+        check_extent::<W>(len)?;
         Ok(len)
     }
 
@@ -987,7 +1073,7 @@ unsafe impl<T: ComInlineValue, const N: usize> ComInlineValue for [T; N] {
     unsafe fn validate_prechecked(wire: &Self::AbiRepr) -> Result<(), NcStatus> {
         if !T::BORROW_ABI_REPR {
             for element in &wire.elements {
-                // SAFETY: each element is initialized and prepaid by the array.
+                // SAFETY: each element is initialized and has the inline proof.
                 unsafe { T::validate_prechecked(element) }?;
             }
         }
@@ -995,114 +1081,71 @@ unsafe impl<T: ComInlineValue, const N: usize> ComInlineValue for [T; N] {
     }
 }
 
-/// Converts a copied input or output using the same recursive checked codec.
-/// Inline proof ensures discarded storage cannot invalidate the returned wire.
+/// Writes a copied result into the caller's slot without constructing an
+/// intermediate array when a valid Rust value already has its wire layout.
+///
+/// # Safety
+/// The destination is writable, aligned and disjoint from the input.
+#[doc(hidden)]
+pub unsafe fn write_inline<T: ComInlineValue>(slot: *mut T::AbiRepr, value: &T) -> Result<(), NcStatus> {
+    if T::BORROW_MATCHED_ABI_REPR {
+        // SAFETY: the matching proof covers every valid Rust value including
+        // its active fields. A raw copy preserves uninitialized padding.
+        unsafe { core::ptr::copy_nonoverlapping(core::ptr::from_ref(value), slot.cast::<T>(), 1) };
+    } else {
+        // SAFETY: conversion produced the complete self-contained wire.
+        unsafe { slot.write(encode_inline(value)?) };
+    }
+    Ok(())
+}
+
+/// Encodes a self-contained copied value, checking all active fields without
+/// imposing a local traversal budget on a matched peer.
 #[inline(always)]
 pub fn encode_inline<T: ComInlineValue>(value: &T) -> Result<T::AbiRepr, NcStatus> {
-    match T::MAX_COST {
-        Some(cost) if cost.values <= MAX_VALUE_COUNT && cost.depth <= MAX_VALUE_DEPTH => {
-            // SAFETY: every possible allocation-free shape fits this isolated conversion.
-            unsafe { value.encode_prechecked() }.map(|(wire, _storage)| wire)
-        }
-        // A large bound is not grounds to reject a smaller active alternative.
-        _ => value.encode_value(&mut ValueBudget::default()).map(|(wire, _storage)| wire),
-    }
+    const { assert!(T::INLINE, "a copied ABI value needs an allocation-free inline codec") };
+    // SAFETY: the inline proof covers every alternative. The wire remains
+    // valid independently of any temporary produced by the converter.
+    unsafe { value.encode_prechecked() }.map(|(wire, _storage)| wire)
 }
+
 /// Acquires a copied value after validating every active field.
 ///
 /// # Safety
 /// The raw value must satisfy ComValue::decode_value's initialized-storage contract.
 #[inline(always)]
 pub unsafe fn decode_inline<T: ComInlineValue>(wire: &T::AbiRepr) -> Result<T, NcStatus> {
-    match T::MAX_COST {
-        Some(cost) if cost.values <= MAX_VALUE_COUNT && cost.depth <= MAX_VALUE_DEPTH => {
-            // SAFETY: raw storage is initialized; the complete bound fits an isolated
-            // conversion. This still validates the selected tag and every active field.
-            unsafe { T::decode_prechecked(wire) }
+    const { assert!(T::INLINE, "a copied ABI value needs an allocation-free inline codec") };
+    // SAFETY: the caller provides live storage and the inline codec validates
+    // each tag and selected field without following external pointers.
+    if T::BORROW_MATCHED_ABI_REPR {
+        // SAFETY: validate in place before reading any restricted Rust type.
+        // A matched layout then gives exactly T, and T is Copy.
+        unsafe {
+            T::validate_prechecked(wire)?;
+            Ok(core::ptr::from_ref(wire).cast::<T>().read())
         }
-        // SAFETY: the caller supplies the same raw backing for ordinary accounting.
-        _ => unsafe { T::decode_value(wire, &mut ValueBudget::default()) },
+    } else {
+        unsafe { T::decode_prechecked(wire) }
     }
 }
 
-/// Reserves storage for a destination whose element layout and count already
-/// passed the shared buffer budget.
+/// Checks the local destination extent before a single fallible reservation.
 #[cfg(feature = "alloc")]
 fn reserve_value_buffer<T>(len: usize) -> Result<Vec<T>, NcStatus> {
+    check_extent::<T>(len)?;
     let mut result = Vec::new();
     result.try_reserve_exact(len).map_err(|_| NC_E_OUT_OF_MEMORY)?;
     Ok(result)
 }
 
-/// Computes the shared conversion policy before allocation or raw element reads.
-/// `Element` supplies recursive costs; `Stored` determines this direction's bytes.
-#[cfg(feature = "alloc")]
-fn buffer_budget<Element: ComInlineValue, Stored>(len: usize) -> Result<(ValueBudget, bool), NcStatus> {
-    let mut budget = ValueBudget::default();
-    budget.sequence::<Stored>(len)?;
-    // This budget belongs to the complete isolated buffer, so no later sibling
-    // needs its remainder. An affordable maximum may therefore replace actual
-    // variant accounting here; shared Vec traversals use exact_elements only.
-    let prechecked = match budget.exact_elements::<Element>(len)? {
-        true => true,
-        false => match Element::MAX_COST.and_then(|cost| cost.elements(len)) {
-            Some(cost) if cost.values <= budget.values && cost.depth <= budget.depth => {
-                budget.fixed(cost)?;
-                true
-            }
-            _ => false,
-        },
-    };
-    Ok((budget, prechecked))
-}
-
-/// Encodes into capacity already owned by the caller, using the shared codec loop.
-/// Capacity is an internal preparation invariant; no reserve occurs in this loop.
-#[cfg(feature = "alloc")]
-fn encode_buffer_elements<T: ComInlineValue>(values: &[T], result: &mut Vec<T::AbiRepr>, mut budget: ValueBudget, prechecked: bool) -> Result<(), NcStatus> {
-    assert!(result.capacity() >= values.len(), "output wire capacity was not prepared");
-    result.clear();
-    for value in values {
-        result.push(
-            match prechecked {
-                // SAFETY: the complete fixed/maximum cost was prepaid for every element.
-                true => unsafe { value.encode_prechecked() },
-                false => value.encode_value(&mut budget),
-            }?
-            .0,
-        );
-    }
-    Ok(())
-}
-
-/// Decodes into reserved native storage without publishing partially checked data.
-/// The caller keeps the complete wire slice readable throughout this conversion.
-#[cfg(feature = "alloc")]
-unsafe fn decode_buffer_elements<T: ComInlineValue>(
-    elements: &[T::AbiRepr],
-    result: &mut Vec<T>,
-    mut budget: ValueBudget,
-    prechecked: bool,
-) -> Result<(), NcStatus> {
-    assert!(result.capacity() >= elements.len(), "output value capacity was not prepared");
-    result.clear();
-    for element in elements {
-        result.push(match prechecked {
-            // SAFETY: initialized wire elements and their prepaid recursive costs
-            // satisfy the codec contract; restricted bits still require validation.
-            true => unsafe { T::decode_prechecked(element) },
-            false => unsafe { T::decode_value(element, &mut budget) },
-        }?);
-    }
-    Ok(())
-}
-
-/// Encodes an initialized buffer into raw elements without assuming Rust layout.
+/// Encodes an initialized buffer into self-contained checked wire elements.
 #[cfg(feature = "alloc")]
 pub fn encode_value_buffer<T: ComInlineValue>(values: &[T]) -> Result<Vec<T::AbiRepr>, NcStatus> {
-    let (budget, prechecked) = buffer_budget::<T, T::AbiRepr>(values.len())?;
     let mut result = reserve_value_buffer(values.len())?;
-    encode_buffer_elements(values, &mut result, budget, prechecked)?;
+    for value in values {
+        result.push(encode_inline(value)?);
+    }
     Ok(result)
 }
 
@@ -1117,21 +1160,24 @@ pub unsafe fn decode_value_buffer<T: ComInlineValue>(pointer: *const T::AbiRepr,
 }
 
 /// Decodes an initialized buffer. Only an explicit raw importer checks pointer
-/// shape. Both paths apply the resource budget before reading any element.
+/// shape. Both paths bound the wire and native regions before reading elements.
 #[cfg(feature = "alloc")]
 pub(crate) unsafe fn decode_buffer<T: ComInlineValue, const CHECK_POINTER: bool>(pointer: *const T::AbiRepr, len: u64) -> Result<Vec<T>, NcStatus> {
     let input = NativeSlice::new(pointer, len)?;
-    let (budget, prechecked) = buffer_budget::<T, T>(input.len)?;
-    // SAFETY: The raw producer supplies live initialized storage for this call.
+    // SAFETY: the producer supplies live initialized storage for this call.
     let elements = unsafe { input.borrow_elements::<CHECK_POINTER>() }?;
     let mut result = reserve_value_buffer(input.len)?;
-    // SAFETY: the validated slice borrows the same live raw elements.
-    unsafe { decode_buffer_elements(elements, &mut result, budget, prechecked) }?;
+    for element in elements {
+        // SAFETY: the raw slice remains live. Check active fields before
+        // constructing each native element, even on the matched path.
+        result.push(unsafe { decode_inline::<T>(element) }?);
+    }
     Ok(result)
 }
 
 // SAFETY: unit has a concrete byte representation; only its sole value is accepted.
 unsafe impl ComValue for () {
+    const INFALLIBLE_INLINE: bool = true;
     const FIXED_COST: Option<ValueCost> = Some(ValueCost::SCALAR);
     type AbiRepr = u8;
     type KeepAlive = ();
@@ -1142,7 +1188,7 @@ unsafe impl ComValue for () {
     unsafe fn decode_value(wire: &u8, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| unsafe { Self::decode_prechecked(wire) })
     }
-    /// Encodes the sole active leaf after its enclosing resource check.
+    /// Stores the required zero byte for a nested unit.
     unsafe fn encode_prechecked(&self) -> Result<(u8, ()), NcStatus> {
         Ok((0, ()))
     }

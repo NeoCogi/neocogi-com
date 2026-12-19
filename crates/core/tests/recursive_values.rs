@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use neocogi_com::{
-    ComOption, ComResult, ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueResultPayload,
-    ValueSequenceKeepAlive, ValueSlice, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
+    ComOption, ComResult, ComValue, NcStatus, NcValueRef, ValueBudget, ValueOption, ValueOptionPayload, ValueResult, ValueSequenceKeepAlive, ValueSlice,
+    NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_OUT_OF_RANGE, decode_inline, encode_inline,
 };
 
 /// A finite application tree with an explicitly indirect recursive edge.
@@ -130,16 +130,11 @@ fn result_uses_the_declared_arm_for_inline_and_checked_values() {
     }
 
     // A malformed active bool is checked even after admitting a fixed cost.
-    let malformed = ValueResult {
-        tag: 1,
-        payload: ValueResultPayload { err: 7 },
-    };
+    let malformed = ValueResult::err(7);
     assert_eq!(unsafe { decode_inline::<Outcome>(&malformed) }, Err(NC_E_INVALID_ARG));
 
-    let invalid = ValueResult {
-        tag: 9,
-        payload: ValueResultPayload { ok: 0 },
-    };
+    let mut invalid = ValueResult::ok(0);
+    invalid.tag = 9;
     assert_eq!(unsafe { decode_inline::<Outcome>(&invalid) }, Err(NC_E_INVALID_TAG));
 
     let text = ComResult::<u64, String>::Err(String::from("owned payload"));

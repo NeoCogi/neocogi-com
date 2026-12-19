@@ -12,6 +12,40 @@ uses ABI v3. SDK `0.3.0` uses ABI v2.
 
 ### Migrating earlier v4 WIP bindings
 
+**🟥 ABI v4 WIP change** Regenerate all NCIDL bindings, including serialization
+and persistence, and rebuild the host, every plugin, provider and caller
+together. Keep ABI version 4, the descriptor getter, the `NCBA` prefix and
+four-word type information. Reject stale signatures before calling any slot.
+
+1. Remove the native `NcStatus` return from every ordinary generated method
+   and handwritten peer. For plain unit omit the result pointer. Otherwise
+   keep a final `*mut W` and initialize its active value on every normal
+   return. `fn get(&self) -> T` remains a direct Rust return. Even a negative
+   plain `Status` is data. Keep the dedicated status protocols for scoped
+   callbacks, runtime services and factory acquisition.
+2. Replace `NcMethodResult<W>` with `ValueResult<W, NcStatus>`.
+   Use `ValueResult::ok` and `ValueResult::err` to initialize the tag and
+   one union arm. Take owner transfers once. Preserve declared Err codes.
+   Zero all written counts before validation and publish counts only with
+   the completed success. Implementations that can refuse need a bundled
+   outer `ComResult<T, Status>`, including when using custom receiver hooks.
+3. Prepare writable storage before calling a plain Rust wrapper, for example
+   `service.fill(buffer.output(0, 256).prepare()?)`. Fallible wrappers
+   still take `NcOutput`. Use a status result for converted input slices.
+   Check custom codecs for `INLINE` and plain copied values for
+   `INFALLIBLE_INLINE`. Implement the allocation-free checked operations
+   before asserting these promises. Remove `ComValue::MAX_COST` overrides
+   and calls to `ValueCost::maximum`. Reserve `FIXED_COST` for exact costs
+   in bounded traversals. Keep explicit limits for acquisition of indirect
+   data through `NcValueRef::new_with_budget` and `to_owned_with_budget`.
+4. Refresh interface fingerprints and downstream schemas. Modes 6–9 replace
+   2–5, including scoped contracts. Class GUIDs incorporating changed
+   signatures also change. Register readers for historical classes that must
+   remain loadable. Data-only files require no general format migration.
+
+See [the result contract](../abi.md#explicit-method-results) for caller and
+provider obligations.
+
 Select `json` for both standalone values and object graphs. The retired
 `json-graph` name returns `NC_E_NOINTERFACE`. Replace `json::graph_factory()`
 with `json::factory()` in Rust. The host already discovers graphs before

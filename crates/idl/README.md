@@ -349,7 +349,11 @@ Core supplies the NCIDL source and the Rust types `ComOption<T>` and
 `ComResult<T, E>` from the same [bundled enum definitions](../core/schemas/neocogi/lang.rs).
 They follow lexical lookup and normal specialization in values. A method
 declared `-> ComResult<T, Status>` uses `ComResult<T, NcStatus>` in Rust.
-A method declared `-> T` returns `T` directly. See the
+A method declared `-> T` returns `T` directly. Ordinary native methods
+return void. Each non-unit result uses a complete caller-owned wire slot.
+Plain methods accept directly borrowable readable slices and prepared
+output storage. Converted readable slices require a status result. See the
+[NCIDL attribute reference](../../docs/contracts/IDL_MODULES.md#ncidl-attributes) and the
 [method result contract](../../docs/abi.md#explicit-method-results).
 Method-root
 optional interface slots use the [tagged optional borrow contract](../../docs/contracts/IDL_MODULES.md#interface-borrows-and-method-results). See the

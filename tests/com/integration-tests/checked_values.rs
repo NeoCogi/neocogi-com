@@ -4,9 +4,11 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-// The depth-limit regression deliberately instantiates a 65-level wire type.
+#[path = "support/allocation_probe.rs"]
+mod allocation_probe;
+// The inline regression deliberately instantiates a 65-level wire type.
 // Stable std versions may wrap MaybeUninit in additional private types; leave
-// room for their Freeze/Copy proofs without changing the runtime depth policy.
+// room for their Freeze/Copy proofs.
 use neocogi_com_sdk::*;
 
 extern crate self as fixture_checked_values;
@@ -62,16 +64,14 @@ fn invalid_nested_bool_fails_copied_and_explicit_raw_imports() {
     // SAFETY: all raw storage is initialized, aligned and live; invalid bytes
     // deliberately test conversion before a restricted Rust value is created.
     unsafe {
-        assert_eq!(((*ptr.vtable).settings)(ptr.object, wire, out.as_mut_ptr()), NC_E_INVALID_ARG);
+        ((*ptr.vtable).settings)(ptr.object, wire, out.as_mut_ptr());
+        assert_eq!(out.assume_init().take().err(), Some(NC_E_INVALID_ARG));
         assert!(matches!(DecodedInput::<Settings>::from_raw(&wire, 1), Err(NC_E_INVALID_ARG)));
         // Old output bytes are not input, even when they contain invalid booleans.
         let mut destination = wire;
         let mut written = 99;
         let mut unit = core::mem::MaybeUninit::uninit();
-        assert_eq!(
-            ((*ptr.vtable).output)(ptr.object, 0, 1, &mut destination, &mut written, unit.as_mut_ptr()),
-            NC_OK
-        );
+        ((*ptr.vtable).output)(ptr.object, 0, 1, &mut destination, &mut written, unit.as_mut_ptr());
         assert_eq!(unit.assume_init().take(), Ok(0));
         assert_eq!(written, 1);
         assert_eq!(destination.flags.enabled, 1);
@@ -89,8 +89,10 @@ fn enum_tag_is_checked_before_payload_and_nested_field_is_checked_afterward() {
     bad_tag.tag = 99;
     let mut out = core::mem::MaybeUninit::uninit();
     unsafe {
-        assert_eq!(((*ptr.vtable).action)(ptr.object, bad_field, out.as_mut_ptr()), NC_E_INVALID_ARG);
-        assert_eq!(((*ptr.vtable).action)(ptr.object, bad_tag, out.as_mut_ptr()), NC_E_INVALID_TAG);
+        ((*ptr.vtable).action)(ptr.object, bad_field, out.as_mut_ptr());
+        assert_eq!(out.assume_init().take().err(), Some(NC_E_INVALID_ARG));
+        ((*ptr.vtable).action)(ptr.object, bad_tag, out.as_mut_ptr());
+        assert_eq!(out.assume_init().take().err(), Some(NC_E_INVALID_TAG));
     }
 }
 
@@ -128,24 +130,37 @@ impl ILayout for LayoutProbe {
     }
 }
 
-/// The converted input fails before preparation of a later output. A writer
-/// error would have the same status, so verify the dispatch count as well.
+/// Cross both the old count and storage defaults in native tests. The
+/// interpreter exercises the identical code paths with a short buffer.
+const BUFFER_LEN: usize = if cfg!(miri) { 7 } else { 1_000_001 };
+
+/// A converted readable slice can need separate caller and provider allocations.
+/// Reuse the output allocation so those are the only two reservations.
 #[test]
 fn early_readable_input_rejection_discards_the_previous_output_result() {
     let mut check = ComBox::<ILayoutAbi>::new(LayoutProbe(0));
     let mut output = NcOutputBuffer::new();
     let input = [ComOption::Some(())];
-    check
-        .converted(NcCopyFromBufferOffset::new(0, &input), output.output(0, 1))
-        .into_result()
-        .unwrap();
-    assert_eq!(output.as_slice(), &[1]);
-    let excessive = vec![ComOption::None; MAX_VALUE_COUNT + 1];
-    assert_eq!(
-        check.converted(NcCopyFromBufferOffset::new(0, &excessive), output.output(0, 1)),
-        ComResult::Err(NC_E_OUT_OF_RANGE),
-    );
-    assert!(output.is_empty());
+    for ordinal in 1..=2 {
+        check.converted(input.as_slice().into(), output.output(0, 1)).into_result().unwrap();
+        assert_eq!(output.as_slice(), &[1]);
+        let probe = allocation_probe::Probe::start(Some(ordinal));
+        let result = check.converted(input.as_slice().into(), output.output(0, 1));
+        let report = probe.finish();
+        assert_eq!((report.attempts, report.denied), (ordinal, 1));
+        assert_eq!(result, ComResult::Err(NC_E_OUT_OF_MEMORY));
+        assert!(output.is_empty());
+        assert_eq!(check.calls(), ordinal as u32);
+    }
+}
+
+#[test]
+fn converted_buffers_cross_local_traversal_limits() {
+    let mut check = ComBox::<ILayoutAbi>::new(LayoutProbe(0));
+    let mut output = NcOutputBuffer::new();
+    let input = vec![ComOption::Some(()); BUFFER_LEN];
+    check.converted(input.as_slice().into(), output.output(0, 1)).into_result().unwrap();
+    assert_eq!(output.as_slice(), &[input.len() as u8]);
     assert_eq!(check.calls(), 1);
 }
 
@@ -154,7 +169,7 @@ fn early_readable_input_rejection_discards_the_previous_output_result() {
 #[test]
 fn copied_enums_reach_the_provider_without_conversion() {
     let mut check = ComBox::<ILayoutAbi>::new(LayoutProbe(0));
-    let input = vec![Action::Idle; MAX_VALUE_COUNT + 1];
+    let input = vec![Action::Idle; BUFFER_LEN];
     let offset = input.as_ptr() as usize as u64;
     assert_eq!(check.count(NcCopyFromBufferOffset::new(offset, &input)), input.len() as u64);
     assert_eq!(check.calls(), 1);
@@ -380,7 +395,7 @@ fn mixed_records_preserve_cumulative_bytes_values_and_depth() {
         action: Action::Configure(Settings { flags: Flags { enabled: false } }),
     };
     // Root + Settings(3) + String(1) + Configure(4) = nine values, depth five.
-    assert_eq!(MixedSettings::MAX_COST, None);
+    const { assert!(!MixedSettings::INLINE) };
     let (wire, _storage) = value.encode_value(&mut ValueBudget::new(2, 9, 5)).unwrap();
     for (bytes, values, depth) in [(1, 9, 5), (2, 8, 5), (2, 9, 4)] {
         assert!(matches!(
@@ -411,28 +426,32 @@ fn present8<T>(value: T) -> Optional8<T> {
     Some(Some(Some(Some(Some(Some(Some(Some(value))))))))
 }
 
-/// An excessive upper bound must fall back to the actual shape, never reject it alone.
+/// A fixed type has the same checked conversion at either depth. Explicit
+/// acquisition limits still count only the active fields.
 #[test]
-fn inline_bound_falls_back_to_selected_depth() {
+fn inline_conversion_checks_active_fields_without_a_default_depth_cap() {
+    const { assert!(Optional64::INFALLIBLE_INLINE) };
     let absent: Optional64 = ComOption::None;
     let wire = encode_inline(&absent).unwrap();
     // SAFETY: absent storage has no initialized payload requirement.
     assert_eq!(unsafe { decode_inline::<Optional64>(&wire) }, Ok(absent));
     let deepest = present8(present8(present8(present8(present8(present8(present8(present8(true))))))));
-    assert!(matches!(encode_inline(&deepest), Err(NC_E_OUT_OF_RANGE)));
-    // Produce valid depth-65 storage with an explicit larger budget, then ensure
-    // ordinary inline acquisition still enforces its depth-64 default.
-    let (wire, _storage) = deepest.encode_value(&mut ValueBudget::new(0, 65, 65)).unwrap();
-    // SAFETY: all selected optional fields are initialized by the checked encoder.
-    assert_eq!(unsafe { decode_inline::<Optional64>(&wire) }, Err(NC_E_OUT_OF_RANGE));
+    let wire = encode_inline(&deepest).unwrap();
+    // SAFETY: the checked encoder initialized all selected optional fields.
+    assert_eq!(unsafe { decode_inline::<Optional64>(&wire) }, Ok(deepest));
+    assert!(matches!(
+        NcValueRef::new_with_budget(&deepest, &mut ValueBudget::new(0, 65, 64)),
+        Err(NC_E_OUT_OF_RANGE)
+    ));
+    let view = NcValueRef::new_with_budget(&deepest, &mut ValueBudget::new(0, 65, 65)).unwrap();
+    assert_eq!(view.to_owned_with_budget(&mut ValueBudget::new(0, 65, 64)), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(view.to_owned_with_budget(&mut ValueBudget::new(0, 65, 65)), Ok(deepest));
 }
 
-/// Buffer bounds may exceed the budget while the actual small variants still fit.
+/// Size does not excuse checking the final active tag.
 #[test]
-fn buffers_count_selected_variants_without_charging_larger_alternatives() {
-    let values = vec![Action::Idle; MAX_VALUE_COUNT / 4 + 1];
-    // Configure needs four values; Idle needs one. Multiplying the maximum would
-    // reject this valid buffer, so the actual active alternatives must be counted.
+fn large_enum_buffer_still_rejects_malformed_last_tag() {
+    let values = vec![Action::Idle; BUFFER_LEN];
     let mut wire = encode_value_buffer(&values).unwrap();
     // SAFETY: wire owns initialized, self-contained enum representations.
     let decoded = unsafe { decode_value_buffer::<Action>(wire.as_ptr(), wire.len() as u64) }.unwrap();
@@ -446,17 +465,19 @@ fn buffers_count_selected_variants_without_charging_larger_alternatives() {
     ));
 }
 
-/// Fixed buffer elements must count nested records, not just the number of elements.
+/// Size does not excuse checking a restricted field in the final record.
 #[test]
-fn buffer_count_includes_each_nested_record() {
-    let values = vec![Settings { flags: Flags { enabled: true } }; MAX_VALUE_COUNT / 3 + 1];
-    assert!(matches!(encode_value_buffer(&values), Err(NC_E_OUT_OF_RANGE)));
-    let element = encode_inline(&Settings { flags: Flags { enabled: true } }).unwrap();
-    let wire = vec![element; values.len()];
-    // SAFETY: all wire records are initialized, but their total work exceeds policy.
+fn large_fixed_buffer_still_rejects_malformed_last_field() {
+    let values = vec![Settings { flags: Flags { enabled: true } }; BUFFER_LEN];
+    let mut wire = encode_value_buffer(&values).unwrap();
+    // SAFETY: the encoder initialized all wire records.
+    let decoded = unsafe { decode_value_buffer::<Settings>(wire.as_ptr(), wire.len() as u64) }.unwrap();
+    assert_eq!(decoded, values);
+    wire.last_mut().unwrap().flags.enabled = 3;
+    // SAFETY: this checked import receives initialized raw bytes.
     assert!(matches!(
         unsafe { decode_value_buffer::<Settings>(wire.as_ptr(), wire.len() as u64) },
-        Err(NC_E_OUT_OF_RANGE)
+        Err(NC_E_INVALID_ARG)
     ));
 }
 
@@ -523,10 +544,11 @@ fn copied_layout_saved_identities() {
     let current = saved_type_id(LINK.nominal, &LINK_BYTES).guid;
     assert_ne!(current, "7607bfe6-9952-5f1f-af52-6d2df223ff40".parse().unwrap());
     assert_ne!(current, "11434163-6558-53e7-8631-e4886c3833ba".parse().unwrap());
-    assert_eq!(current, "cb665971-4a18-5e75-94d0-da6b78f31203".parse().unwrap());
+    assert_ne!(current, "cb665971-4a18-5e75-94d0-da6b78f31203".parse().unwrap());
+    assert_eq!(current, "b4039b8b-07f7-5d66-bac1-57115601c02b".parse().unwrap());
 }
 
-/// Reject both earlier contracts for this IID without invoking an incompatible slot.
+/// Reject earlier contracts for this IID without invoking an incompatible slot.
 #[test]
 fn stale_copied_layout_and_output_signatures_are_rejected() {
     const OLD: [u8; 32] = [
@@ -543,7 +565,9 @@ fn stale_copied_layout_and_output_signatures_are_rejected() {
         object: raw.object,
         vtable: raw.vtable.cast::<IUnknownVTable>(),
     };
-    for previous in [&OLD, &CHECKED_OUTPUT] {
+    // Signature at 79291169, with native status on ordinary slots.
+    const STATUS_RETURN: &[u8; 32] = b"\x12\x7F\xDA\xA3\xC3\xCD\x96\xB4\xF1\xBD\xDE\xC42\xFCY+;/\xC2\x03X\xF1H\xEB\xCEK\xBD\xE2\x81\xCB\xFB\x16";
+    for previous in [&OLD, &CHECKED_OUTPUT, STATUS_RETURN] {
         let stale = NcInterfaceId::new(id.iid, NcAbiDigest::from_static(previous));
         // SAFETY: the live generated table begins with its interface identity.
         assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(prefix, &stale) }, Err(NC_E_ABI_VERSION));

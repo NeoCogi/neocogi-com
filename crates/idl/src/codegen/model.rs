@@ -17,7 +17,7 @@ pub struct AbiMethod {
     pub receiver: AbiReceiver,
     /// Parameters in source and vtable order.
     pub args: Vec<AbiArg>,
-    /// Whether both Rust sides expose the native failure channel through ComResult.
+    /// Whether the resolved method declares the bundled status result.
     pub fallible: bool,
     /// Successful payload, including ordinary application enums.
     pub ok: AbiReturn,
@@ -57,12 +57,14 @@ pub enum AbiArgKind {
         /// Exact generated interface selected by the producer.
         interface_ty: Box<Type>,
     },
-    /// Exclusive owner moved by value as an object/table pair on every status.
+    /// Exclusive owner moved by value as an object/table pair on entry, even on rejection.
     ComBox,
     /// Concrete generated message borrowed through its own C record.
     BorrowedValue {
         /// Concrete application value whose checked wire is borrowed.
         value_ty: Box<Type>,
+        /// Whether the closed NCIDL record is fully self-contained.
+        inline: bool,
     },
     /// Tagged enum containing a borrowed case.
     TaggedBorrow {
@@ -103,7 +105,7 @@ pub enum InterfaceBorrow {
 pub struct AbiReturn {
     /// NCIDL success type carried by the generated Rust result.
     pub rust_ty: Type,
-    /// Raw output-pointee type, or unit for a status-only method.
+    /// Raw output-pointee type, or unit for a plain void method.
     pub abi_ty: Type,
     /// Ownership and output-slot transformation applied during lowering.
     pub kind: AbiReturnKind,
@@ -111,7 +113,7 @@ pub struct AbiReturn {
 
 /// Ownership/passing rule selected for a successful return.
 pub enum AbiReturnKind {
-    /// Status-only completion with no output pointer.
+    /// Ordinary void completion with no output pointer.
     Void,
     /// ABI-safe value returned through an output pointer.
     Plain,
@@ -191,7 +193,7 @@ pub struct InterfacePlan {
 
 impl AbiMethod {
     /// Both Rust sides expose precisely the declared type. Only a bundled
-    /// method-root status result can also receive a native call failure.
+    /// method-root status result can also receive an adapter error.
     pub(super) fn rust_result(&self, nc: &syn::Path, value: impl quote::ToTokens) -> proc_macro2::TokenStream {
         if self.fallible {
             quote::quote! { #nc::ComResult<#value, #nc::NcStatus> }
@@ -213,7 +215,7 @@ impl AbiMethod {
     pub(super) fn wire_type(&self, nc: &syn::Path) -> Type {
         let wire = &self.ok.abi_ty;
         if self.fallible {
-            syn::parse_quote!(#nc::NcMethodResult<#wire>)
+            syn::parse_quote!(#nc::ValueResult<#wire, #nc::NcStatus>)
         } else {
             wire.clone()
         }

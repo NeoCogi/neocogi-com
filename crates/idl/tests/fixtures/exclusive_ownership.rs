@@ -18,7 +18,7 @@ mod exclusive_tests {
     /// Private forwarding observation prevents aliasing identical promoted tables.
     static COPIED_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     /// Forwards the same generated checked method with observable copied dispatch.
-    unsafe extern "C" fn copied_value_call(object: *mut core::ffi::c_void, output: *mut u32) -> NcStatus {
+    unsafe extern "C" fn copied_value_call(object: *mut core::ffi::c_void, output: *mut u32) {
         COPIED_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // SAFETY: only the matching Value allocation and valid raw output reach this table.
         unsafe { (IValueVtblFor::<Value>::VTABLE.value)(object, output) }

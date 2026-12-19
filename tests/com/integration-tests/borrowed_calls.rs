@@ -8,7 +8,7 @@ extern crate self as fixture_borrowed_calls;
 test_contracts::borrowed_calls!();
 
 use neocogi_com_sdk::{
-    ComResult, ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_OUT_OF_RANGE, NC_OK, NcOutputBuffer,
+    ComResult, ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_OUT_OF_RANGE, NcOutputBuffer,
     NcRawSharedOwner, NcStatus,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
@@ -58,16 +58,14 @@ static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     interface_count: 3,
 };
 
-unsafe extern "C" fn receiver_value(_: *mut c_void, out: *mut u32) -> NcStatus {
+unsafe extern "C" fn receiver_value(_: *mut c_void, out: *mut u32) {
     // SAFETY: The generated caller provides one writable result slot.
     unsafe { out.write(23) };
-    NC_OK
 }
 
-unsafe extern "C" fn result_value(_: *mut c_void, out: *mut u32) -> NcStatus {
+unsafe extern "C" fn result_value(_: *mut c_void, out: *mut u32) {
     // SAFETY: The generated caller provides one writable result slot.
     unsafe { out.write(7) };
-    NC_OK
 }
 
 /// Independently authored ABI record for Option<ComArc<IDerivedCounter>>.
@@ -96,8 +94,8 @@ unsafe extern "C" fn call_receiver<W>(
     bad_written: *mut u64,
     scenario: u8,
     out: *mut W,
-) -> NcStatus {
-    let out = out.cast::<neocogi_com_sdk::NcMethodResult<OptionalOwner>>();
+) {
+    let out = out.cast::<neocogi_com_sdk::ValueResult<OptionalOwner, neocogi_com_sdk::NcStatus>>();
     assert_eq!((good_len, bad_len), (1, if scenario == 4 { 2 } else { 1 }));
     // SAFETY: The paired stack adapter and all prepared outputs are live.
     let receiver = unsafe { &*this.cast::<Receiver>() };
@@ -117,14 +115,22 @@ unsafe extern "C" fn call_receiver<W>(
     match scenario {
         2 | 4 => {
             unsafe {
-                out.write(neocogi_com_sdk::NcMethodResult::ok(OptionalOwner {
+                out.write(neocogi_com_sdk::ValueResult::ok(OptionalOwner {
                     tag: 0,
                     payload: OwnerPayload { none: 0 },
                 }))
             };
-            return NcStatus::from_code(1);
+            return;
         }
-        3 => return NC_E_CLOSED,
+        3 => {
+            // SAFETY: an error is delivered in the same tagged slot.
+            unsafe {
+                good_written.write(0);
+                bad_written.write(0);
+                out.write(neocogi_com_sdk::ValueResult::err(NC_E_CLOSED));
+            }
+            return;
+        }
         _ => {}
     }
     let object = Box::into_raw(Box::new(Returned {
@@ -147,14 +153,13 @@ unsafe extern "C" fn call_receiver<W>(
     }
     // SAFETY: the generated result slot supplies the matching writable tagged record.
     unsafe {
-        out.write(neocogi_com_sdk::NcMethodResult::ok(OptionalOwner {
+        out.write(neocogi_com_sdk::ValueResult::ok(OptionalOwner {
             tag: 1,
             payload: OwnerPayload {
                 some: core::mem::ManuallyDrop::new(result),
             },
         }))
     };
-    NcStatus::from_code(1)
 }
 
 /// The returned facet can report an implementation error without publishing outputs.
@@ -163,15 +168,21 @@ unsafe extern "C" fn call_result<W>(
     _: u64,
     _: u64,
     _: *mut u8,
-    _: *mut u64,
+    good_written: *mut u64,
     _: u64,
     _: u64,
     _: *mut u8,
-    _: *mut u64,
+    bad_written: *mut u64,
     _: u8,
-    _: *mut W,
-) -> NcStatus {
-    NC_E_CLOSED
+    out: *mut W,
+) {
+    // SAFETY: this slot always delivers the same declared optional owner.
+    unsafe {
+        good_written.write(0);
+        bad_written.write(0);
+        out.cast::<neocogi_com_sdk::ValueResult<OptionalOwner, NcStatus>>()
+            .write(neocogi_com_sdk::ValueResult::err(NC_E_CLOSED));
+    }
 }
 
 static RECEIVER_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
@@ -415,11 +426,10 @@ fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
     assert_eq!(exclusive.parameters[0].ty, MethodType::BoxedOwnerBorrow(iid));
 
     let raw = probe.as_raw();
-    let mut out = neocogi_com_sdk::NcMethodResult::ok(0);
+    let mut out = neocogi_com_sdk::ValueResult::ok(0);
     // SAFETY: the native thunk checks shape before reading the owner slot. The
     // probe is live and the supplied result has writable storage.
-    let status = unsafe { ((*raw.vtable).share)(raw.object, neocogi_com_sdk::NcRawSharedBorrow { view: ComRaw::null() }, &mut out) };
-    assert_eq!(status, neocogi_com_sdk::NC_E_POINTER);
-    // SAFETY: the rejected input leaves the preinitialized sentinel intact.
-    assert_eq!(unsafe { out.take() }, Ok(0));
+    unsafe { ((*raw.vtable).share)(raw.object, neocogi_com_sdk::NcRawSharedBorrow { view: ComRaw::null() }, &mut out) };
+    // SAFETY: the rejected input delivers a fully initialized error.
+    assert_eq!(unsafe { out.take() }, Err(neocogi_com_sdk::NC_E_POINTER));
 }

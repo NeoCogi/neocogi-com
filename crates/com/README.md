@@ -158,8 +158,10 @@ These values remain usable independently of subsequent catalog lookups.
 
 ## Boundary rules
 
-- Plain methods return their declared value directly. Only plain unit uses a
-  status-only native slot. Declare `ComResult<T, Status>` for recoverable
+- Plain methods return their declared value directly. Ordinary native slots
+  return void and initialize one caller-owned result unless the call
+  returns plain unit. Pass a `PreparedOutput` from `output.prepare()?`
+  for writable slices on plain methods. Declare `ComResult<T, Status>` for recoverable
   errors. Both Rust sides expose `ComResult<T, NcStatus>`.
 - Whole-value mutation requires an exclusive receiver. Shared receivers can use Rust interior mutability.
 - Use fixed-width ABI values and generated records/enums.

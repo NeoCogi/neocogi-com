@@ -118,9 +118,9 @@ fn reparsed_optional_owner_contract_negotiates_and_calls() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("test optional_call ... ok"));
 }
 
-/// Ordinary Result data and call failure use separate channels through a real COM call.
+/// The inner data tag and the declared outer error tag select independent cases.
 #[test]
-fn tagged_result_value_and_call_status_round_trip_independently() {
+fn nested_data_and_declared_errors_round_trip_independently() {
     let source = "enum Result<T, E> { Ok(T), Err(E) } interface Store { fn lookup(&self, fail: bool) -> ComResult<Result<u32, Status>, Status>; }";
     let parsed = crate::parse_module(Path::new("proof/result_wire.ncidl"), source).unwrap();
     let graph = crate::resolve_modules(vec![parsed]).unwrap();
@@ -168,15 +168,22 @@ fn tagged_result_value_and_call_status_round_trip_independently() {
     );
 }
 
-/// Flat field breadth must stay flat in the emitted borrowed-layout proof. Two
-/// independently generated bindings still negotiate and execute a real COM call.
+/// Flat fields must stay flat in both borrowed-layout and callable enum
+/// proofs. Two independently generated bindings execute both kinds of slot.
 #[test]
 fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
     let fields = (0..512).map(|index| format!("field_{index}: u8,")).collect::<String>();
-    let source = format!("struct Wide {{ {fields} }} interface Echo {{ fn echo(&self, value: Wide) -> Wide; }}");
+    let source = format!(
+        "struct Wide {{ {fields} }}
+         enum WideReply {{ View(&Echo), Data {{ {fields} }} }}
+         interface Echo {{ fn echo(&self, value: Wide) -> Wide; fn reply(&self) -> WideReply; }}"
+    );
     let emit = || {
         let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/wide.ncidl"), &source).unwrap()]).unwrap();
-        crate::generate_rust_with_source_map(&graph, "proof.wide").unwrap().source
+        let generated = crate::generate_rust_with_source_map(&graph, "proof.wide").unwrap().source;
+        // Printed proofs cannot rely on macro hygiene to distinguish local
+        // bindings from a downstream constant with the same spelling.
+        generated + "\n#[allow(dead_code, non_upper_case_globals)] const __nc_proof: ::core::primitive::bool = false;\n"
     };
     let consumer = Consumer::new("wide-layout-proof");
     let root = consumer.directory.path();
@@ -210,6 +217,7 @@ fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
         #[neocogi_com_sdk::com_object(producer::Echo)] struct Probe;
         impl producer::Echo for Probe {{
             fn echo(&self, value: producer::Wide) -> producer::Wide {{ value }}
+            fn reply(&self) -> producer::WideReply<'_> {{ producer::WideReply::Data {{ {initializers} }} }}
         }}
         #[test] fn real_call() {{
             use neocogi_com_sdk::ComValue;
@@ -219,6 +227,8 @@ fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
             let echo = ::neocogi_com_sdk::ComArc::<consumer::EchoAbi>::new(Probe);
             let result = echo.echo(consumer::Wide {{ {initializers} }});
             assert_eq!((result.field_0, result.field_511), (0, 9));
+            let consumer::WideReply::Data {{ field_0, field_511, .. }} = echo.reply() else {{ panic!("expected copied case") }};
+            assert_eq!((field_0, field_511), (0, 9));
         }}
     "#
         ),

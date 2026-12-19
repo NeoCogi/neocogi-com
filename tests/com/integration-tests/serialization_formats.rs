@@ -116,12 +116,11 @@ fn source_owns_input_and_checks_raw_outputs_and_terminal_errors() {
     let mut capability = source.as_com_mut();
     capability.enter_value().into_result().unwrap();
     let raw = capability.as_raw();
-    let mut output = neocogi_com_sdk::NcMethodResult::ok(0xabu8);
+    let mut output = neocogi_com_sdk::ValueResult::ok(0xabu8);
     // SAFETY: live source/table and a real initialized output slot. Invalid bool
     // bytes in the document cause a delivered application error.
-    let status = unsafe { ((*raw.vtable).deserialize_bool)(raw.object, &mut output) };
-    assert_eq!(status, neocogi_com_sdk::NC_OK);
-    // SAFETY: native success initialized the selected status payload.
+    unsafe { ((*raw.vtable).deserialize_bool)(raw.object, &mut output) };
+    // SAFETY: normal return initialized the selected status payload.
     assert_eq!(unsafe { output.take() }, Err(NC_E_INVALID_ARG));
     assert_eq!(capability.deserialize_u8(), ComResult::Err(NC_E_INVALID_ARG));
 }

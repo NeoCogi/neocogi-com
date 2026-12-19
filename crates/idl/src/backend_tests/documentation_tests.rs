@@ -314,7 +314,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         interface Owned {}
         interface Shapes {
             fn actions(&self, input: &[Action], output: &mut [Action]) -> ComResult<(), Status>;
-            fn modes(&self, input: &[Mode]) -> Mode;
+            fn modes(&self, input: &[Mode]) -> ComResult<Mode, Status>;
             fn borrow(&self, value: &Payload, object: &Owned);
             fn borrow_optional(&self, object: ComOption<&Owned>) -> bool;
             fn consume(&self, owner: ComBox<Owned>);
@@ -490,7 +490,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut output: NcOutputWriter<'_, Action>) -> neocogi_com_sdk::ComResult<(), NcStatus> {
                 output.extend_from_slice(input.as_slice()).into()
             }
-            fn modes(&self, input: NcCopyFromBufferOffset<'_, Mode>) -> Mode { input.as_slice()[0] }
+            fn modes(&self, input: NcCopyFromBufferOffset<'_, Mode>) -> neocogi_com_sdk::ComResult<Mode, NcStatus> { neocogi_com_sdk::ComResult::Ok(input.as_slice()[0]) }
             fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) {
                 assert_eq!(value.to_owned().unwrap().value, 73);
             }
@@ -516,7 +516,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             let mut output = NcOutputBuffer::new();
             calls.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 2)).into_result().unwrap();
             assert_eq!(output.as_slice(), &input);
-            assert_eq!(calls.modes(NcCopyFromBufferOffset::new(0, &[Mode::On])), Mode::On);
+            assert_eq!(calls.modes(NcCopyFromBufferOffset::new(0, &[Mode::On])).into_result().unwrap(), Mode::On);
             let shared = calls.shared();
             calls.borrow(NcValueRef::new(&Payload { value: 73 }).unwrap(), shared.as_com_ref());
             assert_eq!(calls.borrow_optional(ComOption::None), false);
@@ -556,7 +556,7 @@ fn crate_relative_bootstrap_with_boxed_input_builds_against_core_only() {
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/bootstrap.ncidl"), source).unwrap()]).unwrap();
     let generated = crate::generate::generate_bootstrap(&graph, "proof.bootstrap").unwrap();
     assert!(generated.abi.contains("crate::ComBox"));
-    assert!(generated.abi.contains("[`crate::NcOutput`]"));
+    assert!(generated.abi.contains("[`crate::PreparedOutput`]"));
     assert!(!generated.abi.contains("::neocogi_com_sdk::ComBox"));
     assert!(generated.abi.contains("Literal :: neocogi_com text"));
     let mut docs = Docs::default();

@@ -22,10 +22,48 @@ struct Arrays {
     calls: Arc<AtomicUsize>,
 }
 impl IArrays for Arrays {
+    fn fill(&self, mut output: NcOutputWriter<'_, u32>) {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if output.remaining() > 0 {
+            output.push(output.offset() as u32).unwrap();
+        }
+    }
+
+    fn plain(&self) -> [u8; 65536] {
+        [42; 65536]
+    }
+
+    fn checked(&self) -> neocogi_com_sdk::ComResult<[u8; 65536], NcStatus> {
+        neocogi_com_sdk::ComResult::Ok(self.plain())
+    }
+
     fn accept(&self, values: [(); 65536]) -> neocogi_com_sdk::ComResult<u32, NcStatus> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         neocogi_com_sdk::ComResult::Ok(values.len() as u32)
     }
+}
+
+/// A plain call consumes a completed reservation and publishes even when the
+/// method has no other result. A failed reservation never enters the provider.
+#[test]
+fn plain_output_uses_prepared_slots_or_growable_capacity() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let arrays = ComArc::<IArraysAbi>::new(Arrays { calls: calls.clone() });
+    let mut buffer = NcOutputBuffer::<u32>::new();
+    assert!(matches!(buffer.output(0, usize::MAX).prepare(), Err(NC_E_OUT_OF_RANGE)));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    arrays.fill(buffer.output(7, 3).prepare().unwrap());
+    assert_eq!(buffer.as_slice(), &[7]);
+    arrays.fill(buffer.output(8, 0).prepare().unwrap());
+    assert!(buffer.is_empty());
+    let mut count = 9;
+    let mut slots = [core::mem::MaybeUninit::uninit(); 2];
+    let output = NcOutput::from_slots(42, &mut slots, &mut count).unwrap();
+    arrays.fill(output.prepare().unwrap());
+    assert_eq!(count, 1);
+    // SAFETY: the provider published the single initialized element.
+    assert_eq!(unsafe { slots[0].assume_init() }, 42);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
 }
 
 /// Concrete destruction observation outlives all producer/receiver owners.
@@ -162,13 +200,14 @@ fn generated_raw_calls(object: &ComArc<IArraysAbi>, wire: &ValueArray<u8, 65536>
     let raw = object.as_raw();
     let mut output = core::mem::MaybeUninit::uninit();
     // SAFETY: exact initialized raw array and matching output slot.
-    assert_eq!(unsafe { ((*raw.vtable).accept)(raw.object, *wire, output.as_mut_ptr()) }, NC_OK);
+    unsafe { ((*raw.vtable).accept)(raw.object, *wire, output.as_mut_ptr()) };
     assert_eq!(unsafe { output.assume_init_read().take() }, Ok(65536));
     for index in [0, 32768, 65535] {
         let mut invalid = *wire;
         invalid.elements[index] = 1;
         // SAFETY: raw unit byte is invalid content in live initialized storage.
-        assert_eq!(unsafe { ((*raw.vtable).accept)(raw.object, invalid, output.as_mut_ptr()) }, NC_E_INVALID_ARG);
+        unsafe { ((*raw.vtable).accept)(raw.object, invalid, output.as_mut_ptr()) };
+        assert_eq!(unsafe { output.assume_init_read().take() }, Err(NC_E_INVALID_ARG));
     }
 }
 
@@ -176,7 +215,7 @@ fn generated_raw_calls(object: &ComArc<IArraysAbi>, wire: &ValueArray<u8, 65536>
 #[test]
 fn fixed_array_codecs_and_com_calls_fit_a_one_mib_caller() {
     let Some(mode) = std::env::var_os("NC_ARRAY_STACK_CHILD") else {
-        for mode in ["formats", "encoding", "acquisition", "generated"] {
+        for mode in ["formats", "encoding", "acquisition", "generated", "plain", "checked"] {
             watchdog::run("fixed_array_codecs_and_com_calls_fit_a_one_mib_caller", mode);
         }
         return;
@@ -209,6 +248,8 @@ fn fixed_array_codecs_and_com_calls_fit_a_one_mib_caller() {
                 "acquisition" => {
                     assert!(guard.to_owned().is_ok());
                 }
+                "plain" => check_plain(&object),
+                "checked" => check_tagged(&object),
                 "generated" => {
                     generated_safe_call(&object);
                     generated_raw_calls(&object, &wire);
@@ -220,4 +261,21 @@ fn fixed_array_codecs_and_com_calls_fit_a_one_mib_caller() {
             .join()
             .unwrap();
     });
+}
+
+/// Keep the two large return paths in independent frames.
+#[cfg(not(miri))]
+#[inline(never)]
+fn check_plain(object: &ComArc<IArraysAbi>) {
+    assert!(object.plain().iter().all(|byte| *byte == 42));
+}
+
+/// Inspect the selected success payload without an additional array move.
+#[cfg(not(miri))]
+#[inline(never)]
+fn check_tagged(object: &ComArc<IArraysAbi>) {
+    let neocogi_com_sdk::ComResult::Ok(ref bytes) = object.checked() else {
+        panic!("expected array")
+    };
+    assert!(bytes.iter().all(|byte| *byte == 42));
 }

@@ -17,6 +17,8 @@ struct Payload {
 interface IReceiver {
     /// Returns the acquired element count so both producer and receiver execute.
     fn retain(&self, value: &Payload) -> ComResult<u32, Status>;
+    /// The box is consumed on entry, including when the provider cannot convert the slice.
+    fn consume(&self, item: ComBox<IItem>, input: &[ComOption<()>], flags: &mut [bool]) -> ComResult<u32, Status>;
 }
 
 #[id("bc9fc222-a967-56d2-9116-1801b271b1a8")]
@@ -26,9 +28,18 @@ interface IItem {
     fn value(&self) -> u32;
 }
 
+/// One byte with more than 64 fixed levels, including the named record.
+struct DeepRecord {
+    value: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[u8; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1],
+}
+
 #[id("f7154736-58d8-5eeb-8799-5dfc92f58385")]
 /// Both ordinary and consuming methods must honor the same identity admission.
 interface IOutput {
+    /// Requires separate caller-side wire and native storage, even for a plain call.
+    fn units(&self, output: &mut [ComOption<()>]);
+    /// Preserves a borrowed fixed layout across forwarding and a plain copied return.
+    fn mirror(&self, input: &DeepRecord) -> DeepRecord;
     /// Produces a deep identity element through either writer entrypoint.
     fn ordinary(&self, bulk: bool, output: &mut [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[u8; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1]]) -> ComResult<(), Status>;
     /// Returns the exact owner after successful already-admitted completion.

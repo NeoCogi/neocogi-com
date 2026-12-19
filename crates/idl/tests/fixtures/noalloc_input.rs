@@ -7,8 +7,8 @@ mod tests {
     use super::contract::{IInputAbi, IInputVTable};
     use core::{cell::Cell, ffi::c_void, ptr};
     use neocogi_com_sdk::{
-        ComInlineValue, ComInterface, ComOption, ComRaw, ComRef, DecodedInput, IUnknownVTable, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_OK,
-        NcCopyFromBufferOffset, NcStatus,
+        ComInlineValue, ComInterface, ComOption, ComRaw, ComRef, DecodedInput, IUnknownVTable, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY,
+        NcCopyFromBufferOffset,
     };
 
     const OFFSET: u64 = 29;
@@ -22,35 +22,34 @@ mod tests {
     }
 
     /// Checks that the call preserved the values and borrowed the original array.
-    unsafe fn check<T: ComInlineValue + PartialEq>(offset: u64, count: u64, data: *const T::AbiRepr, expected: &[T]) -> NcStatus {
+    unsafe fn check<T: ComInlineValue + PartialEq>(offset: u64, count: u64, data: *const T::AbiRepr, expected: &[T]) {
         // SAFETY: Each unretained call provides readable, correctly typed storage until the callback returns.
         match unsafe { DecodedInput::<T>::from_call(data, count) } {
-            Ok(input) if offset == OFFSET && input.as_slice().as_ptr() == expected.as_ptr() && input.as_slice() == expected => NC_OK,
-            Ok(_) => NC_E_INVALID_ARG,
-            Err(status) => status,
+            Ok(input) if offset == OFFSET && input.as_slice().as_ptr() == expected.as_ptr() && input.as_slice() == expected => (),
+            _ => panic!("direct input was not borrowed"),
         }
     }
 
     /// Receives the generated wrapper's Boolean argument.
-    unsafe extern "C" fn flags(object: *mut c_void, offset: u64, count: u64, data: *const u8) -> NcStatus {
+    unsafe extern "C" fn flags(object: *mut c_void, offset: u64, count: u64, data: *const u8) {
         // SAFETY: The caller installed this table for the live receiver and retains both buffer slices.
         unsafe { check(offset, count, data, (*object.cast::<Receiver<'_>>()).flags) }
     }
 
     /// Receives an unrestricted numeric argument through the existing direct path.
-    unsafe extern "C" fn numbers(object: *mut c_void, offset: u64, count: u64, data: *const u32) -> NcStatus {
+    unsafe extern "C" fn numbers(object: *mut c_void, offset: u64, count: u64, data: *const u32) {
         // SAFETY: The caller installed this table for the live receiver and retains both buffer slices.
         unsafe { check(offset, count, data, (*object.cast::<Receiver<'_>>()).numbers) }
     }
 
     /// Receives the generated wrapper's tagged enum argument.
-    unsafe extern "C" fn slots(object: *mut c_void, offset: u64, count: u64, data: *const <ComOption<u32> as neocogi_com_sdk::ComValue>::AbiRepr) -> NcStatus {
+    unsafe extern "C" fn slots(object: *mut c_void, offset: u64, count: u64, data: *const <ComOption<u32> as neocogi_com_sdk::ComValue>::AbiRepr) {
         // SAFETY: The caller installed this table for the live receiver and retains both buffer slices.
         unsafe { check(offset, count, data, (*object.cast::<Receiver<'_>>()).slots) }
     }
 
     /// Receives an empty argument whose populated unit payload would need conversion.
-    unsafe extern "C" fn units(object: *mut c_void, offset: u64, count: u64, data: *const <ComOption<()> as neocogi_com_sdk::ComValue>::AbiRepr, out: *mut neocogi_com_sdk::NcMethodResult<u8>) -> NcStatus {
+    unsafe extern "C" fn units(object: *mut c_void, offset: u64, count: u64, data: *const <ComOption<()> as neocogi_com_sdk::ComValue>::AbiRepr, out: *mut neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>) {
         // SAFETY: Storage is supplied by the matched generated call and lasts for this callback.
         match unsafe { DecodedInput::<ComOption<()>>::from_call(data, count) } {
             Ok(input) if offset == OFFSET && count == 0 && data.is_null() && input.as_slice().is_empty() => {
@@ -58,11 +57,10 @@ mod tests {
                 let observed = unsafe { &(*object.cast::<Receiver<'_>>()).empty_calls };
                 observed.set(observed.get() + 1);
                 // SAFETY: The caller reserves one writable tagged unit result.
-                unsafe { out.write(neocogi_com_sdk::NcMethodResult::ok(0)) };
-                NC_OK
+                unsafe { out.write(neocogi_com_sdk::ValueResult::ok(0)) };
             }
-            Ok(_) => NC_E_INVALID_ARG,
-            Err(status) => status,
+            Ok(_) => unsafe { out.write(neocogi_com_sdk::ValueResult::err(NC_E_INVALID_ARG)) },
+            Err(status) => unsafe { out.write(neocogi_com_sdk::ValueResult::err(status)) },
         }
     }
 

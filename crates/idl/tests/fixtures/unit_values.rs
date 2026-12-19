@@ -42,15 +42,14 @@ mod unit_tests {
     /// Forwards a successful real implementation call, then overstates the
     /// written count. The returned owner observes cleanup in its destructor.
     unsafe extern "C" fn malformed_finish(this:*mut core::ffi::c_void,offset:u64,count:u64,
-        output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut NcMethodResult<NcRawSharedOwner<IUnknown>>)->NcStatus {
+        output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut ValueResult<NcRawSharedOwner<IUnknown>, neocogi_com_sdk::NcStatus>) {
         // SAFETY: this table is paired only with Units; all storage is the
         // generated wrapper's real prepared output and return slots.
-        let status=unsafe { (IUnitsVtblFor::<Units>::VTABLE.finish)(this,offset,count,output,written,out) };
-        if status==NC_OK {
+        unsafe { (IUnitsVtblFor::<Units>::VTABLE.finish)(this,offset,count,output,written,out) };
+        if unsafe { (*out).ok_ref().is_ok() } {
             // SAFETY: Successful finish initialized one Done wire.
             unsafe { *written=count+1; }
         }
-        status
     }
     /// Only the reported count differs from the exact generated contract.
     static MALFORMED:IUnitsVTable=IUnitsVTable { finish:malformed_finish,..IUnitsVtblFor::<Units>::VTABLE };
@@ -78,22 +77,19 @@ mod unit_tests {
         assert_eq!(owner.buffers(NcCopyFromBufferOffset::new(0,&input),output.output(0,3)), ComResult::Ok(()));
         assert_eq!(output.as_slice(),input);
         let accepted=calls.get();
-        let raw=owner.as_raw();
-        let mut result=core::mem::MaybeUninit::uninit();
         let mut bad=encode_inline(&Completion::Done(())).unwrap();
         bad.payload.case_0.field_0=1;
         // SAFETY: initialized, live raw storage; no inactive member is read.
         unsafe {
-            assert_eq!(((*raw.vtable).completion)(raw.object,bad,result.as_mut_ptr()),NC_E_INVALID_ARG);
+            assert_eq!(decode_inline::<Completion>(&bad).err(),Some(NC_E_INVALID_ARG));
             bad.tag=99;
-            assert_eq!(((*raw.vtable).completion)(raw.object,bad,result.as_mut_ptr()),NC_E_INVALID_TAG);
+            assert_eq!(decode_inline::<Completion>(&bad).err(),Some(NC_E_INVALID_TAG));
         }
         for invalid_unit in [false,true] {
             let mut bad=encode_inline(&mixed).unwrap();
             if invalid_unit { bad.unit=2; } else { bad.enabled=2; }
-            let mut result=core::mem::MaybeUninit::uninit();
             // SAFETY: only legal u8 storage contains a semantically bad leaf.
-            assert_eq!(unsafe { ((*raw.vtable).mixed)(raw.object,bad,result.as_mut_ptr()) },NC_E_INVALID_ARG);
+            assert_eq!(unsafe { decode_inline::<Mixed>(&bad).err() },Some(NC_E_INVALID_ARG));
         }
         assert_eq!(calls.get(),accepted);
         let invalid=[0u8,4,0];
@@ -106,8 +102,8 @@ mod unit_tests {
         assert_eq!(core::mem::size_of::<<() as ComValue>::AbiRepr>(),1);
         assert_eq!(core::mem::size_of::<()>(),0);
         let table=&IUnitsVtblFor::<Units>::VTABLE;
-        let _:unsafe extern "C" fn(*mut core::ffi::c_void)->NcStatus=table.status;
-        let _:unsafe extern "C" fn(*mut core::ffi::c_void,<Completion as ComValue>::AbiRepr,*mut <Completion as ComValue>::AbiRepr)->NcStatus=table.completion;
+        let _:unsafe extern "C" fn(*mut core::ffi::c_void)=table.status;
+        let _:unsafe extern "C" fn(*mut core::ffi::c_void,<Completion as ComValue>::AbiRepr,*mut <Completion as ComValue>::AbiRepr)=table.completion;
         assert!(matches!(Completion::ABI_TYPE,NcAbiType::Aggregate(_)));
         assert_eq!(Mixed::IDL_TYPE.shape, neocogi_com_sdk::idl_metadata::TypeShape::Struct(&[
             neocogi_com_sdk::idl_metadata::FieldMetadata { name:"before",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32) },

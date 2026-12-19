@@ -5,8 +5,10 @@ inputs, and no native mutable slice is reconstructed from old foreign contents.
 An actual transformation takes a readable input and a separate output. Persistence
 serialization remains independent of these live COM wire records.
 
-The implementation receives `NcOutputWriter<'_, T>`, and generated wrappers take
-`NcOutput<'_, T>`. Both are local Rust views. The ABI specification defines
+The implementation receives `NcOutputWriter<'_, T>`. Plain Rust callers pass
+`PreparedOutput<'_, T>`. Callers of methods with a bundled root
+`ComResult<_, Status>` pass `NcOutput<'_, T>`. These views remain local.
+The ABI specification defines
 the [raw output parameter and its argument order](../abi.md#raw-output-parameter).
 `T` implements `ComInlineValue`, so its copied wire is self-contained and
 carries no borrowed pointees or transferred capabilities. Dynamic strings,
@@ -22,15 +24,16 @@ initializes only the tag. Other layouts use the checked codec for each element.
 
 The caller supplies a distinct writable count pointer. For nonzero capacity
 it also supplies aligned, exclusively writable element storage. Empty storage
-may use a null pointer. When the generated thunk reaches this argument, it
-zeros `written` and checks capacity. An earlier rejection can leave this
-count untouched. The writer tracks its fresh writes in a private count.
+may use a null pointer. Before any fallible preparation, the generated thunk
+zeros every supplied count slot. The writer tracks its fresh writes in a
+private count.
 
-On native failure after zeroing, `written` stays zero and the ordinary result
-slot stays untouched. The `Err` arm of an outer `ComResult<T, Status>` also leaves `written` zero
-and initializes only the tag and error payload. The caller ignores any partially written buffer
-contents. On success, after any required result encoding, the thunk
-publishes the private count and any ordinary result.
+Every normal return from an ordinary method initializes its declared result.
+An outer bundled `ComResult<T, Status>` error initializes its tag and exact
+error code, leaving all counts zero. The caller ignores the counts and all
+buffer bytes on this path. Otherwise the thunk publishes private counts after
+successfully encoding the result. An absent option or a data-only error still
+delivers its output group. A plain thunk cannot return on a delivery failure.
 
 ## Caller storage and publication
 
@@ -39,9 +42,11 @@ separate raw capacity. `output(offset, capacity)` immediately discards previous
 results and creates a borrowed fresh-output argument without allocating. This
 also applies when the view is abandoned, an earlier argument rejects, or the
 caller unwinds before preparation reaches this output. Keep a separate snapshot
-for rollback. Generated preparation admits the complete possible shape and
-reserves capacity before implementation entry or ownership transfer. Reservations are
-fallible. Dropping the buffer frees its allocations locally.
+for rollback. Reserve capacity before implementation entry or ownership
+transfer. For a plain method use `buffer.output(offset, capacity).prepare()?`.
+A fallible method performs preparation inside its generated caller. Both
+paths report reservation errors before native dispatch. Dropping the buffer
+frees its allocations locally.
 
 | Element proof | Growable storage | Matched call on success |
 | --- | --- | --- |
@@ -54,6 +59,8 @@ slots and a result count, even without the `alloc` feature. Its count remains
 zero until the complete output group succeeds. For example, a caller can pass
 `input.as_slice().into()` for a readable zero-offset page and a separate
 `NcOutput::from_slots(0, &mut slots, &mut count)?` for fresh results.
+For plain calls, apply `.prepare()?` to this view as well. This step needs
+no allocation for caller-supplied slots or forwarded storage.
 
 After success, generated callers use `PreparedOutput::acquire_from_call`.
 Acquisition checks that the reported count fits the local index type and the
@@ -68,9 +75,12 @@ zero. Applications needing rollback retain their old results separately.
 
 ## Foreign memory obligations
 
-Unrestricted elements require a representable destination region without a
-conversion count/depth budget. Restricted and converted elements prepay
-the maximum cost of the entire capacity before entry.
+Every representation used locally needs a representable region in one
+allocation. Check the element count, byte multiplication and addressable
+extent. A writer checks only its wire region. A caller converting layouts
+checks and reserves both regions before dispatch. Neither peer applies
+private byte, count or nesting limits to inline data. All elements have an
+allocation-free codec and completion requires no additional reservation.
 
 Raw callers supply aligned, exclusively writable, live capacity and a separate
 live count destination. Every producer, including a handwritten table, must
@@ -105,7 +115,8 @@ pre-release compatibility.
 `NcOutputWriter::forward` provides untouched raw storage through a synchronous
 implementation-to-implementation call, with no intermediate vector. Partial writers cannot
 be forwarded. The nested caller checks the count before passing it to the
-outer thunk. The final receiver performs any necessary conversion once.
+outer thunk. A nested plain call takes `writer.forward()?.prepare()?`.
+The final receiver performs any necessary conversion once.
 
 The built-in `INcBytes` and `INcString` exact-range byte-copy methods retain
 their three-argument pointer protocol. They never read

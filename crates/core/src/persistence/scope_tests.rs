@@ -4,7 +4,7 @@ use core::cell::Cell;
 
 use super::{IObjectWriter, IObjectWriterAbi, ScopedObjectWriter};
 use crate::{
-    BoxBorrow, ComInterface, ComRaw, IUnknown, NC_E_BUSY, NC_E_INVALID_ARG, NC_OK, NcCopyFromBufferOffset, NcStatus, SharedBorrow, WeakBorrow,
+    BoxBorrow, ComInterface, ComRaw, IUnknown, NC_E_BUSY, NC_E_INVALID_ARG, NcCopyFromBufferOffset, NcStatus, SharedBorrow, WeakBorrow,
     persistence::IPersistableAbi,
     serialization::{ISerializer, scope::ScopedComObject},
 };
@@ -33,8 +33,11 @@ impl ISerializer for Writer<'_> {
         let native = self.native.get();
         // SAFETY: the test's raw view is this exact live scope. The inherited
         // scalar entry must attempt the same exclusive gate before accessing state.
-        let status = unsafe { ((*native.vtable).base.serialize_u8)(native.object, 99, core::mem::MaybeUninit::uninit().as_mut_ptr()) };
-        assert_eq!(status, NC_E_BUSY);
+        let mut ret = core::mem::MaybeUninit::uninit();
+        unsafe {
+            ((*native.vtable).base.serialize_u8)(native.object, 99, ret.as_mut_ptr());
+            assert_eq!(ret.assume_init().take(), Err(NC_E_BUSY));
+        }
         crate::ComResult::Ok(())
     }
 
@@ -86,8 +89,8 @@ fn object_scope_base_slots_use_the_outer_identity_and_same_gate() {
     assert_eq!(value.get(), 7);
     let mut unit = core::mem::MaybeUninit::uninit();
     // SAFETY: the outer call returned and released the same exclusive gate.
-    assert_eq!(unsafe { ((*view.vtable).base.serialize_u8)(view.object, 11, unit.as_mut_ptr()) }, NC_OK);
-    // SAFETY: native success initialized the tagged unit result.
+    unsafe { ((*view.vtable).base.serialize_u8)(view.object, 11, unit.as_mut_ptr()) };
+    // SAFETY: the call initialized the tagged unit result.
     assert_eq!(unsafe { unit.assume_init().take() }, Ok(0));
     assert_eq!(value.get(), 11);
 }

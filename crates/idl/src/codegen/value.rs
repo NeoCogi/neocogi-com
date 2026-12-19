@@ -57,7 +57,6 @@ pub(crate) fn expand(
     let mut decode_prechecked = Vec::new();
     let mut validate_prechecked = Vec::new();
     let mut fixed_costs = Vec::new();
-    let mut maximum_costs = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let case_cost = names.fresh("__NC_CASE_COST");
         let case_wire = if is_enum {
@@ -112,11 +111,11 @@ pub(crate) fn expand(
                 }?
             });
             encoding_fixed.push(quote! {
-                // SAFETY: the enclosing resource preflight includes this active child.
+                // SAFETY: the enclosing proof includes this active child.
                 let (#raw, #stored) = unsafe { <#ty as #nc::ComValue>::encode_prechecked(#field_value) }?;
             });
             decoding_fixed.push(quote! {
-                // SAFETY: the selected field is initialized, its resource requirements were checked,
+                // SAFETY: the selected field is initialized, it supports prechecked decoding,
                 // and this converter still validates every restricted raw value.
                 unsafe { <#ty as #nc::ComValue>::decode_prechecked(&#raw_record.#member) }?
             });
@@ -147,7 +146,6 @@ pub(crate) fn expand(
         // counted here; dynamic children receive the shared budget individually.
         let known_cost = quote! { #nc::ValueCost::known_fields(&[#(<#field_types as #nc::ComValue>::FIXED_COST),*]) };
         fixed_costs.push(quote! { #nc::ValueCost::aggregate(&[#(<#field_types as #nc::ComValue>::FIXED_COST),*]) });
-        maximum_costs.push(quote! { #nc::ValueCost::aggregate(&[#(<#field_types as #nc::ComValue>::MAX_COST),*]) });
         if copied_tag.is_some() && !raw_fields.is_empty() {
             // repr(C, R) places one C record per populated alternative in a
             // union. Stable Rust cannot address enum fields via offset_of!.
@@ -294,7 +292,7 @@ pub(crate) fn expand(
     } else {
         quote! { #(#decode)* }
     };
-    // Both prepaid paths must reject an unknown tag before any payload read.
+    // Both inline paths must reject an unknown tag before any payload read.
     let checked_body = |arms: &[TokenStream]| {
         if is_enum {
             quote! { match #match_tag { #(#arms),*, _ => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG) } }
@@ -308,11 +306,19 @@ pub(crate) fn expand(
     } else {
         fixed_costs[0].clone()
     };
-    let maximum_cost = if is_enum {
-        quote! { #nc::ValueCost::maximum(&[#(#maximum_costs),*]) }
-    } else {
-        maximum_costs[0].clone()
-    };
+    // Every inline child is statically checked below. A fallible custom
+    // field remains fallible even inside an otherwise copied alternative.
+    let inline_capability = inline.then(|| {
+        let fields = cases.iter().flat_map(|case| case.fields.iter().map(|field| &field.ty));
+        quote! {
+            const INLINE: ::core::primitive::bool = true;
+            const INFALLIBLE_INLINE: ::core::primitive::bool = {
+                let mut #valid = true;
+                #(#valid = #valid && <#fields as #nc::ComValue>::INFALLIBLE_INLINE;)*
+                #valid
+            };
+        }
+    });
     let borrow_wire = if copied_tag.is_some() {
         // Both views use the same ordinal order and integer tag. Matching
         // populated cases imply the same union alignment. An empty case has
@@ -388,7 +394,7 @@ pub(crate) fn expand(
             // SAFETY: each field is inline and validated through the same
             // active case and child codec as decoding.
             unsafe impl #nc::ComInlineValue for #name {
-                /// Checks a prepaid output element in place, visiting only active fields.
+                /// Checks an inline output element in place, visiting only active fields.
                 unsafe fn validate_prechecked(#wire_input: &<Self as #nc::ComValue>::AbiRepr) -> ::core::result::Result<(), #nc::NcStatus> {
                     #validation
                 }
@@ -400,7 +406,15 @@ pub(crate) fn expand(
         let check = names.fresh("__nc_require_inline");
         let fields = names.fresh("__nc_inline_fields");
         let parameter = names.fresh("__NcInline");
-        quote! { const _: () = { fn #check<#parameter: #nc::ComInlineValue>() {} fn #fields() { #(#check::<#types>();)* } }; }
+        quote! {
+            const _: () = {
+                const fn #check<#parameter: #nc::ComInlineValue>() {
+                    ::core::assert!(<#parameter as #nc::ComValue>::INLINE, "a copied ABI field needs an allocation-free inline codec");
+                }
+                const fn #fields() { #(#check::<#types>();)* }
+                #fields();
+            };
+        }
     });
     let binding_imports = names.binding_imports();
     quote! {
@@ -414,11 +428,11 @@ pub(crate) fn expand(
         unsafe impl #nc::ComValue for #name {
             #borrow_wire
             const FIXED_COST: ::core::option::Option<#nc::ValueCost> = #fixed_cost;
-            const MAX_COST: ::core::option::Option<#nc::ValueCost> = #maximum_cost;
+            #inline_capability
             type AbiRepr = #wire_name;
             type KeepAlive = #storage_type;
             /// Retains the storage required by every recursively converted child.
-            /// Keep the budgeted traversal shared; isolated small copies use prechecked conversion.
+            /// A bounded traversal shares accounting across all active fields.
             #[inline(never)]
             fn encode_value(&self, #budget: &mut #nc::ValueBudget) -> ::core::result::Result<(<Self as #nc::ComValue>::AbiRepr, <Self as #nc::ComValue>::KeepAlive), #nc::NcStatus> {
                 match <Self as #nc::ComValue>::FIXED_COST {
@@ -431,7 +445,7 @@ pub(crate) fn expand(
                 }
             }
             /// Selects the valid alternative before decoding any application field.
-            /// A shared traversal avoids duplicating its budget handling into every buffer adapter.
+            /// A bounded traversal charges only the active fields.
             #[inline(never)]
             unsafe fn decode_value(#wire_input: &<Self as #nc::ComValue>::AbiRepr, #budget: &mut #nc::ValueBudget) -> ::core::result::Result<Self, #nc::NcStatus> {
                 match <Self as #nc::ComValue>::FIXED_COST {
@@ -443,13 +457,13 @@ pub(crate) fn expand(
                     ::core::option::Option::None => { #decode_body },
                 }
             }
-            /// Converts fields through their same validators after the resource preflight.
+            /// Converts inline or exactly accounted fields with the same validators.
             #[inline]
             unsafe fn encode_prechecked(&self) -> ::core::result::Result<(<Self as #nc::ComValue>::AbiRepr, <Self as #nc::ComValue>::KeepAlive), #nc::NcStatus> {
                 #direct_encode
                 match #encode_source { #(#encode_prechecked),* }
             }
-            /// Checks tags and every field after the whole conversion was proved to fit.
+            /// Checks tags and selected fields for inline or exactly accounted conversions.
             #[inline]
             unsafe fn decode_prechecked(#wire_input: &<Self as #nc::ComValue>::AbiRepr) -> ::core::result::Result<Self, #nc::NcStatus> {
                 #direct_decode

@@ -180,17 +180,17 @@ theorem returned_input_leaves_locals (keep : Wire.PresentPair → Bool)
   change settled.stored.count box = 0 ∧ settled.dropped.count box = 0
   omega
 
-/-- On native success the generated caller takes the returned argument and
+/-- On declared success the generated caller takes the returned argument and
 holds it through validation of the entire output group. -/
 def MovedBoxes.completeReturn (settled : MovedBoxes) (buffers : List Output.Prefix) : Option Output.Completion :=
-  settled.returned.map fun box => Output.complete (Wire.completeNativeOwner .boxed 0 (fun () => box)) buffers
+  settled.returned.map fun box => Output.complete (Wire.completeNativeOwner .boxed (fun () => box)) buffers
 
 theorem returned_input_published (keep : Wire.PresentPair → Bool)
     (valid : ∀ buffer ∈ buffers, Output.Prefix.Valid buffer) :
     (settleMoved keep (.returnInput earlier box later)).completeReturn buffers =
       some (.success (some (.owned (.boxed box))) (buffers.map Output.Prefix.written)) := by
-  exact congrArg some (Output.complete_native_owner_success (slot := .boxed) (status := 0)
-    (read := fun () => box) rfl rfl valid)
+  exact congrArg some (Output.complete_native_owner_success (slot := .boxed)
+    (read := fun () => box) rfl valid)
 
 /-- On the first invalid companion buffer the original box is the single
 cleanup obligation in the caller. The implementation has already moved it. -/
@@ -199,8 +199,8 @@ theorem returned_input_released_on_buffer_error (keep : Wire.PresentPair → Boo
     (failed : Output.checkPrefix bad = .error error) :
     (settleMoved keep (.returnInput earlier box later)).completeReturn (previous ++ bad :: following) =
       some (.failure error (some (.boxed box))) := by
-  exact congrArg some (Output.complete_native_owner_first_error (slot := .boxed) (status := 0)
-    (read := fun () => box) rfl rfl valid failed following)
+  exact congrArg some (Output.complete_native_owner_first_error (slot := .boxed)
+    (read := fun () => box) rfl valid failed following)
 
 example :
     let left : Wire.PresentPair := ⟨7, 19⟩
@@ -230,7 +230,7 @@ fn discard_ancestor() {
 
 The generated bindings are checked by
 [`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L135).
-Its active-borrow case moves the box into the status-only `store` call before
+Its active-borrow case moves the box into the unit `store` call before
 the borrow's last use:
 
 ```rust,compile_fail
@@ -302,10 +302,10 @@ let shared: ComBox<CombinedAbi> = ComBox::new(Implementation {
 {
     let borrow = shared.as_com_ref();
     let view: &LocalWrapper = &*borrow;
-    assert_eq!(view.value(), Ok(42));
+    assert_eq!(view.value(), 42);
 }
 let local: ComBox<LocalAbi> = shared.upcast();
-assert_eq!(local.value(), Ok(42));
+assert_eq!(local.value(), 42);
 // local.query::<CombinedAbi>(); // E0277: Local cannot supply Shared.
 ```
 

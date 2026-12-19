@@ -154,10 +154,12 @@ exact borrowed pair. Rust's `Option` layout stays internal to Rust.
 For generated methods the caller supplies a live receiver, writable and
 properly aligned result/count storage where declared, and an actual callback
 for a scoped getter. These pointers and any writable buffers respect Rust's
-aliasing rules. Results may start uninitialized. Implementations write through raw
-pointers before callers read successful outputs. Empty buffer data may be null.
-Count/capacity limits, checked copied values, guard failures and status remain
-observable in typed calls.
+aliasing rules. Result and count slots may start uninitialized.
+The caller grants exclusive aligned storage disjoint from each other and
+all inputs. Empty buffer data may be null. On ordinary return the provider
+has initialized every declared result and count. It never reads their old
+contents. For an error only the active error arm is initialized and all
+output counts are zero.
 
 A generated ordinary method borrow carries an existing typed `ComRaw<I>` pair. Its producer
 supplies the exact view and the lifetime and access declared by the slot.
@@ -171,7 +173,7 @@ initialized words before reading either pointee.
 | Unknown borrowed enum tag | `NC_E_INVALID_TAG` | Reads no union payload. |
 | Checked raw import with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
 | Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's borrow or custody rule. |
-| Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
+| Negative factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
 
 Presence establishes the shape of the two words. The slot producer supplies
 live storage, a readable table, signed permissions, and any ownership credit
@@ -219,8 +221,8 @@ C payload. If any case borrows from the receiver, the result lifetime is
 bound to the receiver across all cases. A single `ComArc<I>` tuple field in an owning
 case transfers a strong credit. Unit and copied cases transfer no credit.
 Validate the tag before reading the union and take custody of a valid owner
-before checking companion output buffers. On a negative call status, the caller
-leaves the entire output unread.
+before checking companion output buffers. An ordinary declared error initializes its
+own active payload and transfers no success owner.
 
 A bound factory transfers one exact shared owner on any nonnegative status.
 The stock host forwards that status and owner directly. Binding checks the
@@ -257,14 +259,14 @@ transfer no ownership. An ordinary result can also transfer one strong
 | Direction | Native slot | Lifetime |
 | --- | --- | --- |
 | Input | Enum passed by value | For the call |
-| Ordinary result | Pointer to enum written on success | Tied to the receiver |
+| Ordinary result | Pointer to enum written on return | Tied to the receiver |
 | Scoped result | Opaque context and `void (*callback)(void *context, EnumWire value)` | For the callback |
 
 The interface signature covers the selected enum declaration and direction.
 Each selected borrowed interface has its own signed threading permission. In `ComOption<&I>`, ordinal zero selects
 `None` and ordinal one selects the borrowed pair in `Some`. In
-`ComResult<&I, Status>`, either variant is a successful delivery. The native
-return status independently reports whether the call succeeded.
+`ComResult<&I, Status>`, either variant is a successful delivery. Only scoped delivery has a
+separate native return status.
 
 A scoped implementation keeps the owner or field guard live through one
 synchronous ABI callback on the calling thread. Native success delivers the
@@ -279,35 +281,92 @@ using it must join before it returns. Neither callback may unwind across the ABI
 
 ### Explicit method results
 
-Every native method returns `NcStatus`. A negative status leaves the result
-unread. On native success, the declared method return determines the wire
-and the Rust API on both sides.
+An ordinary generated NCIDL method returns **void**. For a non-unit
+declaration append exactly one pointer to its complete wire representation
+after all parameters. The receiver stays an opaque mutable pointer. Signed
+access and a live grant determine whether the method can mutate the target.
 
-| NCIDL output | Rust output | Ordinary native result |
+| NCIDL output | Ordinary native destination | Meaning on return |
 | --- | --- | --- |
-| Omitted or `()` | `()` | No output pointer |
-| `T` | The corresponding Rust type | One writable slot for the declared wire |
-| `ComResult<T, Status>` | `ComResult<T, NcStatus>` | One writable `NcMethodResult<W>` where `W` is the success wire |
-| `ComResult<(), Status>` | `ComResult<(), NcStatus>` | One writable `NcMethodResult<u8>` with zero for successful unit |
+| Omitted or `()` | None | Completed call |
+| `T`, including a fixed array | `*mut W` | One complete value in declaration order |
+| `Status` | `*mut NcStatus` | The declared data, including negative values |
+| Option or other enum | `*mut EnumWire` | Tag and exactly the selected case |
+| Bundled `ComResult<T, Status>` | `*mut ValueResult<W, NcStatus>` | Either Ok or Err, even when T is unit |
+| Borrow or owner | `*mut W` | Declared exact view with its lifetime or transferred credit |
 
-`NcMethodResult<W>` is a C record with an `int64_t` tag followed by a union
-of the success wire (tag 0) and `NcStatus` (tag 1). The union uses native C
-alignment. For a shared owner, the success wire is an `NcRawSharedOwner`.
-For a direct borrow it is the declared object/table pair. Scoped delivery passes
-the record by value to the native callback. The caller checks the tag before
-accessing the payload. Unknown tags produce `NC_E_INVALID_TAG`.
+`W` denotes the wire for this position. For example, the slot for
+`fn get(&self) -> [CountAtom; 100000];` takes a pointer to a single fixed
+array wire. There is no length argument or partial write. A fixed array
+on a live wire must have positive length, including inside a tagged success
+or a nested field. The compiler reports `EIDL101` for an empty fixed array
+in these positions. Stored-only arrays can be empty. A variable-length
+slice can have zero elements.
 
-The generated provider delivers either declared variant with `NC_OK`. Only
-`Ok` transfers a success value and publishes output counts. An `Err` payload
-is preserved even when it equals `NC_OK` or is positive. The generated caller
-also maps preparation, native dispatch and completion failures to
-`ComResult::Err`. Rust callers consequently cannot distinguish those failures
-from the same application error by status alone.
+The following Rust example isolates one scalar slot from its table.
 
-Plain methods promise success. If a failure prevents delivery, the generated
-Rust caller panics at the call site. A provider must handle its own writer
-errors or declare a recoverable result. A panic must never unwind across native
-code. Borrowed results require a method without writable output buffers.
+```rust
+use core::{ffi::c_void, mem::MaybeUninit};
+
+unsafe extern "C" fn get_count(this: *mut c_void, ret: *mut u32) {
+    // SAFETY: this example pairs a live u32 receiver with a fresh destination.
+    unsafe { ret.write(*this.cast::<u32>()) }
+}
+
+let mut count = 42u32;
+let this = core::ptr::from_mut(&mut count).cast();
+let mut ret = MaybeUninit::<u32>::uninit();
+// SAFETY: the two slots are disjoint. Normal return initializes ret.
+let value = unsafe {
+    get_count(this, ret.as_mut_ptr());
+    ret.assume_init()
+};
+assert_eq!(value, 42);
+```
+
+The wire is caller-owned. A handwritten provider must initialize the active
+storage before returning. Reading an unwritten result is invalid and cannot
+be detected in general. Ignore padding and inactive payloads. Large values
+can still require stack space and Rust moves inside either module.
+
+`ValueResult<W, E>` has an `int64_t` tag followed by a C-aligned union.
+Tag 0 selects W and tag 1 selects E. Unit success stores a zero byte.
+The Rust carrier uses `ManuallyDrop` arms, has no destructor and is Copy
+only for two Copy arms. Inspect the tag first. An unknown tag at a checked
+boundary yields `NC_E_INVALID_TAG`. Borrow large copied payloads in place.
+Take a transferred arm once. A shared owner in an explicit success uses
+`NcRawSharedOwner`. Stored borrowed handles have separate acquisition rules.
+
+Only the **outer bundled** `ComResult<T, Status>`, identified by binding
+after substitution, declares recoverable failure. The implementation and
+caller see `ComResult<T, NcStatus>`. Preserve a declared Err verbatim, even
+zero or a positive status. An adapter failure produces Err and maps a
+nonnegative internal error to `NC_E_INVALID_ARG`. A nested result, a local
+look-alike or a result with another error type is ordinary data. Its cases
+all permit output publication.
+
+- Before dispatch, prepare all inputs and writable storage. On local failure
+  the caller drops any moved owners. After dispatch the provider owns all
+  moved boxes, including on early rejection. Body side effects stand.
+- On an ordinary fallible call, input rejection, guard refusal and encoding
+  failure must initialize Err before returning. Keep all counts zero.
+  Stack-backed serialization and persistence methods follow this rule,
+  including inherited methods. A busy gate writes `Err(NC_E_BUSY)`.
+- A plain implementation must deliver for every valid call. Custom receiver
+  hooks must admit valid borrows for *every* such slot, including inherited
+  slots. Keep actual access checks. A detected provider breach, including
+  an out-of-domain result, terminates without returning. Never unwind across
+  native code or invent a default. Declare a fallible method when refusal is
+  part of the implementation's behavior.
+- A checked caller rejects invalid preparation before dispatch or invalid
+  completion after return. Drop acquired owners and discard all pending
+  prefixes before reporting a local Err or panicking at a plain Rust call.
+  An ordinary borrowed result cannot accompany writable output buffers.
+
+Only `#[scoped]` methods use the synchronous callback and native status
+above. Their callback receives the same declared wire by value. Factory,
+descriptor, lifecycle, runtime service and fixed byte/string entry points
+retain their own documented protocols.
 
 Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
@@ -383,9 +442,9 @@ retaining. Clone and drop change the common header's strong count once.
 Both borrows leave the count unchanged. A `ComMut` can be moved or reborrowed
 for shared access.
 
-A plain unit method uses a status-only slot. A scoped getter uses a synchronous
-callback. Other successful results use an ordinary result slot. A negative
-`NcStatus` leaves that slot unwritten and the caller must leave it unread.
+An ordinary unit method takes no result pointer and returns void.
+A scoped getter uses a synchronous callback. Every other ordinary method
+initializes its result slot before returning.
 Writable buffer arguments can already contain modified bytes on failure. Their
 publication rules are described under [Raw output parameter](#raw-output-parameter).
 Panics must not cross an `extern "C"` boundary.
@@ -659,7 +718,7 @@ fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> ComResult<(), NcSt
 
 The caller prepares every argument before moving any box. At dispatch each
 box becomes an owning parameter in the implementation thunk. An early error in
-a copied value, a resource budget, or a receiver guard drops every local box
+a copied value, a slice conversion, or a receiver guard drops every local box
 still held by that thunk. A stored or forwarded box carries the sender's
 exact table, including alternate tables. The table and its code must stay
 live through all uses of the box and its borrows. The typed call performs no
@@ -673,7 +732,7 @@ on a moved owner before dispatch. This includes a receiver borrow derived from
 an owner being moved. Safe Rust enforces these obligations at generated calls.
 
 Once it has the box, the implementation may drop, store, forward, or return the box through
-a declared owned output. Status describes the operation. An owner stored before
+a declared owned output. An owner stored before
 an error stays stored, and an implementation-local owner drops when its scope ends.
 A caller that needs continued access can keep the owner and pass a borrow or
 an application handle with its own lifetime contract. The method return type determines which successful output is initialized. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
@@ -746,7 +805,7 @@ This core-owned intrinsic differs from U8 and Void. Its checked wire is one byte
 valid only as zero; its native Rust layout is zero-sized and grants no direct
 wire borrowing. Arrays include this element identity even at length zero.
 Unit inside a named value or an explicit method result has output storage.
-A plain unit method has only a call status. Canonical IDL Unit tags, closed-type identity encoding and structural
+A plain unit method returns void without a destination. Canonical IDL Unit tags, closed-type identity encoding and structural
 Unit metadata retain their existing encodings.
 
 IDL supports public `struct`, `enum`, `bitenum` and ordinary `interface`
@@ -794,11 +853,22 @@ Explicit raw imports and by-value arguments retain checked conversion.
 The extent must fit in a Rust slice. Length zero
 permits a null element pointer and preserves the logical offset.
 
-One shared conversion budget bounds temporary/acquired storage to 8 MiB,
-one million visited values and depth 64. Allocation is fallible. Direct borrows
-use no conversion storage or per-element conversion work. Operation-specific
-bounds still apply. Inline cycles fail resolution; sequence indirection permits
-finite recursive values. See the
+Matched inline arguments, results, scoped payloads and buffer elements
+have no SDK byte, element or depth ceiling. `ComValue::INLINE` promises
+allocation-free, checked encoding and decoding independent of local limits.
+Plain copied slots additionally require `INFALLIBLE_INLINE` for valid data.
+These capabilities are distinct from direct layout compatibility. A plain
+readable slice requires direct borrowing on both sides. A converted readable
+slice requires a bundled status result so either side can report allocation
+failure. All paths retain representability, lifetime and domain obligations.
+
+`NcValueRef::new` and `to_owned` use the inline proof when available,
+including on forwarded references. Preparing or acquiring indirect values
+can allocate, retain credits and use local limits. The explicit
+`new_with_budget` and `to_owned_with_budget` operations share the selected
+budget across the entire value. Passing a live prepared reference never
+implicitly acquires its tree. Parsing, serialization and persistence keep
+separate policies. See the
 [recursive-value contract](contracts/RECURSIVE_VALUE_CONTRACT.md).
 
 Built-in data interfaces exercise shared ownership and checked native calls:
@@ -867,11 +937,10 @@ to handwritten tables too. A matching signature identifies the contract.
 Supplying invalid elements can cause undefined behavior in a typed caller.
 Padding, inactive payloads, and the tail are never inspected.
 On error no prefix is published. Raw bytes may have been modified and must be
-ignored. An entered thunk initializes `written` to zero when it checks the buffer.
-An earlier rejection can occur before that initialization. The caller uses
-the count as a published prefix only after native success and, for a fallible
-method, the `Ok` tag. Pointer checks cannot prove arbitrary
-memory validity.
+ignored. Before any fallible preparation an entered provider zeroes each
+count slot. Accumulate private counts and write them only after encoding
+a complete publishable result. The caller ignores all counts on declared
+Err. Pointer checks cannot prove arbitrary memory validity.
 
 ## Typed views and ordering
 
@@ -892,13 +961,15 @@ Matching layouts use one reusable allocation or caller-provided
 conversion retains separate native and wire capacity locally. The writer,
 Rust containers and allocator ownership stay local to each side of the call.
 
-Each output is checked and all needed caller capacity is reserved before any
-owning argument is transferred. Implementation thunks settle boxed inputs on entry,
-then validate the writable storage and output shapes before invoking the
-implementation. Restricted and converted outputs prepay the whole
-capacity's finite maximum byte/value/depth cost. Converted copied inputs and copied scalar or
-aggregate returns use ordinary actual-value accounting. Prepared buffer completion uses
-reserved storage and the prepaid conversion budget.
+Plain Rust methods consume `PreparedOutput<'_, T>`. Call `output.prepare()?`
+to check the extent and reserve storage first, including for caller slots.
+Fallible methods accept `NcOutput` and prepare it internally. Forwarding
+an untouched writer reuses the original reservation. Validate counts,
+multiplication, alignment and single-allocation extents for each region
+actually used. A writer needs only a representable wire extent.
+Finish preparation before transferring owning arguments. Completion
+uses reserved capacity and allocation-free inline codecs. There is no
+worst-case conversion charge for unused capacity.
 
 Thunks publish counts only after implementation success and result encoding.
 Generated callers acquire the declared result, then each buffer, then publish
@@ -1803,7 +1874,12 @@ See the [native guide](guides/COM_NATIVE.md).
 
 The Rust compiler versions on the two sides can be selected independently.
 The interoperability contract requires a matching target C ABI, native ABI
-version, and exact generated signatures from the same SDK revision. The fixed
+version, and exact generated signatures and wire obligations. Different
+SDK policies must accept the same representable matched inline data.
+During ABI v4 WIP rebuild every participant from the same revision after
+each change. Ordinary and scoped signature modes changed together.
+Reject stale digests before dispatch. The readable version header alone
+cannot distinguish every incompatible WIP bootstrap table. The fixed
 header identifies the record before version validation. Only the documented C
 calling conventions and layouts cross the boundary. Allocation and cleanup stay
 with the allocating module.
@@ -1946,6 +2022,17 @@ and failed promotion after final object release. All assertions execute in
 release/abort builds. Normal completion crosses calls in both directions; panic
 settings are build policies, not permission to unwind over a COM call.
 
+Both compiler directions also run a separate
+[SDK limits fixture](../tests/com/integration-tests/fixtures/sdk-limits/schemas/probe.ncidl).
+The stable build uses a disposable SDK copy with its default acquisition
+count reduced to 64. The nightly build keeps the normal default. Each
+generates its own bindings. The relocated host acquires the plugin by
+exact interface identity and checks scalar, plain and tagged fixed-array
+returns, a copied enum, direct buffers and converted buffers. Only a
+deliberate local copy of a dynamic record fails on the limited side. A
+prepared reference crosses either way. Each report records which side
+observed the smaller limit and the number of provider body entries.
+
 Native C layout and malformed copied/nested boolean values are separate explicit
 checks in `linked`, as are the runtime-free unique-owner and weak-lifetime test
 targets. The relocated sample establishes cross-plugin authority; the final fixture
@@ -1974,16 +2061,16 @@ during Cargo's ancestor search, even when the interpreter cache is empty.
 `cargo xtask compatibility --suite safety` requires nightly with `miri` and
 `rust-src` installed. It discovers and interprets the COM core, runtime,
 and facade library tests, plus current `implementation_state`, `com_main`, `borrowed_values`, `interface_wrappers`,
-`checked_values`, `array_construction`, `output_buffers`, `output_completion`, `exclusive_com` and
-`weak_com` targets.
-Four explicit large-buffer stress cases remain native-only: the two checked-value
-budget traversals and the output-completion maximum-variant/implementation-publication
-stress tests. Their exact names live in the driver. They run in linked, ASan and
-TSan suites. The handle-method inventory audit also runs natively: its `syn`
-parsing of Rust source checks compiler naming policy, not COM memory operations.
-Miri omits that parser workload and runs all remaining cases, including allocation
-injection, preserved owners and excessive output counts. Each run records its actual
-discovery/execution counts; historical counts are not an acceptance threshold.
+`checked_values`, `foundation_values`, `array_construction`, `output_buffers`,
+`output_completion`, `exclusive_com` and `weak_com` targets.
+The interpreter uses smaller inputs for large buffer traversals. The
+linked, ASan and TSan suites retain the full sizes. Miri exercises
+allocation denial on both sides of a box transfer, prepared output
+forwarding, invalid active fields and excessive counts. Its only explicit
+test-name exclusion is the handle-method inventory audit, which parses
+repository sources outside Miri's isolation. Native tests retain that
+audit and the separate stack watchdog. The safety report records the
+selected targets and required successful executions.
 Final runtime test executables explicitly select their implementation because Miri interprets pure Rust and
 cannot load native plugins.
 That is a different check from executing the real shared-library boundary.

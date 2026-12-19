@@ -1,14 +1,13 @@
 //! Compile-time value counts and nesting depths for allocation-free conversions.
 //!
-//! None means the codec must account dynamically. Costs never imply that raw
+//! None requires traversal in a bounded conversion. Costs never imply that raw
 //! contents are valid: the same boolean/tag/field validators still run afterward.
 
-/// Logical value count and maximum nesting depth for a conversion proof.
-/// `aggregate`, `alternatives`, and `array` preserve exact input counts;
-/// `maximum` instead constructs an upper bound covering any enum alternative.
+/// Exact logical value count and maximum depth for a bounded traversal.
+/// This estimate never governs acceptance of standalone inline values.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ValueCost {
-    /// Exact count or upper bound, including the root and its active descendants.
+    /// Exact count, including the root and its active descendants.
     pub(crate) values: usize,
     /// Longest root-to-leaf path, including this subtree's root.
     pub(crate) depth: usize,
@@ -93,35 +92,9 @@ impl ValueCost {
         Some(first)
     }
 
-    /// Bounds any one enum alternative without counting inactive alternatives.
-    ///
-    /// Unlike `alternatives`, the result is an upper bound, not an exact count.
-    /// A fresh conversion may skip bookkeeping only if this complete bound fits;
-    /// otherwise it must account for the actual selected fields normally.
-    pub const fn maximum(cases: &[Option<Self>]) -> Option<Self> {
-        if cases.is_empty() {
-            return None;
-        }
-        let mut result = Self::SCALAR;
-        let mut index = 0;
-        while index < cases.len() {
-            let cost = match cases[index] {
-                Some(cost) => cost,
-                None => return None,
-            };
-            if cost.values > result.values {
-                result.values = cost.values;
-            }
-            if cost.depth > result.depth {
-                result.depth = cost.depth;
-            }
-            index += 1;
-        }
-        Some(result)
-    }
-
     /// Scales a fixed element cost without adding a container root or depth level.
-    /// Buffer conversion has no aggregate root; owned sequences charge theirs separately.
+    /// The enclosing sequence charges its own root separately.
+    #[cfg(feature = "alloc")]
     pub(crate) fn elements(self, len: usize) -> Option<Self> {
         Some(Self {
             values: self.values.checked_mul(len)?,

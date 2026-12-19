@@ -40,7 +40,9 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         _ => quote! { #incoming.__nc_decode() },
     };
     let delivery = if method.fallible {
-        quote! { #incoming.take().and_then(|#incoming| #decode) }
+        // A delivered Err bypasses conversion. Only a rejected success
+        // proposal is an adapter failure requiring normalization.
+        quote! { #incoming.take().and_then(|#incoming| (#decode).map_err(#nc::NcStatus::normalize_error)) }
     } else {
         decode
     };
@@ -77,7 +79,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         .args
         .iter()
         .filter(|arg| matches!(arg.kind, super::AbiArgKind::ComBox))
-        .flat_map(|arg| crate::codegen::method_docs::safe_arg_docs(arg, nc));
+        .flat_map(|arg| crate::codegen::method_docs::safe_arg_docs(arg, nc, method.fallible));
     let checked = quote! {
         #(#preparation)*
         let #pair = #source.as_raw();

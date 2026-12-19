@@ -58,6 +58,25 @@ See [component design](../architecture/COM_DESIGN.md) for ownership and historic
 and the [plain-Cargo sample](../../examples/com-plugin/README.md) for dynamic and
 monolithic builds.
 
+## NCIDL attributes
+
+| Attribute | Where | Effect |
+| --- | --- | --- |
+| `/// text` or `#[doc = "text"]` | Declarations, methods, named fields, enum variants and bit flags | Keeps documentation with its item in generated bindings. Does not change identity. |
+| `#[id("9be73186-f123-47bc-8140-4a57825eeb21")]` | Struct, enum, bitenum or interface declaration | Overrides the name-derived GUID. The exact ABI signature is still checked. |
+| `#[persistence(default)]` | Struct | Keeps the Rust `Default` value for absent fields. JSON can omit any named field. NCB can omit only a trailing suffix. Present fields must be valid. |
+| `#[dense]` | Fieldless enum with unsigned representation | Requires consecutive discriminants starting at zero and generates `COUNT` and `ALL`. |
+| `#[names(snake_case)]` | Dense enum | Also generates `NAMES` and `canonical_name()`. Labels need not be unique. |
+| `#[scoped]` | Method with a direct or tagged interface borrow | Delivers through a synchronous callback so an implementation can keep a temporary guard alive during use. Supports a declared status result. |
+
+The parser still accepts `#[version(N)]` and `#[id(N, "UUID")]` on
+declarations. Both emit `WIDL001` and ignore the number. Keep just the UUID
+for an explicit ID. Thread guarantees use `builtins::Send` and
+`builtins::Sync` bounds. `#[threading]` is rejected. Rust implementation
+macros such as `#[com_object]` and `#[plugin]` belong in Rust files.
+See [method results](#interface-borrows-and-method-results) for an example
+with a callback and [the source grammar](#source-language) for enum examples.
+
 ## Generated source provenance
 
 Cargo writes a `.rs.map` JSON sidecar beside each generated Rust file and inserts
@@ -371,10 +390,15 @@ The compiler recognizes the resolved declaration after substitution.
 Local enums, other error types and nested results keep their data semantics.
 `Result` and `Option` have no built-in meaning.
 
-For explicit status results the Rust caller maps preparation, dispatch and
-completion errors into the same `Err` variant. For a plain return these
-failures panic in the caller. If preparation prevents dispatch, moved inputs
-drop locally. A provider that needs to report a writer failure must declare it.
+An ordinary slot returns void and writes the complete declared result into
+one caller-owned destination. Omitted and plain unit results need no slot.
+The bundled status result includes application, preparation, admission and
+completion errors in the same `Err` variant. A plain caller can panic on
+a checked local error. A plain provider must deliver on every valid call,
+including through inherited slots. If it detects a breach, the native
+thunk terminates without unwinding. Declare recoverable refusal explicitly.
+Before dispatch the caller still owns moved inputs. After dispatch the
+provider owns them, including on an early error.
 See [explicit method results](../abi.md#explicit-method-results) for native
 tag and output publication rules.
 
@@ -420,11 +444,13 @@ can change read-only specializations too. Nominal interface IDs are unchanged.
 Interfaces have no implementation-role discriminator in their canonical encoding.
 The canonical signature covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
-A method mode byte signs plain ordinary (2), plain scoped (3), explicit
-status ordinary (4) or explicit status scoped (5) delivery. These modes
-supersede the implicit result encodings 0 and 1 during ABI v4 development.
-Open templates retain the authored type and use modes 2 and 3. Closed methods
-select their mode after substitution.
+A method mode byte signs plain ordinary (6), plain scoped (7), explicit
+status ordinary (8) or explicit status scoped (9) delivery. Modes 0 through
+5 are retired. Open templates retain their authored type and use modes 6
+and 7. Closed methods select their mode after substitution. The new modes
+sign both ordinary void return and the requirement to handle representable
+matched inline values independently of private conversion limits, including
+scoped payloads. An unchanged IID alone cannot establish compatibility.
 Local method metadata exposes `fallible` alongside the success return type.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
 Tag 32 signs an enum result whose active case can move one shared owner.
@@ -976,8 +1002,8 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 
 - Fixed-width integers, `f32`, `f64`, ABI-defined `bool`, and `Status` are
   value types. `Status` preserves a raw `NcStatus`, including extension codes.
-  A provider returns an application error in the tagged payload. A negative
-  native call status also produces `ComResult::Err` for a fallible method.
+  A plain negative status is data. The error tag of a declared status
+  result selects failure even for a zero or positive payload.
 - A bare record or enum parameter is copied only when its complete recursive
   shape has self-contained wires. Owning named values use `&Value`; implementations
   receive `NcValueRef` and explicitly acquire data to retain it.
@@ -991,16 +1017,24 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   is unsized and cannot occupy a stored field or copied slot.
 - `&[T]` is a read-only input slice. A matched native producer supplies valid
   elements of the declared ABI type. Equal layouts under the recursive proof
-  permit direct borrowing. Length zero permits a null pointer.
+  permit direct borrowing. Length zero permits a null pointer. Plain
+  methods require the direct borrowing proof on both sides. A slice
+  requiring conversion, such as `&[ComOption<()>]`, needs a bundled
+  `ComResult<…, Status>` so the provider can report allocation failure.
+  EIDL102 diagnoses known conversions after type substitution. Generated
+  assertions check the target layout and imported Rust bindings.
 - `&mut [T]` is fresh caller-owned output storage filled synchronously by the callee;
-  old contents are never input. Implementations receive `NcOutputWriter`, callers pass
-  `NcOutputBuffer::output`, and only the reported prefix is acquired. A real
+  old contents are never input. Implementations receive `NcOutputWriter`.
+  Fallible wrappers accept `NcOutput`. Plain wrappers consume a
+  `PreparedOutput` from `buffer.output(offset, capacity).prepare()?` or
+  `NcOutput::from_slots(offset, slots, count)?.prepare()?`. Only a
+  complete group of reported prefixes is published. A real
   transformation takes explicit readable input plus separate output. This does
   not grant mutable access to an object or retained collection. See
   [directional copied output](COM_OUTPUT_BUFFERS.md).
-- Every call returns `NcStatus` at the ABI. Methods returning plain unit have no
-  output slot. Scoped borrowed results use a synchronous callback.
-  Other results initialize an output slot on success.
+- Only scoped methods use a callback and native status. A successful
+  delivery runs that native callback once, even for a declared error.
+  Native refusal runs it zero times.
 - The bundled `neocogi.lang` `ComOption<T>` and `ComResult<T, E>` use the
   generic Rust types defined in Core. The bound declarations supply the closed
   nominal identities and local value metadata. At method roots,
@@ -1647,9 +1681,9 @@ the allocating module's vtable for that interface. For the native transfer rules
 [by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
 Methods may combine boxes with writable output slices and copied results.
-Callers prepare output buffer storage before dispatch. Restricted and converted outputs
-require a finite allocation-free element maximum and checked capacity. Copied
-returns use actual-value accounting. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
+Callers reserve output storage before dispatch. Check the actual extent of
+each region. Each copied output and return must support allocation-free
+inline conversion, including every possible active case. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
 
 The signed interface marker `I` supplies the threading requirements for
 `ComBox<I>`, `ComArc<I>`, `ComWeak<I>`, `ComRef<'a, I>` and `ComMut<'a, I>`.

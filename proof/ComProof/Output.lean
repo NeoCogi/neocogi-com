@@ -5,20 +5,20 @@ import ComProof.Wire
 
 This model starts after output preparation. Each buffer in parameter order
 describes its own valid, exclusively borrowed destination, including any count
-storage. On native success with a count that fits, the reported active prefix
+storage. On declared success with a count that fits, the reported active prefix
 is initialized. For a converted buffer or explicit raw import the codec
 supplies a checked outcome for each index in that prefix. Matched producers
 guarantee valid elements, so shared layouts need only the count bound. The model checks
 the group for this call and reports the counts or the first error and cleanup.
 
 The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
-result transfers. Successful status-only and decoded copied results supply
+result transfers. Plain unit and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
-before this group model. A negative native status or a delivered application error skips the group.
+before this group model. A delivered application error skips the group.
 Only a plain success or the success arm of an explicit status result can publish buffers.
 Borrowed and scoped returns require a method without writable outputs. The implementation contract
 initializes the exact required or present owner on success, and the absent tag
-for absent shared success. A negative status leaves the output unread. The model proves when the caller reads and settles that
+for absent shared success. A declared error leaves the success arm unread. The model proves when the caller reads and settles that
 owner. Rust and C tests check the actual storage and owner destruction.
 
 ## Rust correspondence
@@ -29,9 +29,8 @@ checks the reported count before any necessary conversion. The theorem
 `PreparedOutput::convert_output` checks explicit raw proposals. The proofs
 `checkPrefix_ok_iff` and `checkPrefix_agree` describe these checked prefixes.
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs)
-takes the success payload from `NcMethodResult<ComBox<IItemAbi>>` before
-acquiring the two buffers of a fallible boxed return. A failed native
-status skips the tagged record. A delivered `Err` skips both buffers.
+takes the success payload from `ValueResult<ComBox<IItemAbi>, NcStatus>` before
+acquiring the two buffers of a fallible boxed return. A delivered `Err` skips both buffers.
 The wrapper publishes both guards only after both acquisitions succeed,
 then returns `ComResult::Ok` with the transferred box.
 
@@ -193,52 +192,40 @@ theorem complete_first_buffer_error {result : Option Wire.Capability}
     complete (.accepted result) (earlier ++ bad :: later) = .failure error (ownerOf result) := by
   simp [complete, firstBufferError_append validEarlier badCheck later]
 
-/-- A negative native status skips the typed owner slot and every buffer. -/
-theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
-    (negative : status.toInt = .negSucc code) (read : Unit → slot.ResultWire) (prefixes : List Prefix) :
-    complete (Wire.completeNativeOwner slot status read) prefixes =
-      .failure (.result (.native (code + 1))) none := by
-  rw [Wire.typed_owner_error_ignores_output slot status negative]
-  rfl
-
 /-- A delivered application error preserves even a nonnegative payload,
 reads no success value and publishes no prefixes. -/
 theorem method_error_skips_buffers (status : Int32) (readOk : Unit → Wire.ResultCompletion)
     (prefixes : List Prefix) :
-    complete (Wire.completeMethodResult .success (fun () => 1) readOk (fun () => status)) prefixes =
+    complete (Wire.completeMethodResult 1 readOk (fun () => status)) prefixes =
       .failure (.result (.application status)) none := rfl
 
-/-- Tag zero selects shared-owner absence and still complete buffers. -/
-theorem complete_native_owner_absent (status : Int32)
-    (success : Wire.classifyNativeStatus status = .success) (readOwner : Unit → Wire.PresentPair) (prefixes : List Prefix) :
-    complete (Wire.completeTaggedShared status (fun () => 0) readOwner) prefixes =
-      complete (.accepted none) prefixes := by
-  rw [Wire.tagged_shared_absent status success]
+/-- Tag zero selects shared-owner absence and still completes buffers. -/
+theorem complete_native_owner_absent (readOwner : Unit → Wire.PresentPair) (prefixes : List Prefix) :
+    complete (Wire.completeTaggedShared 0 readOwner) prefixes =
+      complete (.accepted none) prefixes := rfl
 
 /-- The first failing buffer leaves the original typed owner as the exact
 cleanup obligation, for any declared owning slot. -/
-theorem complete_native_owner_first_error {slot : Wire.OwnerSlot} {status : Int32}
+theorem complete_native_owner_first_error {slot : Wire.OwnerSlot}
     {read : Unit → slot.ResultWire} {owner : slot.Payload}
-    (success : Wire.classifyNativeStatus status = .success)
     (selected : slot.select (read ()) = some owner)
     {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : checkPrefix bad = .error error) (later : List Prefix) :
-    complete (Wire.completeNativeOwner slot status read) (earlier ++ bad :: later) =
+    complete (Wire.completeNativeOwner slot read) (earlier ++ bad :: later) =
       .failure error (some (slot.token owner)) := by
-  rw [Wire.typed_owner_success_preserves_transfer success selected]
+  rw [Wire.typed_owner_success_preserves_transfer selected]
   exact complete_first_buffer_error validEarlier badCheck later
 
 /-- A present typed owner and valid companion buffers publish the exact
 owner and the checked prefix counts. -/
-theorem complete_native_owner_success {slot : Wire.OwnerSlot} {status : Int32}
+theorem complete_native_owner_success {slot : Wire.OwnerSlot}
     {read : Unit → slot.ResultWire} {owner : slot.Payload}
-    (success : Wire.classifyNativeStatus status = .success)
     (selected : slot.select (read ()) = some owner)
     (valid : ∀ buffer ∈ prefixes, buffer.Valid) :
-    complete (Wire.completeNativeOwner slot status read) prefixes =
+    complete (Wire.completeNativeOwner slot read) prefixes =
       .success (some (.owned (slot.token owner))) (prefixes.map Prefix.written) :=
-  complete_success_iff.mpr ⟨Wire.typed_owner_success_preserves_transfer success selected, valid, rfl⟩
+  complete_success_iff.mpr ⟨Wire.typed_owner_success_preserves_transfer selected, valid, rfl⟩
 
 /-- The transferred owner becomes the caller's result on success or the exact
     drop obligation on error. -/
@@ -272,7 +259,7 @@ In [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests
 the caller and implementation exchange distinct boxes. The implementation stores the input
 and returns the old box. It writes one value to each of two capacity-two
 outputs. The fixture's forwarding slot passes through the real thunk, then
-reports three elements for the boolean buffer after native success.
+reports three elements for the boolean buffer after a successful return.
 
 ```rust,ignore
 let mut words = [MaybeUninit::<u64>::uninit(); 2];
@@ -294,11 +281,11 @@ Before the count failure, the implementation supplied an exact boxed owner with 
 -/
 
 private def exchangeResult : Wire.ResultCompletion :=
-  Wire.completeNativeOwner .boxed 0 (fun () => ⟨11, 20⟩)
+  Wire.completeNativeOwner .boxed (fun () => ⟨11, 20⟩)
 
 private def shortPrefix : Prefix := .matched 2 1
 /-- A successful absent owner transfers no credit and completes both buffers. -/
-example : complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none))
+example : complete (Wire.completeNativeOwner (.shared true) (fun () => none))
     [shortPrefix, { shortPrefix with written := 2 }] = .success none [1, 2] := rfl
 
 private def excessiveCount : Prefix := .matched 2 3
@@ -320,7 +307,7 @@ A late count error settles that original credit and publishes no prefix.
 -/
 
 private def sharedReturn : Wire.ResultCompletion :=
-  Wire.completeNativeOwner (.shared false) 0 (fun () => ⟨11, 20⟩)
+  Wire.completeNativeOwner (.shared false) (fun () => ⟨11, 20⟩)
 
 example : complete sharedReturn [shortPrefix, shortPrefix] =
     .success (some (.owned (.shared ⟨11, 20⟩))) [1, 1] := rfl
@@ -329,11 +316,11 @@ example : complete sharedReturn [shortPrefix, excessiveCount] =
     .failure .countOutOfRange (some (.shared ⟨11, 20⟩)) := rfl
 
 example :
-    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix] =
+    complete (Wire.completeNativeOwner (.shared true) (fun () => none)) [shortPrefix] =
       .success none [1] := rfl
 
 example :
-    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix, excessiveCount] =
+    complete (Wire.completeNativeOwner (.shared true) (fun () => none)) [shortPrefix, excessiveCount] =
       .failure .countOutOfRange none := rfl
 
 /-!
@@ -347,7 +334,7 @@ even when the underlying allocation has already expired.
 -/
 
 private def weakReturn : Wire.ResultCompletion :=
-  Wire.completeNativeOwner .weakShared 0 (fun () => (41 : Nat))
+  Wire.completeNativeOwner .weakShared (fun () => (41 : Nat))
 
 example : complete weakReturn [shortPrefix] =
     .success (some (.owned (.weakShared 41))) [1] := rfl
@@ -388,8 +375,8 @@ example : forwardedCount (complete copiedSuccess [excessiveCount]) = 0 := rfl
 
 example :
     let innerCount := forwardedCount (complete copiedSuccess [shortPrefix])
-    let outerError : Wire.ResultCompletion := .rejected (.native 2) none
+    let outerError : Wire.ResultCompletion := .rejected (.application (-2)) none
     innerCount = 1 ∧ complete outerError [{ shortPrefix with written := innerCount }] =
-      .failure (.result (.native 2)) none := ⟨rfl, rfl⟩
+      .failure (.result (.application (-2))) none := ⟨rfl, rfl⟩
 
 end ComProof.Output

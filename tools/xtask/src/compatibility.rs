@@ -44,6 +44,7 @@ const RELEASE_TESTS: [&str; 3] = [
 pub(crate) const ABI_TESTS: &[(&str, &str)] = &[
     ("interface_wrappers", "shared_inherited_views_preserve_identity_and_lifecycle"),
     ("checked_values", "invalid_nested_bool_fails_copied_and_explicit_raw_imports"),
+    ("foundation_values", "converted_input_reservation_failure_settles_exactly_one_owner"),
     (
         "array_construction",
         "borrowed_array_acquisition_releases_every_failed_owner_and_retains_success",
@@ -568,6 +569,46 @@ fn clean(runner: &Runner, build: Build, target: &Path) -> Result<()> {
     )?;
     Ok(())
 }
+/// Build one half of the policy-skew test before cleaning this role's target.
+/// Both SDKs see the same NCIDL. Only the stable compiler gets a second
+/// disposable source tree with a smaller default count for local acquisitions.
+fn stage_sdk_limits(runner: &Runner, build: Build, kind: NativeOutput, native: &str, target: &Path, stage: &Path) -> Result<()> {
+    let stage_role = |source: &Runner| -> Result<()> {
+        let fixture = "tests/com/integration-tests/fixtures/sdk-limits/Cargo.toml";
+        let manifest = source.root.join(fixture);
+        let mut args = manifest_args(&source.root, "build", fixture);
+        let (name, file, destination) = match kind {
+            NativeOutput::Executable => {
+                args.extend(words(&["--bin", "sdk-limits-host", "--features", "host"]));
+                ("sdk-limits-host", "src/main.rs", format!("sdk-limits-host{}", std::env::consts::EXE_SUFFIX))
+            }
+            NativeOutput::Library => {
+                args.extend(words(&["--lib", "--features", "dynamic-plugin"]));
+                ("nc_sdk_limits", "src/lib.rs", library("nc_sdk_limits")?)
+            }
+        };
+        args.push("--message-format=json-render-diagnostics".into());
+        let messages = cargo(source, build, target, &args, native, None, &[])?;
+        let artifact = native_artifact(&messages, &manifest, name, Some(&manifest.with_file_name(file)), kind)?;
+        copy_artifact(&artifact, &stage.join(destination))
+    };
+    if build.toolchain != "stable" {
+        return stage_role(runner);
+    }
+    let (owner, limited) = sources(runner)?;
+    let result = (|| {
+        let path = limited.root.join("crates/core/src/value.rs");
+        let original = fs::read_to_string(&path)?;
+        let declaration = "MAX_VALUE_COUNT: usize = 1_000_000;";
+        if original.matches(declaration).count() != 1 {
+            return Err("could not isolate SDK acquisition count policy".into());
+        }
+        fs::write(path, original.replace(declaration, "MAX_VALUE_COUNT: usize = 64;"))?;
+        stage_role(&limited)
+    })();
+    crate::process::retire(owner, result)
+}
+
 /// Own independently built plugins and final host; publish success after cleanup.
 fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitizer>) -> Result<Value> {
     crate::process::progress(format_args!("{}\n", serde_json::to_string(&case)?));
@@ -595,6 +636,11 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
     let result = (|| {
         let stage = work.join("relocated");
         fs::create_dir(&stage)?;
+        let limits = work.join("sdk-limits");
+        let cross_compiler = case.host.toolchain != case.plugin.toolchain;
+        if cross_compiler {
+            fs::create_dir(&limits)?;
+        }
         let executable = format!("neocogi-example-com{}", std::env::consts::EXE_SUFFIX);
         let plugin = library("nc_example_com")?;
         let peer = library("nc_registry_peer")?;
@@ -648,6 +694,9 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
             let directory = runner.root.join(directory);
             let artifact = native_artifact(&messages, &directory.join("Cargo.toml"), name, Some(&directory.join(source)), kind)?;
             copy_artifact(&artifact, &stage.join(filename))?;
+            if cross_compiler && matches!(role, "host" | "plugin") {
+                stage_sdk_limits(runner, build, kind, native, &target, &limits)?;
+            }
             clean(runner, build, &target)?;
             if target.exists() {
                 return Err(format!("build target survived cleanup: {}", target.display()).into());
@@ -701,19 +750,28 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
             return Err("host did not report completion of behavioral checks".into());
         }
         groups.insert("independent_sample".into(), json!("passed"));
+        if cross_compiler {
+            // All native targets have been removed. The observation must show
+            // both real local policies and the full set of application entries.
+            runtime.root = limits.clone();
+            let host = limits.join(format!("sdk-limits-host{}", std::env::consts::EXE_SUFFIX));
+            let output = runtime.run(host, [limits.join(library("nc_sdk_limits")?)])?;
+            let expected = match case.host.toolchain {
+                "stable" => "caller=limited provider=default calls=8",
+                _ => "caller=default provider=limited calls=8",
+            };
+            if output.trim() != expected {
+                return Err(format!("SDK acquisition control expected {expected:?}, got {output:?}").into());
+            }
+            groups.insert("independent_sdk_limits".into(), json!(output.trim()));
+        }
         Ok(json!({"case": case, "compilers": versions, "sanitizer": sanitizer.map(Sanitizer::name), "groups": groups, "status": "passed"}))
     })();
     crate::process::retire(owner, result)
 }
 
-/// Native-only budget/source-policy cases remain in linked/sanitizer execution.
-const MIRI_SKIPS: &[&str] = &[
-    "buffer_count_includes_each_nested_record",
-    "buffers_count_selected_variants_without_charging_larger_alternatives",
-    "maximum_variant_cost_is_admitted_before_dispatch_on_both_sides",
-    "implementation_rejects_excessive_capacity_or_result_before_publishing_counts",
-    "method_names::tests::every_public_handle_receiver_is_reserved",
-];
+/// The source-policy check reads the repository outside Miri's isolation.
+const MIRI_SKIPS: &[&str] = &["method_names::tests::every_public_handle_receiver_is_reserved"];
 /// Interpret memory-access targets without native loading or diagnostic suppression.
 fn safety(runner: &Runner) -> Result<Value> {
     let compiler = runner.run("rustup", ["run", "nightly", "rustc", "-vV"])?;
@@ -784,6 +842,7 @@ fn safety(runner: &Runner) -> Result<Value> {
         for name in [
             "interface_wrappers",
             "checked_values",
+            "foundation_values",
             "array_construction",
             "output_buffers",
             "output_completion",
@@ -791,6 +850,9 @@ fn safety(runner: &Runner) -> Result<Value> {
             "weak_com",
         ] {
             let mut required = vec![abi_sentinel(name)];
+            if name == "foundation_values" {
+                required.push("prepared_converted_output_needs_no_allocation_during_plain_calls");
+            }
             if name == "exclusive_com" {
                 required.extend([
                     "thread_safe_owner_and_scoped_borrows_preserve_lifetime",

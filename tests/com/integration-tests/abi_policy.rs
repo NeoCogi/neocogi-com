@@ -22,8 +22,18 @@ mod external_fields {
     // External layout alone is insufficient; the adapter explicitly provides
     // the same checked conversion contract required of every other field.
     unsafe impl neocogi_com_sdk::ComValue for Pair {
+        const INFALLIBLE_INLINE: bool = true;
         type AbiRepr = <ContractPair as neocogi_com_sdk::ComValue>::AbiRepr;
         type KeepAlive = ();
+        unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, ()), NcStatus> {
+            // SAFETY: both leaves have the same infallible inline converters.
+            unsafe { neocogi_com_sdk::ComValue::encode_prechecked(&ContractPair { x: self.x, y: self.y }) }
+        }
+        unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
+            // SAFETY: the caller supplies an initialized ContractPair wire.
+            let pair = unsafe { <ContractPair as neocogi_com_sdk::ComValue>::decode_prechecked(wire) }?;
+            Ok(Self { x: pair.x, y: pair.y })
+        }
         fn encode_value(&self, budget: &mut neocogi_com_sdk::ValueBudget) -> Result<(Self::AbiRepr, ()), NcStatus> {
             neocogi_com_sdk::ComValue::encode_value(&ContractPair { x: self.x, y: self.y }, budget)
         }
@@ -76,16 +86,16 @@ mod external_fields {
         use neocogi_com_sdk::ComValue;
         let interface: ComArc<IExternalFieldsAbi> = ComArc::new(ExternalFields);
         let native = Pair { x: 1.25, y: -2.5 };
-        let (pair_wire, _storage) = native.encode_value(&mut Default::default()).unwrap();
+        let pair_wire = neocogi_com_sdk::encode_inline(&native).unwrap();
         let contract_pair = unsafe { ContractPair::decode_value(&pair_wire, &mut Default::default()) }.unwrap();
         let (input, _storage) = Sample { pairs: [contract_pair; 2] }.encode_value(&mut Default::default()).unwrap();
         let raw = interface.as_raw();
         let mut output = core::mem::MaybeUninit::uninit();
         // SAFETY: real checked input wire, live owned implementation and writable exact output.
-        assert_eq!(unsafe { ((*raw.vtable).echo)(raw.object, input, output.as_mut_ptr()) }, neocogi_com_sdk::NC_OK);
+        unsafe { ((*raw.vtable).echo)(raw.object, input, output.as_mut_ptr()) };
         let decoded = unsafe { Sample::decode_value(output.assume_init_ref(), &mut Default::default()) }.unwrap();
         let (returned, _) = decoded.pairs[0].encode_value(&mut Default::default()).unwrap();
-        let result = unsafe { Pair::decode_value(&returned, &mut Default::default()) }.unwrap();
+        let result = unsafe { neocogi_com_sdk::decode_inline::<Pair>(&returned) }.unwrap();
         assert_eq!(result, native);
     }
 }
@@ -227,11 +237,11 @@ fn generated_method_order_and_signatures_are_stable() {
 const _: fn(&IPolicyServiceVTable) = |table| {
     use core::ffi::c_void;
     use neocogi_com_sdk::ComRaw;
-    let _: unsafe extern "C" fn(*mut c_void, i32, i32, *mut i32) -> NcStatus = table.add;
-    let _: unsafe extern "C" fn(*mut c_void) -> NcStatus = table.flush;
+    let _: unsafe extern "C" fn(*mut c_void, i32, i32, *mut i32) = table.add;
+    let _: unsafe extern "C" fn(*mut c_void) = table.flush;
     let _: unsafe extern "C" fn(
         *mut c_void,
         ComRaw<IPolicyValueAbi>,
-        *mut neocogi_com_sdk::NcMethodResult<neocogi_com_sdk::NcRawSharedOwner<IPolicyValueAbi>>,
-    ) -> NcStatus = table.retain;
+        *mut neocogi_com_sdk::ValueResult<neocogi_com_sdk::NcRawSharedOwner<IPolicyValueAbi>, NcStatus>,
+    ) = table.retain;
 };

@@ -50,16 +50,15 @@ fn every_byte_checks_the_enum_domain_and_known_flag_bits_before_dispatch() {
         let known = value == 0 || value == 255;
         let result = implementation.byte(Byte::from_raw(value));
         assert_eq!(result.into_result(), if known { Ok(Byte::from_raw(value)) } else { Err(NC_E_INVALID_TAG) });
-        let mut output = std::mem::MaybeUninit::<neocogi_com_sdk::NcMethodResult<u8>>::uninit();
+        let mut output = std::mem::MaybeUninit::<neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>>::uninit();
         // SAFETY: a live generated implementation receives an initialized scalar and writable exact wire slot.
-        let status = unsafe { ((*raw.vtable).byte)(raw.object, value, output.as_mut_ptr()) };
+        unsafe { ((*raw.vtable).byte)(raw.object, value, output.as_mut_ptr()) };
         if known {
-            assert_eq!(status, NC_OK);
             // SAFETY: the successful generated thunk initialized this exact scalar output.
             assert_eq!(unsafe { output.assume_init().take() }, Ok(value));
             expected_calls += 2;
         } else {
-            assert_eq!(status, NC_E_INVALID_TAG);
+            assert_eq!(unsafe { output.assume_init().take() }, Err(NC_E_INVALID_TAG));
         }
         let valid_flags = matches!(value, 0 | 1 | 128 | 129);
         let result = implementation.tiny(TinyFlags::from_raw(value));
@@ -67,16 +66,15 @@ fn every_byte_checks_the_enum_domain_and_known_flag_bits_before_dispatch() {
             result.into_result(),
             if valid_flags { Ok(TinyFlags::from_raw(value)) } else { Err(NC_E_INVALID_TAG) }
         );
-        let mut output = std::mem::MaybeUninit::<neocogi_com_sdk::NcMethodResult<u8>>::uninit();
+        let mut output = std::mem::MaybeUninit::<neocogi_com_sdk::ValueResult<u8, neocogi_com_sdk::NcStatus>>::uninit();
         // SAFETY: every raw byte is initialized; restricted bits are validated by the actual thunk.
-        let status = unsafe { ((*raw.vtable).tiny)(raw.object, value, output.as_mut_ptr()) };
+        unsafe { ((*raw.vtable).tiny)(raw.object, value, output.as_mut_ptr()) };
         if valid_flags {
-            assert_eq!(status, NC_OK);
             // SAFETY: the successful generated thunk initialized this exact scalar output.
             assert_eq!(unsafe { output.assume_init().take() }, Ok(value));
             expected_calls += 2;
         } else {
-            assert_eq!(status, NC_E_INVALID_TAG);
+            assert_eq!(unsafe { output.assume_init().take() }, Err(NC_E_INVALID_TAG));
         }
         assert_eq!(calls.load(SeqCst), expected_calls);
     }
@@ -158,7 +156,7 @@ fn fixed_width_storage_and_raw_persistence_cover_every_supported_representation(
     assert_eq!(<Byte as ComValue>::encode_value(&Byte::Zero, &mut ValueBudget::new(0, 1, 1)), Ok((0, ())));
 }
 
-/// Nested fields and safe flag arguments retain domain checks after maximum-cost admission.
+/// Nested fields and safe flag arguments retain domain checks during inline conversion.
 #[test]
 fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -183,6 +181,7 @@ fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
     wire.flags = 4;
     let mut output = std::mem::MaybeUninit::uninit();
     // SAFETY: generated wire fields are initialized raw integers, including the invalid flag bits.
-    assert_eq!(unsafe { ((*raw.vtable).values)(raw.object, wire, output.as_mut_ptr()) }, NC_E_INVALID_TAG);
+    unsafe { ((*raw.vtable).values)(raw.object, wire, output.as_mut_ptr()) };
+    assert_eq!(unsafe { output.assume_init().take() }.err(), Some(NC_E_INVALID_TAG));
     assert_eq!(calls.load(SeqCst), 5);
 }

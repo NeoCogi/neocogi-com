@@ -172,11 +172,16 @@ helpers project directly to `&T` or `&mut T`. Only boxed storage supports the
 exclusive projection. Neither operation acquires a second borrow guard.
 
 Generated classes wrap these references in `Ok` at `ComObject::borrow_abi_ref`
-and `ComExclusiveObject::borrow_abi_mut`. Handwritten implementations can
-refuse a call at these hooks. The generated entry point normalizes a refusal
-status, drops any transferred boxes still in its custody and leaves inactive
-outputs untouched. A scoped codec separately checks for reentrancy before it
-forms a mutable reference. These decisions depend on live implementation state.
+and `ComExclusiveObject::borrow_abi_mut`. Handwritten hooks must grant
+every valid ordinary plain call, including inherited methods. Keep actual
+access checks. A detected refusal in a plain thunk terminates the call
+without returning. Where refusal is possible, declare a bundled outer
+`ComResult<T, Status>`. The provider writes the normalized refusal into
+the error arm, keeps every output count zero and drops transferred boxes
+still in its custody. A `#[scoped]` refusal instead returns a negative
+native status with no callback. Stack-backed codecs check for reentrancy
+before forming a mutable reference. Their ordinary fallible slots deliver
+`Err(NC_E_BUSY)` through the result pointer.
 
 ## Lifetime state machine
 

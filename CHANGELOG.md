@@ -6,6 +6,17 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- **ABI v4 WIP** Ordinary NCIDL methods return void and initialize one
+  caller-owned wire slot for every non-unit result. Only the bundled root
+  `ComResult<T, Status>` declares recoverable failure. Scoped callbacks keep
+  their native status. Both forms have new signatures. Matched inline
+  conversion is independent of SDK limits. Plain output buffers require
+  preparation and converted input slices require a status result.
+  [Migrate handwritten peers](docs/guides/ABI_MIGRATION.md#migrating-earlier-v4-wip-bindings),
+  regenerate bindings and rebuild all participants together.
+- Generic interfaces now accept a complete borrowed status result supplied
+  through a type parameter and still reject it in stored values.
+
 - Graph writers and readers now return `NC_E_INVALID_ARG` when the first
   `fail` report has invalid UTF-8 or a nonzero message offset. Later
   reports preserve the first error, as in standalone format sessions.

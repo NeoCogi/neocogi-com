@@ -9,4 +9,12 @@ inductive Access where
   | exclusive
   deriving DecidableEq, Repr
 
+/-- Independent evidence for exclusive transfer and shared use on another thread. -/
+structure Threading where
+  /-- The implementation's value and applicable destruction can move to another thread. -/
+  send : Bool
+  /-- The implementation permits a shared reference to be used from another thread. -/
+  sync : Bool
+  deriving DecidableEq, Repr
+
 end ComProof.Borrow

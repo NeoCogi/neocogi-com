@@ -78,7 +78,7 @@ impl_abi_plain_value!(
 );
 
 /// Intrinsic unit data identity. A unit value has a checked one-byte wire;
-/// neither the native zero-sized layout nor status-only Void describes that data.
+/// the byte differs from both native zero-sized unit and a void method return.
 /// The exact sixteen-byte domain includes its terminating NUL.
 const UNIT_SIGNATURE: [u8; 32] = crate::__nc_abi_digest(b"neocogi.unit:v1\0");
 

@@ -29,6 +29,7 @@ enum InputWire<'a, T: ComInlineValue> {
 impl<'a, T: ComInlineValue> EncodedInput<'a, T> {
     /// Retains a direct borrow or prepares checked raw elements before the call.
     pub fn new(value: NcCopyFromBufferOffset<'a, T>) -> Result<Self, NcStatus> {
+        const { assert!(T::INLINE, "copied input needs an allocation-free inline codec") };
         let storage = if value.is_empty() {
             InputWire::Empty
         } else if T::BORROW_MATCHED_ABI_REPR {
@@ -104,7 +105,8 @@ impl<'a, T: ComInlineValue> DecodedInput<'a, T> {
         unsafe { Self::decode::<false>(pointer, len, T::BORROW_MATCHED_ABI_REPR) }
     }
 
-    /// Shares length admission and conversion while the entry supplies its own proof.
+    /// Check only actual region extents. When the receiver needs a native
+    /// conversion, it may independently fail to allocate its own storage.
     unsafe fn decode<const CHECK_POINTER: bool>(pointer: *const T::AbiRepr, len: u64, may_borrow_directly: bool) -> Result<Self, NcStatus> {
         if len == 0 {
             return Ok(Self::Direct(&[]));

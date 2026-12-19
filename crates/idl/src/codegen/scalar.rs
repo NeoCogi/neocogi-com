@@ -293,6 +293,7 @@ pub fn emit_scalar(plan: &ScalarPlan, nc: &syn::Path) -> TokenStream {
         // SAFETY: raw integers are checked before accepting the declared live domain.
         // BORROW_ABI_REPR remains false: identical layout cannot bypass domain validation.
         unsafe impl #nc::ComValue for #name {
+            const INFALLIBLE_INLINE: ::core::primitive::bool = true;
             const FIXED_COST: ::core::option::Option<#nc::ValueCost> = <#repr as #nc::ComValue>::FIXED_COST;
             type AbiRepr = #repr;
             type KeepAlive = ();
@@ -306,14 +307,14 @@ pub fn emit_scalar(plan: &ScalarPlan, nc: &syn::Path) -> TokenStream {
                 // SAFETY: the raw primitive is initialized and value charges its scalar cost.
                 #budget.value(|_| unsafe { <Self as #nc::ComValue>::decode_prechecked(#wire) })
             }
-            /// Retains domain checks after allocation-free resource admission.
+            /// Checks the live integer domain without allocation.
             unsafe fn encode_prechecked(&self) -> ::core::result::Result<(#repr, ()), #nc::NcStatus> {
                 match self.#predicate() {
                     true => ::core::result::Result::Ok((self.raw(), ())),
                     false => ::core::result::Result::Err(#nc::NC_E_INVALID_TAG),
                 }
             }
-            /// Rejects unknown values/bits even when resource accounting is prepaid.
+            /// Rejects unknown values and bits before exposing the live value.
             unsafe fn decode_prechecked(#wire: &#repr) -> ::core::result::Result<Self, #nc::NcStatus> {
                 let #decoded = Self::from_raw(*#wire);
                 match #decoded.#predicate() {

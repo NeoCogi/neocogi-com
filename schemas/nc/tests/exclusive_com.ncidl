@@ -14,7 +14,7 @@ interface IValue: builtins::Send + builtins::Sync {
 interface IContainer {
     /// Moves the child into the call, including on rejection.
     fn insert(&mut self, child: ComBox<IValue>, reject: bool) -> ComResult<(), Status>;
-    /// Moves an owner on the status-only path.
+    /// Moves an owner into a unit method.
     fn store(&mut self, child: ComBox<IValue>);
     /// Stores the child before providing it under the receiver borrow.
     fn store_and_read(&mut self, child: ComBox<IValue>) -> ComOption<&IValue>;

@@ -71,14 +71,6 @@ theorem within_trans {outer mid inner : Place}
   obtain ⟨b, rfl⟩ := h₂
   exact ⟨a ++ b, by simp [Place.descend, List.append_assoc]⟩
 
-/-- Independent evidence for exclusive transfer and shared use on another thread. -/
-structure Threading where
-  /-- The implementation's value and applicable destruction can move to another thread. -/
-  send : Bool
-  /-- The implementation permits a shared reference to be used from another thread. -/
-  sync : Bool
-  deriving DecidableEq, Repr
-
 /-- Moving a read borrow relies on Sync. Moving an exclusive borrow relies on Send. -/
 def canSend (mode : Threading) : Access → Bool
   | .shared => mode.sync
@@ -125,21 +117,34 @@ structure SlotId where
   ordinal : Nat
   deriving DecidableEq, Repr
 
-/-- The access, delivery, and interface required by one result slot. -/
+/-- Direction used for selecting the active wire payload. -/
+def ResultDelivery.direction : ResultDelivery → Wire.Direction
+  | .ordinary => .ordinary
+  | .callback => .callback
+
+/-- The declaring method fixes its receiver independently of its result cases. -/
 structure ResultSlot where
-  /-- Borrow reserved by the receiver portion of the call. -/
+  /-- Access reserved for the entire invocation. -/
   receiverAccess : Access
-  /-- Access delivered by the slot's result. -/
-  resultAccess : Access
-  /-- Exact signed permissions of the returned facet. -/
-  resultMode : Threading
-  /-- How long the delivered result can be used. -/
+  /-- The result lives through ordinary use or one synchronous callback. -/
   delivery : ResultDelivery
-  /-- IID and signature of the declared returned interface. -/
-  identity : Wire.Identity
-  /-- A required result cannot deliver absence. The IDL permits only optional scoped slots. -/
-  optional : Bool
+  /-- Only the bound outer status result admits a recoverable error. -/
+  returns : Wire.ReturnMode
+  /-- Successful cases, including the exact signed permissions of each borrow. -/
+  cases : Wire.Cases
   deriving DecidableEq, Repr
+
+/-- Optional None is a declared zero-tag case. An untagged required result
+and a copied enum alternative cannot supply this event. -/
+def ResultSlot.permitsAbsence (slot : ResultSlot) : Bool :=
+  slot.cases.select slot.delivery.direction (some 0) == some .absent
+
+/-- A direct scoped borrow needs the surrounding status-result tag.
+Ordinary borrows and tagged callback values can also be plain. -/
+def ResultSlot.permitsShape (slot : ResultSlot) : Bool :=
+  match slot.delivery, slot.cases with
+  | .callback, .direct _ => slot.returns == .fallible
+  | _, _ => true
 
 /-- One checked result and the implementation's actual, already selected borrow source.
 Receiver identity, borrow source identity and object identity are separate facts. -/
@@ -174,12 +179,20 @@ structure ResultGrant where
   borrowSourceMode : Threading
   /-- Actual root place for an independent guarded result. -/
   guard : Place
-  optional : Bool
+  /-- The selected success ordinal. A direct borrow has no inner tag. -/
+  tag : Option Int
   deriving DecidableEq, Repr
 
-/-- The declaration the grant must satisfy exactly. -/
-def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : ResultSlot :=
-  ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity, grant.optional⟩
+/-- The signed case required for this particular grant. -/
+def ResultGrant.borrowCase (grant : ResultGrant) : Wire.ResultCase :=
+  .borrowed grant.access grant.mode grant.identity
+
+/-- Fixture shorthand for a direct borrow or ComOption with the given
+present grant. General enum fixtures supply their full table separately. -/
+def ResultGrant.borrowSlot (grant : ResultGrant) (delivery : ResultDelivery)
+    (returns : Wire.ReturnMode := .plain) : ResultSlot :=
+  ⟨grant.receiverAccess, delivery, returns,
+    if grant.tag.isSome then .tagged [.absent, grant.borrowCase] else .direct grant.borrowCase⟩
 
 /-- Slot declarations and implementation evidence that a typed call has a live borrow source
 for the required lifetime.
@@ -199,14 +212,38 @@ structure CheckedResults where
 def CheckedResults.empty : CheckedResults :=
   ⟨fun _ => none, fun _ _ => False, fun _ => none, fun _ => none⟩
 
+/-- Resolve the invoked result case using the same ordinal and direction as
+wire completion. A receiver or delivery mismatch cannot select any case. -/
+def CheckedResults.select (context : CheckedResults) (grant : ResultGrant)
+    (delivery : ResultDelivery) : Option Wire.ResultCase := do
+  let slot ← context.slots grant.slot
+  guard (slot.receiverAccess == grant.receiverAccess && slot.delivery == delivery && slot.permitsShape)
+  slot.cases.select delivery.direction grant.tag
+
 /-- The grant must match the declared slot, the implementation's live borrow source, and the returned pair. -/
 def CheckedResults.MatchesGrant (context : CheckedResults) (grant : ResultGrant)
     (delivery : ResultDelivery) : Prop :=
-  context.slots grant.slot = some (grant.declaration delivery) ∧
+  context.select grant delivery = some grant.borrowCase ∧
     context.granted grant delivery ∧
     grant.pair.objectWord = grant.borrowSourceObject ∧
     context.identityAt grant.pair.tableWord = some grant.identity ∧
     context.invokedSlot grant.invocation = some grant.slot
+
+/-- The declared case that admits a grant decodes the same access and exact
+pair as the installed borrow. No other case may supply the implementation's grant. -/
+theorem CheckedResults.MatchesGrant.wire {context : CheckedResults}
+    (matched : context.MatchesGrant grant delivery)
+    (declared : context.slots grant.slot = some slot) :
+    slot.cases.complete delivery.direction grant.tag context.identityAt (fun () => grant.pair.toRaw) =
+      .accepted (some (.borrowed grant.access grant.pair)) := by
+  have selected := matched.1
+  simp only [CheckedResults.select, declared, Option.bind_eq_bind, Option.some_bind] at selected
+  cases guardOk : slot.receiverAccess == grant.receiverAccess && slot.delivery == delivery && slot.permitsShape with
+  | false => simp [guardOk, guard] at selected; contradiction
+  | true =>
+    have active : slot.cases.select delivery.direction grant.tag = some grant.borrowCase := by
+      simpa [guardOk, guard] using selected
+    exact Wire.selected_case_grants_borrow active matched.2.2.2.1
 
 /-- Source recorded on the issue event and on the installed edge. -/
 inductive BorrowSource where
@@ -578,7 +615,7 @@ inductive Step (context : CheckedResults) (access : Access) (place : Place) (mod
         ⟨after, progress.record grant.invocation .running⟩
   | absence : context.invokedSlot invocation = some slot →
       context.slots slot = some declaration → declaration.delivery = .callback →
-      declaration.optional = true → progress invocation = .notCalled →
+      declaration.permitsAbsence = true → progress invocation = .notCalled →
       Step context access place mode ⟨borrows, progress⟩ (.absence invocation slot)
         ⟨borrows, progress.record invocation .finished⟩
   | finish : BorrowStep context access place mode before (.finishResult grant) after →

@@ -17,13 +17,13 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
     let arg_docs = method.args.iter().flat_map(raw_vtable_arg_docs);
     let status_doc = match &method.ok.kind {
         AbiReturnKind::ScopedBorrow { .. } => quote! {
-            #[doc = "On success the native callback receives the tagged result exactly once. A negative status requires zero calls."]
+            #[doc = "On success the native callback receives the declared result exactly once. A negative status requires zero calls."]
         },
         AbiReturnKind::Void => quote! {
-            #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
+            #[doc = "Returns void with no result slot. Normal return completes the call."]
         },
         AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
-            #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
+            #[doc = "Returns void. Every normal return initializes the active representation in the caller’s `out` slot."]
         },
     };
     let receiver_access = match method.receiver {
@@ -36,11 +36,11 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         },
         AbiReturnKind::Void => quote! {},
         AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
-            #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
+            #[doc = "`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized."]
         },
     };
     let tag_doc = method.fallible.then(|| quote! {
-        #[doc = "Native success delivers a tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload."]
+        #[doc = "Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload."]
     });
     let return_docs = raw_vtable_return_docs(&method.ok);
 
@@ -82,7 +82,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             crate::OwnerBorrowKind::Boxed => "Supply a complete exact read-only pair backed by a live boxed owner retained for the call.",
         },
         AbiArgKind::ComBox => {
-            "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent borrows before dispatch. Its exact method table and code must remain live while the recipient can use the box."
+            "The by-value pair transfers the sole boxed owner on entry even on rejection. End all dependent borrows before dispatch. Its exact method table and code must remain live while the recipient can use the box."
         }
         AbiArgKind::BorrowedValue { .. } => {
             "Supply a non-null, aligned pointer to an initialized wire record. Keep the record and its active pointees live through the call."
@@ -99,7 +99,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             "Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer."
         }
         AbiArgKind::OutputBuffer { .. } => {
-            "Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents."
+            "Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Zero the count before any fallible preparation and keep it zero on error. On success delivering outputs the producer must report at most capacity elements and initialize every active field of that prefix with a valid value, including booleans and enum tags. Matched callers can use these elements without rechecking their contents."
         }
     };
     vec![literal_doc(
@@ -203,21 +203,21 @@ fn borrow_access(mutable: bool) -> &'static str {
 /// Generates rustdoc for a safe trait method or smart-pointer forwarding method.
 pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> {
     let method_ident = &method.ident;
-    let arg_docs = method.args.iter().flat_map(|arg| safe_arg_docs(arg, nc));
+    let arg_docs = method.args.iter().flat_map(|arg| safe_arg_docs(arg, nc, method.fallible));
     let wrapper_doc = match &method.ok.kind {
         AbiReturnKind::ScopedBorrow { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => quote! {
-            #[doc = "This safe wrapper invokes the status-only raw vtable function."]
+            #[doc = "This wrapper calls the native void method with no result slot."]
         },
         AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
-            #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
+            #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return."]
         },
     };
     let return_docs = safe_return_docs(&method.ok);
     let status_doc = if method.fallible {
         quote! { #[doc = "A delivered error or a failure preparing, dispatching or completing the call returns `ComResult::Err`. Neither publishes output buffers."] }
     } else {
-        quote! { #[doc = "Panics if the call cannot deliver the promised value. The declaration has no error case."] }
+        quote! { #[doc = "Panics on a checked preparation or completion error. The provider must deliver a valid value. A detected breach inside its native thunk terminates without unwinding."] }
     };
 
     let leading_doc = literal_doc(
@@ -238,7 +238,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
 }
 
 /// Describes safe-wrapper ownership and bounds for one source-level argument.
-pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> {
+pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path, fallible: bool) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.ident;
     match &arg.kind {
         AbiArgKind::OwnerBorrow { source, .. } => vec![literal_doc(
@@ -289,7 +289,13 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
         }
         AbiArgKind::OutputBuffer { element_ty } => {
             let element_ty = element_ty.as_ref();
-            let output = quote! { #nc::NcOutput }.to_string().replace(' ', "");
+            let output = if fallible {
+                quote! { #nc::NcOutput }
+            } else {
+                quote! { #nc::PreparedOutput }
+            }
+            .to_string()
+            .replace(' ', "");
             vec![literal_doc(
                 format!(
                     "- `{ident}` supplies output storage for `{element_ty}` through [`{output}`]. See its lifecycle contract for acquisition, preparation and publication.",
@@ -301,7 +307,7 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
     }
 }
 
-/// Describes status-only, copied, or transferred successful return values.
+/// Describes unit, copied, or transferred successful return values.
 fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
         AbiReturnKind::ScopedBorrow { .. } => unreachable!("scoped marker helpers have their own docs"),

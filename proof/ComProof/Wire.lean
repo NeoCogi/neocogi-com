@@ -4,7 +4,7 @@ import ComProof.Access
 # Completion of COM calls
 
 This model starts with abstract raw words, an abstract lookup of a readable
-table's interface identity, and native status. It models which borrow or owner a
+table's interface identity and a normally returned result. It models which borrow or owner a
 slot returns and which transferred owner must be released on failure. Dispatch
 borrows, boxed owners, shared owners, and retainable borrow sources all use two words.
 The slot declares the backing and whether the pair transfers
@@ -16,26 +16,27 @@ method bodies and actual deallocation are outside the model.
 
 `NonNullComRaw` in `crates/core/src/arc.rs` carries both non-null words after
 construction or conversion from a raw pair. A generated borrow already carries the exact
-pair of its declared interface. The model represents optional typed pairs by
-`Option PresentPair`, the two valid forms of the two-word wire. Null object
-selects absence under the premise that the table is null as well. A present
-typed pair carries the implementation's exact view and actual borrow source. Checked raw
-conversions require both words before checking identity.
+pair of its declared interface. A generated optional borrow selects absence
+by tag zero and a pair by tag one. Only explicit nullable raw helpers encode
+absence as two null words. A present pair carries the implementation's
+exact view and actual borrow source. Checked raw conversions require both
+words before checking identity.
 
 On a full pair, the model's optional lookup represents Rust's separate check
 for a null identity pointer. Rust reports `NC_E_POINTER` for missing identity.
 The model's `.wrongIdentity` groups the distinct IID and signature errors.
 
-`completeResult` models an ordinary borrowed return and its checked status. `safe_wrapper_method_body` in
-`crates/idl/src/codegen/interface.rs` checks the native status before reading
-the output. The generated caller takes the declared pair directly. `completeNativeFactory` models
-an explicit raw factory importer. Its active arm uses
-`trySharedFromRaw`, which also models `testing::try_shared_from_raw`. Generated owning methods use
-`completeNativeOwner` to check the status and move the owner selected by the declared slot.
-`ComBox::try_from_raw`
-in `crates/core/src/boxed.rs` selects dispatch through the implementation’s own table when converting a raw boxed input.
+`safe_wrapper_method_body` in `crates/idl/src/codegen/interface.rs` takes
+the declared result on ordinary return. Initialization of the selected
+value by the producer is a premise. `completeMethodResult` checks the outer
+tag of a bundled status result before any use of the success payload.
+`completeResult` models typed borrows and `completeNativeOwner` models typed
+owner transfers. `Cases.complete` checks directional enum cases. The separate
+`completeNativeFactory` uses native status before a raw shared owner import
+through `trySharedFromRaw`. `ComBox::try_from_raw` in `crates/core/src/boxed.rs`
+selects dispatch through the implementation's own table for a raw boxed input.
 An established generated boxed input moves its exact pair directly. A raw
-proposal can use `tryBoxFromRaw` before that typed call. The caller reads the declared result after a successful status.
+proposal can use `tryBoxFromRaw` before that typed call.
 -/
 
 namespace ComProof.Wire
@@ -103,7 +104,7 @@ inductive NativeStatus where
   | failure (code : Nat)
   deriving DecidableEq, Repr
 
-/-- Required ABI slots select their active arm by the sign of `NcStatus`. -/
+/-- Scoped callbacks and separate factory protocols still use native status. -/
 def classifyNativeStatus (status : Int32) : NativeStatus :=
   match status.toInt with
   | .ofNat _ => .success
@@ -217,35 +218,12 @@ theorem optional_wire_shape (pair : Option PresentPair) :
       | some present => .present present) := by
   cases pair <;> rfl
 
-/-- The signed case table selects an interface or a case with no borrow.
-An invalid tag never reads the payload. A copied case never reads a borrow pair. -/
-def checkTaggedBorrowCase (identityAt : Nat → Option Identity)
-    (cases : Int → Option (Option Identity)) (tag : Int) (read : Unit → RawPair) :
-    Except Error (Option PresentPair) :=
-  match cases tag with
-  | none => .error .invalidTag
-  | some none => .ok none
-  | some (some expected) => (checkRequiredPair identityAt expected (read ())).map some
-
-theorem invalid_tagged_borrow_case (identityAt : Nat → Option Identity)
-    (cases : Int → Option (Option Identity)) (tag : Int) (invalid : cases tag = none)
-    (read : Unit → RawPair) :
-    checkTaggedBorrowCase identityAt cases tag read = .error .invalidTag := by
-  simp [checkTaggedBorrowCase, invalid]
-
-theorem selected_borrow_case_checks_its_own_identity (identityAt : Nat → Option Identity)
-    (cases : Int → Option (Option Identity)) (tag : Int) (expected : Identity)
-    (selected : cases tag = some (some expected)) (read : Unit → RawPair) :
-    checkTaggedBorrowCase identityAt cases tag read =
-      (checkRequiredPair identityAt expected (read ())).map some := by
-  simp [checkTaggedBorrowCase, selected]
-
-/-- `Option` is the two-case instance of the same tagged borrow check. -/
+/-- A generated optional borrow checks its tag before accessing the pair. -/
 def checkTaggedBorrow (identityAt : Nat → Option Identity) (expected : Identity)
     (tag : Int) (read : Unit → RawPair) : Except Error (Option PresentPair) :=
-  checkTaggedBorrowCase identityAt
-    (fun ordinal => if ordinal = 0 then some none else if ordinal = 1 then some (some expected) else none)
-    tag read
+  if tag = 0 then .ok none
+  else if tag = 1 then (checkRequiredPair identityAt expected (read ())).map some
+  else .error .invalidTag
 
 theorem absent_tagged_borrow (identityAt : Nat → Option Identity) (expected : Identity)
     (read : Unit → RawPair) :
@@ -254,7 +232,7 @@ theorem absent_tagged_borrow (identityAt : Nat → Option Identity) (expected : 
 theorem invalid_tagged_borrow (identityAt : Nat → Option Identity) (expected : Identity)
     (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (read : Unit → RawPair) :
     checkTaggedBorrow identityAt expected tag read = .error .invalidTag := by
-  simp [checkTaggedBorrow, checkTaggedBorrowCase, invalid.1, invalid.2]
+  simp [checkTaggedBorrow, invalid.1, invalid.2]
 
 /-- Typed pairs selected by a required or tagged optional borrow slot. -/
 inductive BorrowedSlot where
@@ -315,58 +293,68 @@ def OwnerSlot.token : (slot : OwnerSlot) → slot.Payload → OwnerToken
   | .boxed, pair => .boxed pair
   | .weakShared, control => .weakShared control
 
-/-- Run the result reader and decoder only when native status initializes
-the output. A negative status carries no result custody. -/
-def readResult (status : NativeStatus) (read : Unit → α)
-    (decode : α → ResultCompletion) : ResultCompletion :=
-  match status with
-  | .failure code => .rejected (.native code) none
-  | .success => decode (read ())
+/-- Only the bundled root status result admits a recoverable error.
+An ordinary Status or an inner Result remains success data. -/
+inductive ReturnMode where
+  | plain
+  | fallible
+  deriving DecidableEq, Repr
 
-/-- Failed dispatch never uses the output reader or its decoder. -/
-theorem failed_status_skips_result_reader (code : Nat) (read : Unit → α)
-    (decode : α → ResultCompletion) :
-    readResult (.failure code) read decode = .rejected (.native code) none := rfl
+/-- A normal delivery carries a value or the actual signed error payload.
+The error never consults the sign convention of a native status return. -/
+inductive Delivery (α : Type) where
+  | value (payload : α)
+  | error (status : Int32)
+  deriving DecidableEq, Repr
 
-/-- A successful native call initializes a tagged `ComResult<T, Status>`.
-Each reader stands for the use of just its selected arm, including any
-ownership transfer or checked decoding of the success payload. -/
-def completeMethodResult (status : NativeStatus) (readTag : Unit → Int)
-    (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) : ResultCompletion :=
-  readResult status readTag fun tag =>
-    if tag = 0 then readOk ()
-    else if tag = 1 then .rejected (.application (readErr ())) none
-    else .rejected .invalidTag none
+/-- The same declaration rule governs ordinary slots and scoped callbacks. -/
+def ReturnMode.admits (mode : ReturnMode) : Delivery α → Bool
+  | .value _ => true
+  | .error _ => mode == .fallible
 
-theorem method_failure_ignores_tag (code : Nat) (readTag : Unit → Int)
-    (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) :
-    completeMethodResult (.failure code) readTag readOk readErr =
-      .rejected (.native code) none := rfl
+/-- Even a negative plain Status is data. Only a tagged error needs the
+fallible mode, independently of the numeric payload. -/
+theorem status_is_data (code : Int32) :
+    ReturnMode.plain.admits (.value code) = true ∧
+    ReturnMode.plain.admits (Delivery.error (α := Unit) code) = false ∧
+    ReturnMode.fallible.admits (Delivery.error (α := Unit) code) = true := ⟨rfl, rfl, rfl⟩
+
+/-- Only an active success supplies a value to the checked decoder. -/
+def Delivery.complete (decode : α → ResultCompletion) : Delivery α → ResultCompletion
+  | .value payload => decode payload
+  | .error status => .rejected (.application status) none
+
+/-- Tag-first selection for the outer bundled result. The selected reader
+represents the only initialized union arm. -/
+def completeMethodResult (tag : Int) (readOk : Unit → ResultCompletion)
+    (readErr : Unit → Int32) : ResultCompletion :=
+  if tag = 0 then Delivery.complete id (.value (readOk ()))
+  else if tag = 1 then Delivery.complete id (.error (readErr ()))
+  else .rejected .invalidTag none
 
 theorem method_invalid_tag_ignores_payload (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1)
     (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) :
-    completeMethodResult .success (fun () => tag) readOk readErr = .rejected .invalidTag none := by
-  simp [completeMethodResult, readResult, invalid.1, invalid.2]
+    completeMethodResult tag readOk readErr = .rejected .invalidTag none := by
+  simp [completeMethodResult, invalid.1, invalid.2]
 
 theorem method_ok_selects_success (readOk : Unit → ResultCompletion) (readErr : Unit → Int32) :
-    completeMethodResult .success (fun () => 0) readOk readErr = readOk () := rfl
+    completeMethodResult 0 readOk readErr = readOk () := rfl
 
-/-- A successful optional borrow result validates the tag before reading
+theorem method_error_skips_success (status : Int32) (readOk : Unit → ResultCompletion) :
+    completeMethodResult 1 readOk (fun () => status) = .rejected (.application status) none := rfl
+
+/-- A successful optional borrow validates the tag before reading
 the pair. This path grants the chosen view without transferring ownership. -/
 def completeTaggedBorrow (identityAt : Nat → Option Identity) (expected : Identity)
-    (access : Access) (status : Int32) (readTag : Unit → Int) (readPair : Unit → RawPair) :
-    ResultCompletion :=
-  readResult (classifyNativeStatus status) readTag fun tag =>
-    match checkTaggedBorrow identityAt expected tag readPair with
-    | .ok selected => .accepted (selected.map (fun pair => .borrowed access pair))
-    | .error error => .rejected error none
+    (access : Access) (tag : Int) (readPair : Unit → RawPair) : ResultCompletion :=
+  match checkTaggedBorrow identityAt expected tag readPair with
+  | .ok selected => .accepted (selected.map (fun pair => .borrowed access pair))
+  | .error error => .rejected error none
 
 theorem invalid_tagged_borrow_result (identityAt : Nat → Option Identity) (expected : Identity)
-    (access : Access) (status : Int32) (success : classifyNativeStatus status = .success)
-    (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (readPair : Unit → RawPair) :
-    completeTaggedBorrow identityAt expected access status (fun () => tag) readPair =
-      .rejected .invalidTag none := by
-  simp [completeTaggedBorrow, success, readResult, invalid_tagged_borrow, invalid]
+    (access : Access) (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (readPair : Unit → RawPair) :
+    completeTaggedBorrow identityAt expected access tag readPair = .rejected .invalidTag none := by
+  simp [completeTaggedBorrow, invalid_tagged_borrow, invalid]
 
 /-- The result slot carries a typed owner. The optional shared case models
 the absence or owner selected by a checked enum tag. -/
@@ -381,76 +369,54 @@ def OwnerSlot.select : (slot : OwnerSlot) → slot.ResultWire → Option slot.Pa
   | .shared false, owner | .boxed, owner => some owner
   | .weakShared, owner => some owner
 
-/-- Complete a generated owner after native status. The producer has
-already supplied the exact owner of this interface and backing. -/
-def completeNativeOwner (slot : OwnerSlot) (status : Int32)
-    (read : Unit → slot.ResultWire) : ResultCompletion :=
-  readResult (classifyNativeStatus status) read fun wire =>
-    .accepted ((slot.select wire).map (fun owner => .owned (slot.token owner)))
+/-- The producer has supplied the exact owner of this interface and backing.
+A tagged error never invokes this successful payload reader. -/
+def completeNativeOwner (slot : OwnerSlot) (read : Unit → slot.ResultWire) : ResultCompletion :=
+  .accepted ((slot.select (read ())).map (fun owner => .owned (slot.token owner)))
 
-theorem typed_owner_error_ignores_output (slot : OwnerSlot) (status : Int32)
-    (negative : status.toInt = .negSucc code) (read : Unit → slot.ResultWire) :
-    completeNativeOwner slot status read = .rejected (.native (code + 1)) none := by
-  simp [completeNativeOwner, classifyNativeStatus, negative, readResult]
+theorem optional_owner_absence_iff (read : Unit → Option PresentPair) :
+    completeNativeOwner (.shared true) read = .accepted none ↔ read () = none := by
+  cases selected : read () <;> simp [completeNativeOwner, OwnerSlot.select, selected]
 
-theorem optional_owner_absent (status : Int32)
-    (success : classifyNativeStatus status = .success) :
-    completeNativeOwner (.shared true) status (fun () => none) = .accepted none := by
-  simp [completeNativeOwner, success, readResult, OwnerSlot.select]
+/-- The optional shared result reads the owner only on tag one.
+The typed reader abstracts a successfully admitted transfer. -/
+def completeTaggedShared (tag : Int) (readOwner : Unit → PresentPair) : ResultCompletion :=
+  if tag = 0 then .accepted none
+  else if tag = 1 then completeNativeOwner (.shared false) readOwner
+  else .rejected .invalidTag none
 
-theorem optional_owner_absence_iff (status : Int32) (read : Unit → Option PresentPair) :
-    completeNativeOwner (.shared true) status read = .accepted none ↔
-      classifyNativeStatus status = .success ∧ read () = none := by
-  cases signed : classifyNativeStatus status <;> cases selected : read () <;>
-    simp [completeNativeOwner, signed, readResult, OwnerSlot.select, selected]
+theorem tagged_shared_absent (readOwner : Unit → PresentPair) :
+    completeTaggedShared 0 readOwner = .accepted none := rfl
 
-/-- The common optional shared result reads the tag after a successful
-status, and reads the owner only on tag one. -/
-def completeTaggedShared (status : Int32) (tag : Unit → Int) (readOwner : Unit → PresentPair) :
-    ResultCompletion :=
-  readResult (classifyNativeStatus status) tag fun selected =>
-    if selected = 0 then .accepted none
-    else if selected = 1 then .accepted (some (.owned (.shared (readOwner ()))))
-    else .rejected .invalidTag none
-
-theorem tagged_shared_absent (status : Int32) (success : classifyNativeStatus status = .success)
+theorem tagged_shared_invalid (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1)
     (readOwner : Unit → PresentPair) :
-    completeTaggedShared status (fun () => 0) readOwner = .accepted none := by
-  simp [completeTaggedShared, success, readResult]
-
-theorem tagged_shared_invalid (status : Int32) (success : classifyNativeStatus status = .success)
-    (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (readOwner : Unit → PresentPair) :
-    completeTaggedShared status (fun () => tag) readOwner = .rejected .invalidTag none := by
-  simp [completeTaggedShared, success, readResult, invalid.1, invalid.2]
+    completeTaggedShared tag readOwner = .rejected .invalidTag none := by
+  simp [completeTaggedShared, invalid.1, invalid.2]
 
 theorem required_owner_never_absent {slot : OwnerSlot} (required : slot ≠ .shared true)
-    (status : Int32) (read : Unit → slot.ResultWire) :
-    completeNativeOwner slot status read ≠ .accepted none := by
-  cases signed : classifyNativeStatus status <;>
-    cases slot with
-    | shared optional => cases optional <;> simp_all [completeNativeOwner, readResult, OwnerSlot.select]
-    | boxed | weakShared => simp_all [completeNativeOwner, readResult, OwnerSlot.select]
+    (read : Unit → slot.ResultWire) : completeNativeOwner slot read ≠ .accepted none := by
+  cases slot with
+  | shared optional => cases optional <;> simp_all [completeNativeOwner, OwnerSlot.select]
+  | boxed | weakShared => simp_all [completeNativeOwner, OwnerSlot.select]
 
-theorem typed_owner_success_preserves_transfer {slot : OwnerSlot} {status : Int32}
-    {read : Unit → slot.ResultWire} {owner : slot.Payload}
-    (success : classifyNativeStatus status = .success) (selected : slot.select (read ()) = some owner) :
-    completeNativeOwner slot status read = .accepted (some (.owned (slot.token owner))) := by
-  simp [completeNativeOwner, success, readResult, selected]
+theorem typed_owner_success_preserves_transfer {slot : OwnerSlot}
+    {read : Unit → slot.ResultWire} {owner : slot.Payload} (selected : slot.select (read ()) = some owner) :
+    completeNativeOwner slot read = .accepted (some (.owned (slot.token owner))) := by
+  simp [completeNativeOwner, selected]
 
 example (pair : PresentPair) :
-    completeNativeOwner (.shared false) 1 (fun () => pair) = .accepted (some (.owned (.shared pair))) := rfl
+    completeNativeOwner (.shared false) (fun () => pair) = .accepted (some (.owned (.shared pair))) := rfl
 
 example (pair : PresentPair) :
-    completeNativeOwner (.shared true) 1 (fun () => some pair) = .accepted (some (.owned (.shared pair))) := rfl
+    completeNativeOwner (.shared true) (fun () => some pair) = .accepted (some (.owned (.shared pair))) := rfl
 
-example :
-    completeNativeOwner (.shared true) 1 (fun () => none) = .accepted none := rfl
+example : completeNativeOwner (.shared true) (fun () => none) = .accepted none := rfl
 
 example (pair : PresentPair) :
-    completeNativeOwner .boxed 1 (fun () => pair) = .accepted (some (.owned (.boxed pair))) := rfl
+    completeNativeOwner .boxed (fun () => pair) = .accepted (some (.owned (.boxed pair))) := rfl
 
 example (control : Nat) :
-    completeNativeOwner .weakShared 1 (fun () => control) = .accepted (some (.owned (.weakShared control))) := rfl
+    completeNativeOwner .weakShared (fun () => control) = .accepted (some (.owned (.weakShared control))) := rfl
 
 /-- A mandatory typed receiver supplies a present address. Storage recovery
 can dynamically refuse access to a busy implementation. -/
@@ -537,51 +503,38 @@ def tryBoxFromRaw (tables : InterfaceTables identityAt) (expected : Identity) (r
   | .error error => .rejected error none
   | .ok pair => tryBoxFromPair tables expected pair
 
-/-- Recover the declared typed result after native status initializes the
-slot. Its exact interface and borrow source are producer premises. -/
-def completeResult (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
-    ResultCompletion :=
-  readResult status read fun slot =>
-    .accepted (slot.select.map (Capability.borrowed access))
+/-- The selected success payload supplies the exact typed pair and borrow source. -/
+def completeResult (access : Access) (read : Unit → BorrowedSlot) : ResultCompletion :=
+  .accepted ((read ()).select.map (Capability.borrowed access))
 
-/-- A failed ordinary result skips reading either an optional or required borrow. -/
-theorem failed_result_ignores_output (access : Access) (code : Nat) (read : Unit → BorrowedSlot) :
-    completeResult access (.failure code) read = .rejected (.native code) none := rfl
-
-/-- After decoding, absence projects to the nullable helper's null pair. -/
-theorem borrowed_absence_iff_successful_null_pair
-    (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
-    completeResult access status read = .accepted none ↔
-      status = .success ∧ (read ()).toRaw = .null := by
+/-- Decoded absence projects to the nullable helper's null pair. -/
+theorem borrowed_absence_iff_null_projection (access : Access) (read : Unit → BorrowedSlot) :
+    completeResult access read = .accepted none ↔ (read ()).toRaw = .null := by
   rw [BorrowedSlot.selected_preserves_words]
-  cases status <;> cases selected : (read ()).select <;>
-    simp [completeResult, readResult, encodeOptional, selected, PresentPair.toRaw, RawPair.null]
+  cases selected : (read ()).select <;>
+    simp [completeResult, encodeOptional, selected, PresentPair.toRaw, RawPair.null]
 
 /-- An ordinary borrowed result never retains or releases an owner. -/
-theorem borrowed_result_has_no_owned_effect (access : Access) (status : NativeStatus)
-    (read : Unit → BorrowedSlot) :
-    match completeResult access status read with
+theorem borrowed_result_has_no_owned_effect (access : Access) (read : Unit → BorrowedSlot) :
+    match completeResult access read with
     | .accepted (some (.owned _)) | .rejected _ (some _) => False
     | _ => True := by
-  cases status <;> cases selected : (read ()).select <;> simp [completeResult, readResult, selected]
+  cases selected : (read ()).select <;> simp [completeResult, selected]
 
 /-- Successful completion exposes both original words. Exact identity is
 provided by the producer's typed-slot premise. -/
 theorem borrowed_result_preserves_words_and_identity
     {identityAt : Nat → Option Identity} {read : Unit → BorrowedSlot}
     (exact : ∀ view ∈ (read ()).select, identityAt view.tableWord = some expected)
-    (result : completeResult access status read = .accepted (some (.borrowed access pair))) :
-    status = .success ∧ (read ()).toRaw = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
-  cases status with
-  | failure => simp [completeResult, readResult] at result
-  | success =>
-      cases selected : (read ()).select with
-      | none => simp [completeResult, readResult, selected] at result
-      | some original =>
-          have same : original = pair := by simpa [completeResult, readResult, selected] using result
-          subst original
-          exact ⟨rfl, by simp [BorrowedSlot.selected_preserves_words, selected, encodeOptional],
-            exact pair (by simp [selected])⟩
+    (result : completeResult access read = .accepted (some (.borrowed access pair))) :
+    (read ()).toRaw = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
+  cases selected : (read ()).select with
+  | none => simp [completeResult, selected] at result
+  | some original =>
+      have same : original = pair := by simpa [completeResult, selected] using result
+      subst original
+      exact ⟨by simp [BorrowedSlot.selected_preserves_words, selected, encodeOptional],
+        exact pair (by simp [selected])⟩
 
 /-- A complete box rejected by the supplied identity check owes one release
 from its original boxed header. -/
@@ -637,6 +590,84 @@ theorem rejected_shared_releases_original (owner : PresentPair)
       .rejected error (some (.shared owner)) := by
   rw [shared_from_raw_of_present_pair (try_into_present_roundtrip owner)]
   simp [trySharedFromPair, rejected]
+
+/-- Which use of a directional enum is being validated. Only ordinary
+results permit a shared transfer among their alternatives. -/
+inductive Direction where
+  | input
+  | ordinary
+  | callback
+  deriving DecidableEq, Repr
+
+/-- Signed success cases. A copied payload is already checked by its codec.
+Absence is explicit so a copied alternative never licenses missing data. -/
+inductive ResultCase where
+  | absent
+  | copied
+  | borrowed (access : Access) (mode : Borrow.Threading) (identity : Identity)
+  | sharedOwner (identity : Identity)
+  deriving DecidableEq, Repr
+
+/-- A direct result has no discriminant. A directional enum selects by
+zero-based ordinal, independently of a surrounding status-result tag. -/
+inductive Cases where
+  | direct (payload : ResultCase)
+  | tagged (variants : List ResultCase)
+  deriving DecidableEq, Repr
+
+/-- A declaration with any owning arm requires ordinary result delivery,
+even when this invocation would select a borrowed arm. -/
+def Cases.allowed (direction : Direction) (cases : Cases) : Bool :=
+  let alternatives := match cases with | .direct payload => [payload] | .tagged variants => variants
+  direction == .ordinary || alternatives.all fun
+    | .sharedOwner _ => false
+    | _ => true
+
+/-- No ordinal denotes a direct payload. Negative and out-of-bounds tags
+have no case. Check direction before granting any case's authority. -/
+def Cases.select (cases : Cases) (direction : Direction) (tag : Option Int) : Option ResultCase :=
+  if cases.allowed direction then
+    match cases, tag with
+    | .direct payload, none => some payload
+    | .tagged variants, some (.ofNat i) => variants[i]?
+    | _, _ => none
+  else none
+
+/-- Only the selected case can read a pair. An accepted transfer keeps
+the incoming table and requires no retain. Identity rejection of a genuine
+complete transfer still owes release at the original object. -/
+def Cases.complete (cases : Cases) (direction : Direction) (tag : Option Int)
+    (identityAt : Nat → Option Identity) (read : Unit → RawPair) : ResultCompletion :=
+  match cases.select direction tag with
+  | none => .rejected .invalidTag none
+  | some .absent | some .copied => .accepted none
+  | some (.sharedOwner expected) => trySharedFromRaw identityAt expected (read ())
+  | some (.borrowed access _ expected) =>
+      match checkRequiredPair identityAt expected (read ()) with
+      | .ok pair => .accepted (some (.borrowed access pair))
+      | .error error => .rejected error none
+
+theorem invalid_case_ignores_payload {cases : Cases} (invalid : cases.select direction tag = none)
+    (identityAt : Nat → Option Identity) (read : Unit → RawPair) :
+    cases.complete direction tag identityAt read = .rejected .invalidTag none := by
+  simp [Cases.complete, invalid]
+
+theorem selected_case_grants_borrow {cases : Cases}
+    (selected : cases.select direction tag = some (.borrowed access mode expected))
+    {identityAt : Nat → Option Identity} {pair : PresentPair}
+    (signed : identityAt pair.tableWord = some expected) :
+    cases.complete direction tag identityAt (fun () => pair.toRaw) =
+      .accepted (some (.borrowed access pair)) := by
+  simp [Cases.complete, selected, (checkRequiredPair_ok_iff pair).mpr signed]
+
+theorem selected_case_transfers_owner {cases : Cases}
+    (selected : cases.select .ordinary tag = some (.sharedOwner expected))
+    {identityAt : Nat → Option Identity} {pair : PresentPair}
+    (signed : identityAt pair.tableWord = some expected) :
+    cases.complete .ordinary tag identityAt (fun () => pair.toRaw) =
+      .accepted (some (.owned (.shared pair))) := by
+  simp [Cases.complete, selected, trySharedFromRaw, trySharedFromPair,
+    (checkPresent_ok_iff _ _ _).mpr signed]
 
 /-- Internal shared selection starts with the present pair of a live owner
 or borrow source and substitutes only the vtable selected from that allocation’s interface tables. -/
@@ -733,7 +764,7 @@ theorem accepted_raw_factory_record_rechecks
 or a transferred owner token. -/
 theorem same_pair_respects_declared_custody (identityAt : Nat → Option Identity) (pair : PresentPair)
     (exactId : checkPresent identityAt expected pair = .ok ()) :
-    completeResult access .success (fun () => .required pair) =
+    completeResult access (fun () => .required pair) =
       .accepted (some (.borrowed access pair)) ∧
     trySharedFromRaw identityAt expected pair.toRaw =
       .accepted (some (.owned (.shared pair))) := by
@@ -881,23 +912,24 @@ example : checkOwnerBorrow tables expected (.arc firstOwner.toRaw) = .ok (.arc f
 /-!
 ## Completing a declared borrowed result
 
-The caller checks native status before reading the initialized pair. A typed
+Normal return supplies the initialized value. A typed
 optional output uses tag zero for absence. A present result carries
 the implementation's exact view and borrows the actual borrow source.
 
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
 
-example : completeResult .shared .success (fun () => .optional none) = .accepted none := rfl
+example : completeResult .shared (fun () => .optional none) = .accepted none := rfl
 
-example : completeResult .exclusive .success (fun () => .required firstOwner) =
+example : completeResult .exclusive (fun () => .required firstOwner) =
     .accepted (some (.borrowed .exclusive firstOwner)) := rfl
 
-example : completeResult .shared .success (fun () => .optional (some firstOwner)) =
+example : completeResult .shared (fun () => .optional (some firstOwner)) =
     .accepted (some (.borrowed .shared firstOwner)) := rfl
 
-example (read : Unit → BorrowedSlot) : completeResult .shared (.failure 2) read =
-    .rejected (.native 2) none := rfl
+example (read : Unit → BorrowedSlot) :
+    completeMethodResult 1 (fun () => completeResult .shared read) (fun () => 0) =
+      .rejected (.application 0) none := rfl
 
 /-! The next examples use symbolic pairs to exercise exact identity,
 declared ownership, and dispatch through the boxed allocation’s own table. -/

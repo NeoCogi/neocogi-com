@@ -1,13 +1,13 @@
 //! Stable status-code representation and built-in neocogi-com-sdk error categories.
 //!
-//! A negative native return signals failure. A nonnegative return signals
-//! successful delivery. [`NcStatus`] preserves unknown extension codes.
+//! In services and scoped calls a negative native status signals failure.
+//! Ordinary NCIDL slots return void and can carry a status as data. [`NcStatus`] preserves unknown extension codes.
 //! Inside a tagged `ComResult::Err`, the tag determines the outcome and the
 //! status is data, regardless of sign.
 
-/// Status returned by COM ABI calls.
+/// Status carried by COM ABI calls.
 ///
-/// Non-negative values are considered success. Negative values are errors.
+/// The sign convention applies only when this value selects the outcome.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NcStatus(i32);
@@ -33,11 +33,11 @@ impl NcStatus {
         !self.is_ok()
     }
 
-    /// Encodes a failure in a native call's returned status.
+    /// Normalizes an internal failure for a native status or a generated error arm.
     ///
-    /// A nonnegative return would promise initialized output. Preserve negative
-    /// codes and map other codes to [`NC_E_INVALID_ARG`]. A tagged
-    /// `ComResult::Err` has its own discriminator and keeps its payload unchanged.
+    /// Preserve negative codes and map other codes to [`NC_E_INVALID_ARG`].
+    /// Never apply this to a declared application error. A delivered
+    /// `ComResult::Err` preserves its payload regardless of sign.
     pub const fn normalize_error(self) -> Self {
         if self.is_err() { self } else { NC_E_INVALID_ARG }
     }

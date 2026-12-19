@@ -46,8 +46,8 @@ enum NativeChoice: i32 {
 #[id("6b32e8a9-7dc1-575f-9348-8616f657bcba")]
 /// Independent C code calls this generated slot using only the explicit wire layout.
 interface INativeChoice {
-    /// Returns the checked native value unchanged through the generated output codec.
-    fn echo(&self, value: NativeChoice) -> NativeChoice;
+    /// Reports malformed native tags and bool bytes through the declared result.
+    fn echo(&self, value: NativeChoice) -> ComResult<NativeChoice, Status>;
     /// Produces two values without reading old output bytes; returns required total.
     fn output(&self, output: &mut [NativeChoice]) -> ComResult<u32, Status>;
     /// Promises successful delivery of a copied value.
@@ -69,12 +69,12 @@ interface INativeCapability {
     fn load(&self, mode: u32) -> ComResult<ComOption<ComArc<INativeValue>>, Status>;
     #[scoped]
     fn observed(&self, mode: u32) -> ComResult<ComOption<&INativeValue>, Status>;
-    fn read(&self, borrow: ComOption<&INativeValue>) -> i32;
+    fn read(&self, borrow: ComOption<&INativeValue>) -> ComResult<i32, Status>;
     fn invalidate(&self) -> ComResult<(), Status>;
     fn invalidate_borrowed(&self, target: &mut INativeBoxedActions);
     fn stable(&self, mode: u32) -> ComResult<ComOption<&INativeValue>, Status>;
     fn direct_borrow(&self, mode: u32) -> ComResult<ComOption<&INativeValue>, Status>;
-    fn read_borrow(&self, borrow: NativeBorrow<&INativeValue>) -> i32;
+    fn read_borrow(&self, borrow: NativeBorrow<&INativeValue>) -> ComResult<i32, Status>;
     fn find_borrow(&self, mode: u32) -> ComResult<NativeBorrow<&INativeValue>, Status>;
     #[scoped]
     fn visit_borrow(&self, mode: u32) -> ComResult<ComResult<&INativeValue, i32>, Status>;
@@ -102,4 +102,14 @@ interface INativeBoxedActions {
 
 interface INativeOwnerBorrows {
     fn read(&self, shared: &ComArc<INativeValue>, weak: &ComWeak<INativeValue>, boxed: &ComBox<INativeValue>) -> ComResult<i32, Status>;
+}
+
+/// The same ordinary signatures are implemented independently in Rust and C.
+interface INativeReturns {
+    fn mark(&self, output: &mut [u8]);
+    fn negative(&self) -> Status;
+    fn fixed(&self) -> [u32; 3];
+    fn optional(&self, mode: u32) -> ComOption<u32>;
+    fn nested(&self, mode: u32) -> ComResult<ComResult<u32, Status>, Status>;
+    fn command(&self, mode: u32) -> ComResult<(), Status>;
 }

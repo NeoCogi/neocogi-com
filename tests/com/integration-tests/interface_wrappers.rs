@@ -101,10 +101,9 @@ unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
 }
 
 /// Alternate call behavior for an otherwise exact signed adapter table.
-unsafe extern "C" fn alternate_value(_: *mut core::ffi::c_void, out: *mut neocogi_com_sdk::NcMethodResult<u32>) -> NcStatus {
+unsafe extern "C" fn alternate_value(_: *mut core::ffi::c_void, out: *mut neocogi_com_sdk::ValueResult<u32, neocogi_com_sdk::NcStatus>) {
     // SAFETY: The checked wrapper provides one writable result slot.
-    unsafe { out.write(neocogi_com_sdk::NcMethodResult::ok(97)) };
-    neocogi_com_sdk::NC_OK
+    unsafe { out.write(neocogi_com_sdk::ValueResult::ok(97)) };
 }
 
 static ALTERNATE_DERIVED: IDerivedVTable = IDerivedVTable {

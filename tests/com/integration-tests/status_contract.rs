@@ -37,20 +37,20 @@ fn error_status_cases() -> [(NcStatus, NcStatus); 5] {
 
 #[test]
 fn delivered_errors_preserve_the_exact_payload_for_every_return_shape() {
-    use neocogi_com_sdk::NcMethodResult;
+    use neocogi_com_sdk::ValueResult;
 
     let invalid = ComArc::<IInvalidStatusAbi>::new(InvalidStatusObject);
     let raw = invalid.as_raw();
     for (payload, _) in error_status_cases() {
-        let mut plain = NcMethodResult::ok(17);
-        let mut object = NcMethodResult::err(NC_OK);
-        let mut unit = NcMethodResult::ok(0);
+        let mut plain = ValueResult::ok(17);
+        let mut object = ValueResult::err(NC_OK);
+        let mut unit = ValueResult::ok(0);
         // SAFETY: this pair is live and each tagged slot is distinct and writable.
-        // Native success initializes precisely the selected arm of each record.
+        // Normal return initializes precisely the selected arm of each record.
         unsafe {
-            assert_eq!(((*raw.vtable).plain)(raw.object, payload, &mut plain), NC_OK);
-            assert_eq!(((*raw.vtable).object)(raw.object, payload, &mut object), NC_OK);
-            assert_eq!(((*raw.vtable).void)(raw.object, payload, &mut unit), NC_OK);
+            ((*raw.vtable).plain)(raw.object, payload, &mut plain);
+            ((*raw.vtable).object)(raw.object, payload, &mut object);
+            ((*raw.vtable).void)(raw.object, payload, &mut unit);
             assert_eq!(plain.take(), Err(payload));
             assert!(matches!(object.take(), Err(status) if status == payload));
             assert_eq!(unit.take(), Err(payload));
@@ -107,17 +107,17 @@ fn generated_thunks_normalize_receiver_borrow_errors() {
         // SAFETY: target and static VTABLE stay live across the synchronous calls.
         let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw(raw) };
 
-        let mut plain = neocogi_com_sdk::NcMethodResult::ok(0xfeed_beef);
-        let mut object = neocogi_com_sdk::NcMethodResult::err(NC_OK);
-        let mut unit = neocogi_com_sdk::NcMethodResult::ok(0);
-        // SAFETY: the slots contain known sentinels, preserved on borrow refusal.
+        let mut plain = neocogi_com_sdk::ValueResult::ok(0xfeed_beef);
+        let mut object = neocogi_com_sdk::ValueResult::err(NC_OK);
+        let mut unit = neocogi_com_sdk::ValueResult::ok(0);
+        // SAFETY: a rejecting borrow hook must overwrite all three sentinels with Err.
         unsafe {
-            assert_eq!(((*raw.vtable).plain)(raw.object, NC_OK, &mut plain), expected);
-            assert_eq!(((*raw.vtable).object)(raw.object, NC_OK, &mut object), expected);
-            assert_eq!(((*raw.vtable).void)(raw.object, NC_OK, &mut unit), expected);
-            assert_eq!(plain.take(), Ok(0xfeed_beef));
-            assert!(matches!(object.take(), Err(NC_OK)));
-            assert_eq!(unit.take(), Ok(0));
+            ((*raw.vtable).plain)(raw.object, NC_OK, &mut plain);
+            ((*raw.vtable).object)(raw.object, NC_OK, &mut object);
+            ((*raw.vtable).void)(raw.object, NC_OK, &mut unit);
+            assert_eq!(plain.take(), Err(expected));
+            assert!(matches!(object.take(), Err(status) if status == expected));
+            assert_eq!(unit.take(), Err(expected));
         }
         assert_eq!(view.plain(NC_OK), ComResult::Err(expected));
         assert!(matches!(view.object(NC_OK), ComResult::Err(status) if status == expected));

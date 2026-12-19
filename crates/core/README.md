@@ -155,6 +155,8 @@ These types have different ownership and conversion rules:
 | `NcAbiDigest` | `unsafe as_digest<'a>(self) -> Option<&'a [u8; 32]>` | One nullable pointer to a fixed digest. `from_static` requires a static 32-byte array; `EMPTY` explicitly represents absence. |
 | `NcCopyFromBufferOffset<'a, T>` | `as_slice(&self) -> &'a [T]` | Holds an actual Rust slice. The logical offset does not slice or shift its storage. |
 | `NcOutputWriter<'a, T>` | `push`, `extend_from_slice`, `forward` | Implementation writes fresh copied wire slots and never reads old contents. |
+| `ValueResult<W, E>` | `ok(value)` / `err(error)` | C tag and active union arm. A transferred credit must be taken once. Ordinary methods initialize a declared result on every normal return. |
+| `PreparedOutput<'a, T>` | `NcOutput::prepare()` | Reserves writable capacity before dispatch to a plain method. A fallible wrapper prepares its own view. |
 | `NcOutputBuffer<T>` / `NcOutput<'a, T>` | `output(offset, capacity)`; published `as_slice()` | Caller owns reusable result storage; only the successful initialized prefix is observable. |
 | `INcStringAbi` / `INcBytesAbi` | Raw length, indexed-byte, and bulk-copy vtable operations | A COM reference retains the implementation. Safe allocating conversions live in the facade. |
 

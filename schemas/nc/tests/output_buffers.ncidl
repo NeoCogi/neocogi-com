@@ -12,7 +12,7 @@ enum Choice: u8 {
     Value(Flag),
 }
 
-/// One record, one array and 999998 active booleans exhaust the value budget.
+/// The fixed array alone exceeds the former one-million-value cap.
 struct LargeFlags {
-    values: [bool; 999998],
+    values: [bool; 1000001],
 }

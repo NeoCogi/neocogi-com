@@ -1,7 +1,13 @@
-/// Large wire arrays have tiny native results and remain checked before dispatch.
+/// Fixed arrays cross in either direction with checked active elements.
 interface IArrays: builtins::Send + builtins::Sync {
     /// Unit elements occupy one raw byte each but no native application bytes.
     fn accept(&self, values: [(); 65536]) -> ComResult<u32, Status>;
+    /// Writes at most one value at the requested offset.
+    fn fill(&self, output: &mut [u32]);
+    /// Return one full fixed array into caller storage.
+    fn plain(&self) -> [u8; 65536];
+    /// Return the same array inside a selected success payload.
+    fn checked(&self) -> ComResult<[u8; 65536], Status>;
 }
 
 /// Observable owner used to test partial acquisition and independent retention.

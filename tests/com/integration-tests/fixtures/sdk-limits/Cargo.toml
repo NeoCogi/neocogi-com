@@ -1,0 +1,28 @@
+[package]
+name = "nc-sdk-limits-fixture"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[workspace]
+
+[lib]
+name = "nc_sdk_limits"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "sdk-limits-host"
+path = "src/main.rs"
+required-features = ["host"]
+
+[features]
+dynamic-plugin = []
+host = ["dep:neocogi-com-host"]
+
+[dependencies]
+neocogi-com-sdk = { path = "../../../../../crates/com", features = ["runtime"] }
+neocogi-com-host = { path = "../../../../../crates/host", optional = true }
+
+[build-dependencies]
+neocogi-idl = { path = "../../../../../crates/idl" }

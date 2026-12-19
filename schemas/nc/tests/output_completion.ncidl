@@ -1,12 +1,12 @@
 /// Nested booleans exercise producer validity and explicit raw checks.
 struct Details {
-    /// A fixed array changes both the maximum count and maximum depth.
+    /// An array contributes two active Boolean elements.
     flags: [bool; 2],
 }
 
-/// Unequal alternatives make input-only budget checks insufficient.
+/// Each case exercises a different number of active fields.
 enum Choice: u8 {
-    /// Cheap current value does not bound an implementation's possible replacement.
+    /// An empty case has no payload to validate.
     Idle,
     /// More expensive but still allocation-free output.
     Filled(Details),
@@ -29,8 +29,8 @@ interface IComplete {
     fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>, choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> ComResult<Choice, Status>;
     /// Direct numeric buffers retain their existing allocation-free identity path.
     fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> ComResult<u32, Status>;
-    /// An excessive actual return fails after implementation entry.
-    fn excessive(&mut self, first: ComBox<IItem>) -> ComResult<[CountAtom; 100000], Status>;
+    /// Return the complete array after retaining the transferred owner.
+    fn large_array(&mut self, first: ComBox<IItem>) -> ComResult<[CountAtom; 100000], Status>;
     /// Replaces one owner and completes numeric and boolean outputs together.
     fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> ComResult<ComBox<IItem>, Status>;
     /// Encodes copied inputs before dispatching a call-scoped borrow.
@@ -41,10 +41,12 @@ interface IComplete {
 #[id("ce20f285-8e98-58aa-818f-77520ca88fd0")]
 /// Ordinary outputs admit capacity before entry and acquire all results before publication.
 interface IOrdinaryOutputs {
-    /// A later buffer may exceed the maximum output budget.
+    /// Writes a full prefix of nested choices.
     fn buffers(&self, flags: &mut [bool], choices: &mut [Choice]) -> ComResult<(), Status>;
-    /// An invalid copied return must not publish an earlier buffer.
-    fn result(&self, flags: &mut [bool]) -> ComResult<[CountAtom; 100000], Status>;
+    /// Returns one full fixed array without a failure channel.
+    fn get(&self) -> [CountAtom; 100000];
+    /// A plain method uses a separate prepared output for variable capacity.
+    fn atoms(&self, output: &mut [CountAtom]);
 }
 
 #[id("bd3502ac-3df3-506f-8c24-c2c007395d75")]

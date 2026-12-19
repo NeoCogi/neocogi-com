@@ -51,15 +51,16 @@ fn direct_input_keeps_the_original_pointer_and_allows_empty_null() {
     assert!(empty.as_slice().is_empty());
 }
 
-/// A converted buffer charges its count before pointer checks and still checks contents.
+/// A representable count reaches shape validation even above local traversal
+/// limits. Valid backing still requires valid active fields before acquisition.
 #[cfg(feature = "alloc")]
 #[test]
-fn converted_input_checks_budget_then_shape_then_values() {
+fn converted_input_checks_shape_and_values_without_a_traversal_limit() {
     use neocogi_com::{MAX_VALUE_COUNT, NC_E_INVALID_ARG, decode_value_buffer};
 
     // SAFETY: Checked imports admit null only for the empty region.
     let decode_null = |len| unsafe { decode_value_buffer::<bool>(ptr::null(), len) };
-    assert_eq!(decode_null(MAX_VALUE_COUNT as u64 + 1), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(decode_null(MAX_VALUE_COUNT as u64 + 1), Err(NC_E_POINTER));
     assert_eq!(decode_null(1), Err(NC_E_POINTER));
     assert_eq!(decode_null(0), Ok(Vec::new()));
     let raw = [1_u8, 0, 2];

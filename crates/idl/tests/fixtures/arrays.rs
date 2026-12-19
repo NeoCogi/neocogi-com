@@ -3,7 +3,7 @@
 mod tests {
     use super::*;
     use std::cell::Cell;
-    use neocogi_com_sdk::{com_object, ComArc, ComResult, DecodedInput, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, ValueArray, NC_E_INVALID_ARG};
+    use neocogi_com_sdk::{com_object, ComResult, DecodedInput, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, ValueArray, NC_E_INVALID_ARG};
 
     /// Counts accepted input calls, so validation failures cannot hide dispatch.
     #[com_object(IArrays)]
@@ -32,7 +32,7 @@ mod tests {
         }
     }
 
-    /// Real generated thunks must reject an invalid nested boolean before dispatch.
+    /// Plain methods round-trip valid arrays. Checked imports reject invalid nested bytes.
     #[test]
     fn copied_arrays_round_trip_and_validate_raw_elements() {
         let calls = std::rc::Rc::new(Cell::new(0));
@@ -43,13 +43,11 @@ mod tests {
         let mut destination = neocogi_com_sdk::NcOutputBuffer::new();
         assert_eq!(arrays.output(destination.output(0, 1)), ComResult::Ok(()));
         assert_eq!(destination.as_slice(), [[true, false, true]]);
-        let raw = arrays.as_raw();
         let bad = ValueArray { elements: [0u8, 2, 1] };
-        let mut out = core::mem::MaybeUninit::uninit();
-        // SAFETY: all wire storage and the object/table pair are live. The bad
+        // SAFETY: all wire bytes are initialized. The bad
         // byte is legal u8 storage and must never become an unchecked Rust bool.
         unsafe {
-            assert_eq!(((*raw.vtable).echo)(raw.object, bad, out.as_mut_ptr()), NC_E_INVALID_ARG);
+            assert_eq!(neocogi_com_sdk::decode_inline::<[bool; 3]>(&bad), Err(NC_E_INVALID_ARG));
             assert!(matches!(DecodedInput::<[bool; 3]>::from_raw(&bad, 1), Err(NC_E_INVALID_ARG)));
         }
         assert_eq!(calls.get(), 2);

@@ -263,8 +263,13 @@ fn generated_thunks_normalize_value_conversion_errors() {
         extern proof.codec;
         use proof.codec::CustomCodec;
         interface IItem {}
+        enum Selection { Borrowed(&IItem), Copied(CustomCodec) }
         interface IService {
-            fn round_trip(&mut self, item: ComBox<IItem>, input: CustomCodec) -> CustomCodec;
+            fn round_trip(&mut self, item: ComBox<IItem>, input: CustomCodec) -> ComResult<CustomCodec, Status>;
+            fn produce(&self) -> ComResult<CustomCodec, Status>;
+            fn fill(&self, output: &mut [CustomCodec]) -> ComResult<(), Status>;
+            #[scoped]
+            fn visit(&self) -> ComResult<Selection, Status>;
         }
         "#,
     )
@@ -281,11 +286,14 @@ fn generated_thunks_normalize_value_conversion_errors() {
         .expect("generated CustomCodec ComValueType impl");
     let custom_com_value = r#"
     unsafe impl ::neocogi_com_sdk::ComValue for CustomCodec {
-        const BORROW_ABI_REPR: bool = false;
+        const INLINE: bool = true;
         type AbiRepr = __NcAbiRepr;
         type KeepAlive = ();
 
         fn encode_value(&self, _budget: &mut ::neocogi_com_sdk::ValueBudget) -> ::core::result::Result<(Self::AbiRepr, Self::KeepAlive), ::neocogi_com_sdk::NcStatus> {
+            _budget.value(|_| unsafe { self.encode_prechecked() })
+        }
+        unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, ()), ::neocogi_com_sdk::NcStatus> {
             if let Some(status) = ENCODE_ERROR.with(Cell::get) {
                 return ::core::result::Result::Err(status);
             }
@@ -293,6 +301,9 @@ fn generated_thunks_normalize_value_conversion_errors() {
         }
 
         unsafe fn decode_value(wire: &Self::AbiRepr, _budget: &mut ::neocogi_com_sdk::ValueBudget) -> ::core::result::Result<Self, ::neocogi_com_sdk::NcStatus> {
+            _budget.value(|_| unsafe { Self::decode_prechecked(wire) })
+        }
+        unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, ::neocogi_com_sdk::NcStatus> {
             if let Some(status) = DECODE_ERROR.with(Cell::get) {
                 return ::core::result::Result::Err(status);
             }
@@ -301,6 +312,56 @@ fn generated_thunks_normalize_value_conversion_errors() {
     }
     impl ::neocogi_com_sdk::ComValueType for CustomCodec {"#;
     let codec_bindings = format!("{before_value}{custom_com_value}{after_value}");
+    // The identity still matches when only a private Rust codec changes.
+    // Exercise each use in isolation so another slot cannot mask the error.
+    for (declaration, inline, expected) in [
+        ("fn plain(&self) -> CustomCodec;", true, "plain method requires an infallible inline codec"),
+        ("fn view(&self, input: &CustomCodec);", true, "plain method requires an infallible inline codec"),
+        (
+            "fn fill(&self, output: &mut [CustomCodec]) -> ComResult<(), Status>;",
+            false,
+            "matched ABI requires an inline codec",
+        ),
+        ("fn read(&self, input: &[CustomCodec]);", true, "converted input slices require ComResult"),
+    ] {
+        let source = format!("extern proof.codec; use proof.codec::CustomCodec; interface IConsumer {{ {declaration} }}");
+        let service = crate::parse_module(Path::new("proof/service.ncidl"), &source).unwrap();
+        let codec = crate::parse_module(Path::new("proof/codec.ncidl"), "struct CustomCodec { code: i32 }").unwrap();
+        let graph = crate::resolve_modules(vec![codec, service]).unwrap();
+        let bindings = crate::generate::generate_rust_with_paths(&graph, "proof.service", &paths).unwrap();
+        let codec = if declaration.contains("&[") {
+            // Keep valid inline conversion while withholding the direct layout proof.
+            codec_bindings.replace("const INLINE: bool = true;", "const INFALLIBLE_INLINE: bool = true;")
+        } else {
+            codec_bindings.replace("const INLINE: bool = true;", &format!("const INLINE: bool = {inline};"))
+        };
+        let fixture = format!(
+            r#"
+            extern crate self as proof_codec_host;
+            pub mod codec {{
+                use core::cell::Cell;
+                use neocogi_com_sdk::NcStatus;
+                thread_local! {{
+                    static DECODE_ERROR: Cell<Option<NcStatus>> = const {{ Cell::new(None) }};
+                    static ENCODE_ERROR: Cell<Option<NcStatus>> = const {{ Cell::new(None) }};
+                }}
+                {codec}
+            }}
+            {bindings}
+        "#
+        );
+        std::fs::write(consumer.directory.path().join("src/lib.rs"), fixture).unwrap();
+        let result = std::process::Command::new("cargo")
+            .args(["check", "--offline", "--manifest-path"])
+            .arg(consumer.directory.path().join("Cargo.toml"))
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("E0080") && error.contains(expected),
+            "{declaration}: {error}"
+        );
+    }
     let bindings = crate::generate::generate_rust_with_paths(&graph, "proof.service", &paths).unwrap();
     let source = format!(
         r#"
@@ -334,9 +395,22 @@ fn generated_thunks_normalize_value_conversion_errors() {
         #[neocogi_com_sdk::com_object(IService, ownership = exclusive)]
         struct Service(#[com_persist(skip)] Arc<AtomicUsize>);
         impl IService for Service {{
-            fn round_trip(&mut self, _item: ComBox<IItemAbi>, input: codec::CustomCodec) -> codec::CustomCodec {{
+            fn round_trip(&mut self, _item: ComBox<IItemAbi>, input: codec::CustomCodec) -> neocogi_com_sdk::ComResult<codec::CustomCodec, NcStatus> {{
                 self.0.fetch_add(1, Ordering::SeqCst);
-                input
+                neocogi_com_sdk::ComResult::Ok(input)
+            }}
+            fn produce(&self) -> neocogi_com_sdk::ComResult<codec::CustomCodec, NcStatus> {{
+                self.0.fetch_add(1, Ordering::SeqCst);
+                neocogi_com_sdk::ComResult::Ok(codec::CustomCodec {{ code: 7 }})
+            }}
+            fn fill(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, codec::CustomCodec>) -> neocogi_com_sdk::ComResult<(), NcStatus> {{
+                self.0.fetch_add(1, Ordering::SeqCst);
+                output.push(codec::CustomCodec {{ code: 7 }}).unwrap();
+                neocogi_com_sdk::ComResult::Ok(())
+            }}
+            fn visit<R>(&self, deliver: impl for<'a> FnOnce(neocogi_com_sdk::ComResult<Selection<'a>, NcStatus>) -> R) -> R {{
+                self.0.fetch_add(1, Ordering::SeqCst);
+                deliver(neocogi_com_sdk::ComResult::Ok(Selection::Copied(codec::CustomCodec {{ code: 7 }})))
             }}
         }}
 
@@ -349,7 +423,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 (NcStatus::from_code(-12), NcStatus::from_code(-12)),
             ];
             let calls = Arc::new(AtomicUsize::new(0));
-            let service = ComBox::<IServiceAbi>::new(Service(calls.clone()));
+            let mut service = ComBox::<IServiceAbi>::new(Service(calls.clone()));
             let raw = service.as_raw();
             let input_wire: <codec::CustomCodec as ComValue>::AbiRepr =
                 neocogi_com_sdk::encode_inline(&codec::CustomCodec {{ code: 7 }}).unwrap();
@@ -357,30 +431,48 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 neocogi_com_sdk::encode_inline(&codec::CustomCodec {{ code: 0x55aa_1234 }}).unwrap();
 
             for (raw_error, expected) in cases {{
-                // 1. Input decode_inline failure: method must not run, output untouched, box dropped once.
+                // 1. Input decode_inline failure: method must not run, deliver an error, drop the box once.
                 codec::DECODE_ERROR.with(|cell| cell.set(Some(raw_error)));
                 codec::ENCODE_ERROR.with(|cell| cell.set(None));
                 let drops = Arc::new(AtomicUsize::new(0));
                 let item = ComBox::<IItemAbi>::new(Item(drops.clone()));
-                let mut out = sentinel_wire;
+                let mut out = neocogi_com_sdk::ValueResult::ok(sentinel_wire);
                 let before_calls = calls.load(Ordering::SeqCst);
-                let status = unsafe {{ ((*raw.vtable).round_trip)(raw.object, item, input_wire, &mut out) }};
-                assert_eq!(status, expected);
-                assert_eq!(out.code, sentinel_wire.code);
+                unsafe {{ ((*raw.vtable).round_trip)(raw.object, item, input_wire, &mut out) }};
+                assert_eq!(unsafe {{ out.take() }}.err(), Some(expected));
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls);
                 assert_eq!(drops.load(Ordering::SeqCst), 1);
 
-                // 2. Return encode_inline failure: output untouched, box dropped once.
+                // 2. Return encode_inline failure: deliver an error, drop the box once.
                 codec::DECODE_ERROR.with(|cell| cell.set(None));
                 codec::ENCODE_ERROR.with(|cell| cell.set(Some(raw_error)));
                 let drops = Arc::new(AtomicUsize::new(0));
                 let item = ComBox::<IItemAbi>::new(Item(drops.clone()));
-                let mut out = sentinel_wire;
-                let status = unsafe {{ ((*raw.vtable).round_trip)(raw.object, item, input_wire, &mut out) }};
-                assert_eq!(status, expected);
-                assert_eq!(out.code, sentinel_wire.code);
+                let mut out = neocogi_com_sdk::ValueResult::ok(sentinel_wire);
+                unsafe {{ ((*raw.vtable).round_trip)(raw.object, item, input_wire, &mut out) }};
+                assert_eq!(unsafe {{ out.take() }}.err(), Some(expected));
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls + 1);
                 assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+                // Caller preparation fails before the box crosses the boundary.
+                let drops = Arc::new(AtomicUsize::new(0));
+                let item = ComBox::<IItemAbi>::new(Item(drops.clone()));
+                let result = service.round_trip(item, codec::CustomCodec {{ code: 7 }});
+                assert_eq!(result.into_result().err(), Some(expected));
+                assert_eq!(calls.load(Ordering::SeqCst), before_calls + 1);
+                assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+                // Return decoding, buffer acquisition and scoped success decoding
+                // can each fail locally after a successful implementation call.
+                codec::ENCODE_ERROR.with(|cell| cell.set(None));
+                codec::DECODE_ERROR.with(|cell| cell.set(Some(raw_error)));
+                assert_eq!(service.produce().into_result().err(), Some(expected));
+                let mut buffer = neocogi_com_sdk::NcOutputBuffer::new();
+                assert_eq!(service.fill(buffer.output(0, 1)).into_result(), Err(expected));
+                assert!(buffer.is_empty());
+                let result = IServiceAbi::with_visit(service.as_com_ref(), |_| panic!("invalid success reached closure"));
+                assert_eq!(result.into_result(), Err::<(), _>(expected));
+                assert_eq!(calls.load(Ordering::SeqCst), before_calls + 4);
             }}
             codec::DECODE_ERROR.with(|cell| cell.set(None));
             codec::ENCODE_ERROR.with(|cell| cell.set(None));
