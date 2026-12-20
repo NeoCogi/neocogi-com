@@ -209,7 +209,12 @@ jobs:
             if "$@" 2>&1 | tee "$log"; then
               return 0
             fi
-            diagnostic=$(tail -n 45 "$log")
+            # Keep the last command and failure within the 4 KiB annotation.
+            # Cargo's JSON artifact records remain available in the full log.
+            diagnostic=$(
+              awk '/^\+ / { command = $0 } END { if (command != "") print substr(command, 1, 800) }' "$log"
+              awk '!/^\{"reason":/ && !/^\+ /' "$log" | tail -n 45 | tail -c 3000
+            )
             diagnostic=${diagnostic//%/%25}
             diagnostic=${diagnostic//$'\r'/%0D}
             diagnostic=${diagnostic//$'\n'/%0A}
