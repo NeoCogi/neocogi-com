@@ -327,16 +327,15 @@ fn plain_c_uses_the_issued_registration() {
 
 /// Build the trusted provenance fixture for the test target, including cross-built
 /// i686 tests. Keep the nested Cargo invocation off the enclosing build's lock.
-fn provenance_library() -> std::path::PathBuf {
+fn provenance_library(output: &std::path::Path) -> std::path::PathBuf {
     use std::{env::consts, path::Path, process::Command};
 
     let target = env!("NC_FIXTURE_TARGET");
-    let output = Path::new(env!("OUT_DIR")).join("provenance");
     let status = Command::new(env!("CARGO"))
         .args(["build", "--offline", "--locked", "--target", target, "--manifest-path"])
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-provenance/Cargo.toml"))
         .arg("--target-dir")
-        .arg(&output)
+        .arg(output)
         .status()
         .unwrap();
     assert!(status.success());
@@ -350,19 +349,23 @@ fn provenance_library() -> std::path::PathBuf {
 /// Require a completion marker so a stale libtest filter cannot pass silently.
 #[test]
 fn plain_c_inspects_and_enumerates_the_linked_catalog() {
-    const CHILD: &str = "NC_C_CATALOG_CHILD";
+    const CHILD_TARGET: &str = "NC_C_CATALOG_TARGET";
     const DONE: &str = "C catalog checks passed";
-    if std::env::var_os(CHILD).is_none() {
+    let Some(target) = std::env::var_os(CHILD_TARGET) else {
+        // A second Cargo tree under OUT_DIR exceeds the MSVC linker's path limit.
+        // The parent can remove the build only after the child releases its pinned DLL.
+        let stage = tempfile::tempdir().expect("short target for the catalog plugin");
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "host_abi::plain_c_inspects_and_enumerates_the_linked_catalog", "--nocapture"])
-            .env(CHILD, "1")
+            .env(CHILD_TARGET, stage.path())
             .output()
             .unwrap();
         assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains(DONE), "{output:?}");
+        stage.close().expect("remove the catalog plugin after child exit");
         return;
-    }
+    };
 
-    let library = provenance_library();
+    let library = provenance_library(std::path::Path::new(&target));
     let path = library.to_str().unwrap();
     let api = neocogi_com_host::initialize_process().runtime;
     let id = guid_from_qualified_name("nc.tests.provenance");
