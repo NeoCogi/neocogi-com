@@ -911,27 +911,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn read_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_0: ::core::primitive::u32,
             __nc_out: *mut crate::ValueResult<
                 <::core::primitive::u32 as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_0 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -1120,7 +1106,7 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn variant_is_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_2: ::core::primitive::u32,
             __nc_arg_1_offset: ::core::primitive::u64,
             __nc_arg_1_len: ::core::primitive::u64,
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -1131,20 +1117,6 @@ const _: () = {
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_2 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_2)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_arg_1_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
@@ -1219,7 +1191,7 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn fail_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_3: <crate::NcStatus as crate::ComValue>::AbiRepr,
+            __nc_arg_0_3: crate::NcStatus,
             __nc_arg_1_0_offset: ::core::primitive::u64,
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -1229,20 +1201,6 @@ const _: () = {
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_3 = match unsafe {
-                crate::decode_inline::<crate::NcStatus>(&__nc_arg_0_3)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
@@ -1620,72 +1578,16 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn create_serializer_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-            __nc_arg_1: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_arg_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_arg_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+            __nc_arg_0: ::core::primitive::u64,
+            __nc_arg_1: ::core::primitive::u32,
+            __nc_arg_2: ::core::primitive::u32,
+            __nc_arg_3: ::core::primitive::u64,
             __nc_out: *mut crate::ValueResult<
                 crate::ComBox<self::ISerializerAbi>,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0 = match unsafe {
-                crate::decode_inline::<::core::primitive::u64>(&__nc_arg_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
-            let __nc_arg_1 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_1)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
-            let __nc_arg_2 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_2)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
-            let __nc_arg_3 = match unsafe {
-                crate::decode_inline::<::core::primitive::u64>(&__nc_arg_3)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -1739,10 +1641,10 @@ const _: () = {
             __nc_arg_0_0_offset: ::core::primitive::u64,
             __nc_arg_0_0_len: ::core::primitive::u64,
             __nc_arg_0_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-            __nc_arg_1_0: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-            __nc_arg_2_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_arg_3_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_arg_4: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+            __nc_arg_1_0: ::core::primitive::u64,
+            __nc_arg_2_0: ::core::primitive::u32,
+            __nc_arg_3_0: ::core::primitive::u32,
+            __nc_arg_4: ::core::primitive::u64,
             __nc_out: *mut crate::ValueResult<
                 crate::ComBox<self::IDeserializerAbi>,
                 crate::NcStatus,
@@ -1769,62 +1671,6 @@ const _: () = {
                 __nc_arg_0_0_offset,
                 __nc_arg_0_0_values.as_slice(),
             );
-            let __nc_arg_1_0 = match unsafe {
-                crate::decode_inline::<::core::primitive::u64>(&__nc_arg_1_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
-            let __nc_arg_2_0 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_2_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
-            let __nc_arg_3_0 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_3_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
-            let __nc_arg_4 = match unsafe {
-                crate::decode_inline::<::core::primitive::u64>(&__nc_arg_4)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -2369,27 +2215,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u8_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_0: <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_0: ::core::primitive::u8,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_0 = match unsafe {
-                crate::decode_inline::<::core::primitive::u8>(&__nc_arg_0_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2427,27 +2259,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u16_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_1: <::core::primitive::u16 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_1: ::core::primitive::u16,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_1 = match unsafe {
-                crate::decode_inline::<::core::primitive::u16>(&__nc_arg_0_1)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2485,27 +2303,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_2: ::core::primitive::u32,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_2 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_2)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2543,27 +2347,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_3: ::core::primitive::u64,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_3 = match unsafe {
-                crate::decode_inline::<::core::primitive::u64>(&__nc_arg_0_3)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2601,27 +2391,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i8_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_4: <::core::primitive::i8 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_4: ::core::primitive::i8,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_4 = match unsafe {
-                crate::decode_inline::<::core::primitive::i8>(&__nc_arg_0_4)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2659,27 +2435,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i16_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_5: <::core::primitive::i16 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_5: ::core::primitive::i16,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_5 = match unsafe {
-                crate::decode_inline::<::core::primitive::i16>(&__nc_arg_0_5)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2717,27 +2479,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_6: <::core::primitive::i32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_6: ::core::primitive::i32,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_6 = match unsafe {
-                crate::decode_inline::<::core::primitive::i32>(&__nc_arg_0_6)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2775,27 +2523,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_7: <::core::primitive::i64 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_7: ::core::primitive::i64,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_7 = match unsafe {
-                crate::decode_inline::<::core::primitive::i64>(&__nc_arg_0_7)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2833,27 +2567,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_f32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_8: <::core::primitive::f32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_8: ::core::primitive::f32,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_8 = match unsafe {
-                crate::decode_inline::<::core::primitive::f32>(&__nc_arg_0_8)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -2891,27 +2611,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_f64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_9: <::core::primitive::f64 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_9: ::core::primitive::f64,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_9 = match unsafe {
-                crate::decode_inline::<::core::primitive::f64>(&__nc_arg_0_9)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -3073,27 +2779,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn write_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_12: ::core::primitive::u32,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_12 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_12)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -3197,27 +2889,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn write_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_14: ::core::primitive::u32,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_14 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_14)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -3255,27 +2933,13 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn write_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_15: ::core::primitive::u32,
             __nc_out: *mut crate::ValueResult<
                 <() as crate::ComValue>::AbiRepr,
                 crate::NcStatus,
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_15 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_15)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -3313,7 +2977,7 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn write_variant_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_16: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_0_16: ::core::primitive::u32,
             __nc_arg_1_offset: ::core::primitive::u64,
             __nc_arg_1_len: ::core::primitive::u64,
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -3324,20 +2988,6 @@ const _: () = {
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_16 = match unsafe {
-                crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_16)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_arg_1_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
@@ -3412,7 +3062,7 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn fail_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_arg_0_17: <crate::NcStatus as crate::ComValue>::AbiRepr,
+            __nc_arg_0_17: crate::NcStatus,
             __nc_arg_1_0_offset: ::core::primitive::u64,
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -3422,20 +3072,6 @@ const _: () = {
             >,
         ) {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_arg_0_17 = match unsafe {
-                crate::decode_inline::<crate::NcStatus>(&__nc_arg_0_17)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(
-                            __nc_out,
-                            __nc_status.normalize_error(),
-                        );
-                    }
-                    return;
-                }
-            };
             let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,

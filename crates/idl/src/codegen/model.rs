@@ -71,7 +71,9 @@ pub enum AbiArgKind {
         /// C tagged union and checked conversions, emitted once per enum.
         wire: proc_macro2::TokenStream,
     },
-    /// ABI-safe scalar or aggregate passed directly by value.
+    /// An unrestricted built-in passed unchanged through the vtable.
+    DirectScalar,
+    /// A copied scalar or aggregate with a checked inline codec.
     Plain,
     /// Call-scoped source buffer lowered to a const element pointer plus bounds.
     CopyFromBufferOffset {
@@ -115,7 +117,9 @@ pub struct AbiReturn {
 pub enum AbiReturnKind {
     /// Ordinary void completion with no output pointer.
     Void,
-    /// ABI-safe value returned through an output pointer.
+    /// An untagged built-in written to and read from its native scalar slot.
+    DirectScalar,
+    /// A copied value or declared result with a checked inline codec.
     Plain,
     /// Ordinary enum result with at least one borrowed or owning case.
     Tagged {

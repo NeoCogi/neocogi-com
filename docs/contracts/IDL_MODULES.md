@@ -393,7 +393,13 @@ provider owns them, including on an early error.
 See [explicit method results](../abi.md#explicit-method-results) for native
 tag and output publication rules.
 
-Generated methods share the `ValueResult` helpers for copied successes.
+An integer, float, `Guid` or `Status` argument crosses the vtable unchanged.
+Plain results of those types use the same scalar in the caller's slot.
+NCIDL selects this rule from the resolved built-in type after substitution.
+Boolean bytes, enums and aggregates keep their checked codecs.
+
+Generated methods share the `ValueResult` helpers for copied successes
+inside a declared status result, including scalar successes.
 The provider encodes directly into caller storage. It publishes output
 counts only if encoding completed the success arm. The caller decodes
 that arm in place before acquiring any counts. Both sides preserve the

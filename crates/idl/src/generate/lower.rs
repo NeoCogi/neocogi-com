@@ -78,6 +78,29 @@ fn buffer(element_ty: syn::Type, output: bool, nc: &syn::Path) -> (syn::Type, sy
     }
 }
 
+/// Only these built-ins have the same Rust and wire type and accept every
+/// initialized bit pattern. Match the resolved scalar, never a Rust spelling
+/// or a nominal type whose layout happens to match.
+fn direct_scalar(ty: &IdlType) -> bool {
+    use crate::ScalarType;
+    let IdlType::Scalar(scalar) = ty else { return false };
+    match scalar {
+        ScalarType::Bool => false,
+        ScalarType::I8
+        | ScalarType::I16
+        | ScalarType::I32
+        | ScalarType::I64
+        | ScalarType::U8
+        | ScalarType::U16
+        | ScalarType::U32
+        | ScalarType::U64
+        | ScalarType::F32
+        | ScalarType::F64
+        | ScalarType::Guid
+        | ScalarType::Status => true,
+    }
+}
+
 /// Ownership alternatives are exhaustive over the validated IDL input grammar.
 fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Parameter) -> Result<AbiArg, GenerateError> {
     let ty = parameter.payload();
@@ -85,6 +108,10 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
         .passing()
         .ok_or_else(|| GenerateError::new("input slot lacks its resolved passing rule"))?;
     let (rust_ty, abi_ty, kind) = match passing {
+        ParameterPassing::Copied if direct_scalar(ty) => {
+            let ty = rust_type(value_type(graph, module, ty)?)?;
+            (ty.clone(), ty, AbiArgKind::DirectScalar)
+        }
         ParameterPassing::Copied => {
             let ty = rust_type(value_type(graph, module, ty)?)?;
             let nc = &graph.support;
@@ -193,6 +220,16 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 rust_ty: syn::parse_quote!(()),
                 abi_ty: syn::parse_quote!(()),
                 kind: AbiReturnKind::Void,
+            });
+        }
+        // A declared ComResult still needs the shared tagged result codec,
+        // even when its success payload is an unrestricted scalar.
+        ReturnPassing::Copied if !method.is_fallible() && direct_scalar(ty) => {
+            let ty = rust_type(value_type(graph, module, ty)?)?;
+            return Ok(AbiReturn {
+                rust_ty: ty.clone(),
+                abi_ty: ty,
+                kind: AbiReturnKind::DirectScalar,
             });
         }
         ReturnPassing::Copied => {

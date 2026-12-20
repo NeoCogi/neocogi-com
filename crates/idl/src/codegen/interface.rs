@@ -293,7 +293,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // Each by-value ComBox parameter already owns its input when the thunk
         // starts. Rust drops these locals on any subsequent conversion error.
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
-            AbiArgKind::ComBox => quote! {},
+            AbiArgKind::DirectScalar | AbiArgKind::ComBox => quote! {},
             AbiArgKind::OwnerBorrow { source, interface_ty } => {
                 let ident = &arg.binding;
                 let wrapper = format_ident!("{}", source.wrapper());
@@ -410,7 +410,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             }
             AbiReturnKind::BorrowedResult { .. } => quote! { #value_local.as_raw() },
             AbiReturnKind::Owned(OwnerReturnKind::Arc) if method.fallible => quote! { #value_local.into_raw() },
-            AbiReturnKind::Owned(_) => quote! { #value_local },
+            AbiReturnKind::DirectScalar | AbiReturnKind::Owned(_) => quote! { #value_local },
         };
         // SAFETY: the caller supplies aligned writable result storage.
         let deliver = |wire: TokenStream| quote! { unsafe { #output_local.write(#wire); } };
@@ -756,13 +756,17 @@ fn check_method_codecs(nc: &syn::Path, method: &AbiMethod) -> TokenStream {
             }
             AbiArgKind::OutputBuffer { element_ty } => checks.extend(copied(element_ty)),
             AbiArgKind::BorrowedValue { value_ty, inline: true } => checks.extend(copied(value_ty)),
-            AbiArgKind::ComBox | AbiArgKind::OwnerBorrow { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::BorrowedValue { inline: false, .. } => {}
+            AbiArgKind::DirectScalar
+            | AbiArgKind::ComBox
+            | AbiArgKind::OwnerBorrow { .. }
+            | AbiArgKind::ComRef { .. }
+            | AbiArgKind::BorrowedValue { inline: false, .. } => {}
         }
     }
     match &method.ok.kind {
         AbiReturnKind::Plain => checks.extend(copied(&method.ok.rust_ty)),
         AbiReturnKind::Tagged { .. } => checks.extend(tagged(&method.ok.abi_ty)),
-        AbiReturnKind::Void | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => {}
+        AbiReturnKind::Void | AbiReturnKind::DirectScalar | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => {}
     }
     if checks.is_empty() {
         checks
@@ -892,7 +896,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Owned(OwnerReturnKind::Arc) if method.fallible => {
                     decode(checked(nc, method, names, quote! { unsafe { #nc::ComArc::try_from_raw(#result_local) } }))
                 }
-                AbiReturnKind::Owned(_) => raw,
+                AbiReturnKind::DirectScalar | AbiReturnKind::Owned(_) => raw,
                 AbiReturnKind::BorrowedResult { interface_ty, mutable } => {
                     let handle = if *mutable {
                         quote! { ComMut }
@@ -979,7 +983,8 @@ fn safe_receiver(receiver: AbiReceiver) -> proc_macro2::TokenStream {
 fn raw_vtable_arg_params(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::Plain
+        AbiArgKind::DirectScalar
+        | AbiArgKind::Plain
         | AbiArgKind::TaggedBorrow { .. }
         | AbiArgKind::BorrowedValue { .. }
         | AbiArgKind::ComRef { .. }
@@ -1031,7 +1036,9 @@ fn safe_arg_preparation(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateN
         AbiArgKind::OutputBuffer { .. } if !method.fallible => return Some(quote! { let mut #ident = #ident; }),
         AbiArgKind::OutputBuffer { .. } => quote! { #ident.prepare() },
         AbiArgKind::CopyFromBufferOffset { .. } => quote! { #nc::EncodedInput::new(#ident) },
-        AbiArgKind::ComBox | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => return None,
+        AbiArgKind::DirectScalar | AbiArgKind::ComBox | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => {
+            return None;
+        }
     };
     let mutable = matches!(arg.kind, AbiArgKind::OutputBuffer { .. }).then(|| quote! { mut });
     let prepared = checked(nc, method, names, prepare);
@@ -1044,7 +1051,7 @@ fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2
     match &arg.kind {
         AbiArgKind::ComBox => vec![quote! { #ident }],
         AbiArgKind::BorrowedValue { .. } => vec![quote! { #ident.as_ptr() }],
-        AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => vec![quote! { #ident }],
+        AbiArgKind::DirectScalar | AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => vec![quote! { #ident }],
         AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => vec![quote! { #ident.as_raw() }],
         AbiArgKind::CopyFromBufferOffset { .. } => vec![quote! { #ident.offset() }, quote! { #ident.len() }, quote! { #ident.as_ptr() }],
         AbiArgKind::OutputBuffer { .. } => vec![

@@ -6,7 +6,8 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
-- Regenerate NCIDL bindings with the matching SDK. Copied method results
+- Regenerate NCIDL bindings with the matching SDK. Integer, float, GUID
+  and status arguments and plain results pass directly. Copied method results
   use shared `ValueResult::write_result` and `read_result` helpers. They
   replace the generated use of the retired `write_ok` helper. Native
   layouts, signatures and error semantics are unchanged.

@@ -15,24 +15,21 @@ pub(crate) fn literal_doc(text: String, span: proc_macro2::Span) -> proc_macro2:
 pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) -> Vec<proc_macro2::TokenStream> {
     let method_ident = &method.ident;
     let arg_docs = method.args.iter().flat_map(raw_vtable_arg_docs);
-    let status_doc = match &method.ok.kind {
-        AbiReturnKind::Void => quote! {
-            #[doc = "Returns void with no result slot. Normal return completes the call."]
-        },
-        AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
-            #[doc = "Returns void. Every normal return initializes the active representation in the caller’s `out` slot."]
-        },
+    let has_output = !matches!(method.ok.kind, AbiReturnKind::Void);
+    let status_doc = if has_output {
+        quote! { #[doc = "Returns void. Every normal return initializes the active representation in the caller’s `out` slot."] }
+    } else {
+        quote! { #[doc = "Returns void with no result slot. Normal return completes the call."] }
     };
     let receiver_access = match method.receiver {
         AbiReceiver::Shared => "The caller must have shared target access for the call.",
         AbiReceiver::Mutable => "The caller must have exclusive target access across all projections for the call.",
     };
-    let result_safety = match &method.ok.kind {
-        AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
+    let result_safety = has_output.then(|| {
+        quote! {
             #[doc = "`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized."]
-        },
-    };
+        }
+    });
     let tag_doc = method.fallible.then(|| quote! {
         #[doc = "Delivery initializes the declared tagged result. Only `Ok` transfers the following value and publishes buffer counts. `Err` carries the exact status payload."]
     });
@@ -81,7 +78,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
         AbiArgKind::BorrowedValue { .. } => {
             "Supply a non-null, aligned pointer to an initialized wire record. Keep the record and its active pointees live through the call."
         }
-        AbiArgKind::Plain => "Passed by value.",
+        AbiArgKind::DirectScalar | AbiArgKind::Plain => "Passed by value.",
         AbiArgKind::TaggedBorrow { .. } => {
             "Supply the signed variant tag and its initialized fields. Keep the exact interface in a borrowed case alive with the required access through the call."
         }
@@ -141,7 +138,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 #[doc = "On success, no output value is written."]
             }]
         }
-        AbiReturnKind::Plain => {
+        AbiReturnKind::DirectScalar | AbiReturnKind::Plain => {
             let abi_ty = &ok.abi_ty;
             vec![literal_doc(
                 format!("The success payload is `{abi_ty}`.", abi_ty = abi_ty.to_token_stream()),
@@ -182,13 +179,12 @@ fn borrow_access(mutable: bool) -> &'static str {
 pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> {
     let method_ident = &method.ident;
     let arg_docs = method.args.iter().flat_map(|arg| safe_arg_docs(arg, nc, method.fallible));
-    let wrapper_doc = match &method.ok.kind {
-        AbiReturnKind::Void => quote! {
-            #[doc = "This wrapper calls the native void method with no result slot."]
-        },
-        AbiReturnKind::Plain | AbiReturnKind::Tagged { .. } | AbiReturnKind::Owned(_) | AbiReturnKind::BorrowedResult { .. } => quote! {
+    let wrapper_doc = if matches!(method.ok.kind, AbiReturnKind::Void) {
+        quote! { #[doc = "This wrapper calls the native void method with no result slot."] }
+    } else {
+        quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the selected value on normal return."]
-        },
+        }
     };
     let return_docs = safe_return_docs(&method.ok);
     let status_doc = if method.fallible {
@@ -233,7 +229,7 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path, fallible: bool) -> Vec
             format!("- `{ident}` borrows its exact generated message representation; the receiver acquires owned fields before retaining data."),
             ident.span(),
         )],
-        AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => {
+        AbiArgKind::DirectScalar | AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => {
             let rust_ty = &arg.rust_ty;
             vec![literal_doc(
                 format!("- `{ident}` is passed by value as `{rust_ty}`.", rust_ty = rust_ty.to_token_stream()),
@@ -292,7 +288,7 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 #[doc = "On success, returns `()`."]
             }]
         }
-        AbiReturnKind::Plain => {
+        AbiReturnKind::DirectScalar | AbiReturnKind::Plain => {
             let rust_ty = &ok.rust_ty;
             vec![literal_doc(
                 format!("On success, returns `{rust_ty}` from the ABI out slot.", rust_ty = rust_ty.to_token_stream()),

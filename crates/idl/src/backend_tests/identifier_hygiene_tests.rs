@@ -3,6 +3,31 @@ use crate as neocogi_idl;
 use std::{fs, path::Path, process::Command};
 use quote::quote;
 
+/// Round trips alone cannot distinguish a direct slot from an unnecessary
+/// pair of checked conversions. Inspect both sides of an isolated method.
+#[test]
+fn only_unrestricted_scalar_slots_skip_inline_conversion() {
+    let emit = |ty: &str| {
+        let source = format!("interface Echo {{ fn echo(&self, value: {ty}) -> {ty}; }}");
+        let module = crate::parse_module(Path::new("proof/direct.ncidl"), &source).unwrap();
+        let graph = crate::resolve_modules(vec![module]).unwrap();
+        crate::generate_rust(&graph, "proof.direct").unwrap()
+    };
+    for ty in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "Guid", "Status"] {
+        let code = emit(ty);
+        for operation in ["encode_inline", "decode_inline", "write_inline"] {
+            assert!(!code.contains(operation), "{ty} still calls {operation}");
+        }
+    }
+    for ty in ["bool", "[u32; 2]", "ComOption<u32>"] {
+        let code = emit(ty);
+        assert!(
+            code.contains("encode_inline") && code.contains("decode_inline") && code.contains("write_inline"),
+            "{ty}"
+        );
+    }
+}
+
 /// A caller can edit a detached syntax model after parsing. Resolution
 /// still owns the public metadata name and the private prefix.
 #[test]

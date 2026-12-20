@@ -826,10 +826,6 @@ const _: () = {
         < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
         "matched ABI requires an inline codec"
     );
-    ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
 };
 const _: () = {
     ::core::assert!(
@@ -855,10 +851,6 @@ const _: () = {
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
         < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
         "matched ABI requires an inline codec"
     );
@@ -872,10 +864,6 @@ const _: () = {
     );
 };
 const _: () = {
-    ::core::assert!(
-        < crate ::NcStatus as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
     ::core::assert!(
         < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
         "matched ABI requires an inline codec"
@@ -1484,7 +1472,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `maximum` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `maximum` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1493,7 +1481,7 @@ pub struct IDeserializerVTable {
     )]
     pub read_record: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_0: ::core::primitive::u32,
         __nc_out: *mut crate::ValueResult<
             <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -1595,7 +1583,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `index` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
@@ -1606,7 +1594,7 @@ pub struct IDeserializerVTable {
     )]
     pub variant_is: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_2: ::core::primitive::u32,
         __nc_arg_1_offset: ::core::primitive::u64,
         __nc_arg_1_len: ::core::primitive::u64,
         __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -1630,7 +1618,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
+    ///- `status` uses ABI storage `crate :: NcStatus` for `crate :: NcStatus`. Passed by value.
     ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -1640,7 +1628,7 @@ pub struct IDeserializerVTable {
     )]
     pub fail: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_3: <crate::NcStatus as crate::ComValue>::AbiRepr,
+        __nc_arg_0_3: crate::NcStatus,
         __nc_arg_1_0_offset: ::core::primitive::u64,
         __nc_arg_1_0_len: ::core::primitive::u64,
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -2193,12 +2181,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_0: ::core::primitive::u32,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
-            let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
-                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1.normalize_error());
-                }
-            };
             let mut __nc_out_17 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<
                     <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -2233,9 +2215,9 @@ const _: () = {
             __nc_arg_0_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
             let __nc_arg_0_1 = match crate::EncodedInput::new(__nc_arg_0_1) {
-                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
+                ::core::result::Result::Err(__nc_error_1) => {
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_18 = ::core::mem::MaybeUninit::<
@@ -2332,22 +2314,16 @@ const _: () = {
             __nc_arg_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
             __nc_arg_2: ::core::primitive::bool,
         ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
-            let __nc_arg_0_2 = match crate::encode_inline(&__nc_arg_0_2) {
-                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                ::core::result::Result::Err(__nc_error_3) => {
-                    return crate::ComResult::Err(__nc_error_3.normalize_error());
-                }
-            };
             let __nc_arg_1 = match crate::EncodedInput::new(__nc_arg_1) {
-                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                ::core::result::Result::Err(__nc_error_4) => {
-                    return crate::ComResult::Err(__nc_error_4.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
+                ::core::result::Result::Err(__nc_error_2) => {
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
-                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                ::core::result::Result::Err(__nc_error_5) => {
-                    return crate::ComResult::Err(__nc_error_5.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
+                ::core::result::Result::Err(__nc_error_3) => {
+                    return crate::ComResult::Err(__nc_error_3.normalize_error());
                 }
             };
             let mut __nc_out_21 = ::core::mem::MaybeUninit::<
@@ -2390,16 +2366,10 @@ const _: () = {
             __nc_arg_0_3: crate::NcStatus,
             __nc_arg_1_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_3 = match crate::encode_inline(&__nc_arg_0_3) {
-                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6.normalize_error());
-                }
-            };
             let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
-                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
+                ::core::result::Result::Err(__nc_error_4) => {
+                    return crate::ComResult::Err(__nc_error_4.normalize_error());
                 }
             };
             let mut __nc_out_22 = ::core::mem::MaybeUninit::<
@@ -2795,41 +2765,7 @@ impl ISerializationDiagnosticsAbi {
 }
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-};
-const _: () = {
-    ::core::assert!(
         < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
         "matched ABI requires an inline codec"
     );
 };
@@ -2881,10 +2817,10 @@ pub struct ISerializationFormatVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
-    ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `max_depth` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `max_values` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
+    ///- `max_bytes` uses ABI storage `:: core :: primitive :: u64` for `:: core :: primitive :: u64`. Passed by value.
+    ///- `max_elements` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `max_depth` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `max_values` uses ABI storage `:: core :: primitive :: u64` for `:: core :: primitive :: u64`. Passed by value.
     ///
     ///The success payload is `crate :: ComBox < self :: ISerializerAbi >` for `crate :: ComBox < self :: ISerializerAbi >`. The caller receives the sole exclusive owner; interface queries cannot duplicate it.
     #[allow(
@@ -2893,10 +2829,10 @@ pub struct ISerializationFormatVTable {
     )]
     pub create_serializer: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-        __nc_arg_1: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_arg_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_arg_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+        __nc_arg_0: ::core::primitive::u64,
+        __nc_arg_1: ::core::primitive::u32,
+        __nc_arg_2: ::core::primitive::u32,
+        __nc_arg_3: ::core::primitive::u64,
         __nc_out: *mut crate::ValueResult<
             crate::ComBox<self::ISerializerAbi>,
             crate::NcStatus,
@@ -2916,10 +2852,10 @@ pub struct ISerializationFormatVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
     ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
-    ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
-    ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `max_depth` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `max_values` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
+    ///- `max_bytes` uses ABI storage `:: core :: primitive :: u64` for `:: core :: primitive :: u64`. Passed by value.
+    ///- `max_elements` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `max_depth` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `max_values` uses ABI storage `:: core :: primitive :: u64` for `:: core :: primitive :: u64`. Passed by value.
     ///
     ///The success payload is `crate :: ComBox < self :: IDeserializerAbi >` for `crate :: ComBox < self :: IDeserializerAbi >`. The caller receives the sole exclusive owner; interface queries cannot duplicate it.
     #[allow(
@@ -2931,10 +2867,10 @@ pub struct ISerializationFormatVTable {
         __nc_arg_0_0_offset: ::core::primitive::u64,
         __nc_arg_0_0_len: ::core::primitive::u64,
         __nc_arg_0_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-        __nc_arg_1_0: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-        __nc_arg_2_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_arg_3_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_arg_4: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+        __nc_arg_1_0: ::core::primitive::u64,
+        __nc_arg_2_0: ::core::primitive::u32,
+        __nc_arg_3_0: ::core::primitive::u32,
+        __nc_arg_4: ::core::primitive::u64,
         __nc_out: *mut crate::ValueResult<
             crate::ComBox<self::IDeserializerAbi>,
             crate::NcStatus,
@@ -3003,30 +2939,6 @@ const _: () = {
             __nc_arg_2: ::core::primitive::u32,
             __nc_arg_3: ::core::primitive::u64,
         ) -> crate::ComResult<crate::ComBox<self::ISerializerAbi>, crate::NcStatus> {
-            let __nc_arg_0 = match crate::encode_inline(&__nc_arg_0) {
-                ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                ::core::result::Result::Err(__nc_error) => {
-                    return crate::ComResult::Err(__nc_error.normalize_error());
-                }
-            };
-            let __nc_arg_1 = match crate::encode_inline(&__nc_arg_1) {
-                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                ::core::result::Result::Err(__nc_error_0) => {
-                    return crate::ComResult::Err(__nc_error_0.normalize_error());
-                }
-            };
-            let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
-                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1.normalize_error());
-                }
-            };
-            let __nc_arg_3 = match crate::encode_inline(&__nc_arg_3) {
-                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2.normalize_error());
-                }
-            };
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<crate::ComBox<self::ISerializerAbi>, crate::NcStatus>,
             >::uninit();
@@ -3044,9 +2956,9 @@ const _: () = {
             };
             crate::ComResult::Ok(
                 match unsafe { __nc_out_0.assume_init().take() } {
-                    ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                    ::core::result::Result::Err(__nc_error_3) => {
-                        return crate::ComResult::Err(__nc_error_3);
+                    ::core::result::Result::Ok(__nc_ok) => __nc_ok,
+                    ::core::result::Result::Err(__nc_error) => {
+                        return crate::ComResult::Err(__nc_error);
                     }
                 },
             )
@@ -3074,33 +2986,9 @@ const _: () = {
             __nc_arg_4: ::core::primitive::u64,
         ) -> crate::ComResult<crate::ComBox<self::IDeserializerAbi>, crate::NcStatus> {
             let __nc_arg_0_0 = match crate::EncodedInput::new(__nc_arg_0_0) {
-                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                ::core::result::Result::Err(__nc_error_4) => {
-                    return crate::ComResult::Err(__nc_error_4.normalize_error());
-                }
-            };
-            let __nc_arg_1_0 = match crate::encode_inline(&__nc_arg_1_0) {
-                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                ::core::result::Result::Err(__nc_error_5) => {
-                    return crate::ComResult::Err(__nc_error_5.normalize_error());
-                }
-            };
-            let __nc_arg_2_0 = match crate::encode_inline(&__nc_arg_2_0) {
-                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6.normalize_error());
-                }
-            };
-            let __nc_arg_3_0 = match crate::encode_inline(&__nc_arg_3_0) {
-                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7.normalize_error());
-                }
-            };
-            let __nc_arg_4 = match crate::encode_inline(&__nc_arg_4) {
-                ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
-                ::core::result::Result::Err(__nc_error_8) => {
-                    return crate::ComResult::Err(__nc_error_8.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
+                ::core::result::Result::Err(__nc_error_0) => {
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
@@ -3126,9 +3014,9 @@ const _: () = {
             };
             crate::ComResult::Ok(
                 match unsafe { __nc_out_1.assume_init().take() } {
-                    ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
-                    ::core::result::Result::Err(__nc_error_9) => {
-                        return crate::ComResult::Err(__nc_error_9);
+                    ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
+                    ::core::result::Result::Err(__nc_error_1) => {
+                        return crate::ComResult::Err(__nc_error_1);
                     }
                 },
             )
@@ -3649,90 +3537,50 @@ const _: () = {
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
+};
+const _: () = {
     ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u16 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
+};
+const _: () = {
     ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
+};
+const _: () = {
     ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u64 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
+        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
+};
+const _: () = {
     ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::i8 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
-    ::core::assert!(
-        < ::core::primitive::i16 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
-    );
-};
-const _: () = {
-    ::core::assert!(
-        < ::core::primitive::i32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
-    );
-};
-const _: () = {
-    ::core::assert!(
-        < ::core::primitive::i64 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
-    );
-};
-const _: () = {
-    ::core::assert!(
-        < ::core::primitive::f32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
-        < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
-    );
-};
-const _: () = {
-    ::core::assert!(
-        < ::core::primitive::f64 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
     ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
@@ -3757,10 +3605,6 @@ const _: () = {
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
@@ -3775,27 +3619,15 @@ const _: () = {
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
     ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
-    ::core::assert!(
         < () as crate ::ComValue > ::INLINE, "matched ABI requires an inline codec"
     );
 };
 const _: () = {
-    ::core::assert!(
-        < ::core::primitive::u32 as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
     ::core::assert!(
         < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
         "matched ABI requires an inline codec"
@@ -3809,10 +3641,6 @@ const _: () = {
     );
 };
 const _: () = {
-    ::core::assert!(
-        < crate ::NcStatus as crate ::ComValue > ::INLINE,
-        "matched ABI requires an inline codec"
-    );
     ::core::assert!(
         < ::core::primitive::u8 as crate ::ComValue > ::INLINE,
         "matched ABI requires an inline codec"
@@ -4032,7 +3860,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u8`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: u8` for `:: core :: primitive :: u8`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4041,7 +3869,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_u8: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_0: <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_0: ::core::primitive::u8,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4060,7 +3888,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: u16 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u16`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: u16` for `:: core :: primitive :: u16`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4069,7 +3897,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_u16: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_1: <::core::primitive::u16 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_1: ::core::primitive::u16,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4088,7 +3916,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4097,7 +3925,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_u32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_2: ::core::primitive::u32,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4116,7 +3944,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: u64` for `:: core :: primitive :: u64`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4125,7 +3953,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_u64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_3: ::core::primitive::u64,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4144,7 +3972,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: i8 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i8`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: i8` for `:: core :: primitive :: i8`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4153,7 +3981,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_i8: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_4: <::core::primitive::i8 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_4: ::core::primitive::i8,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4172,7 +4000,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: i16 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i16`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: i16` for `:: core :: primitive :: i16`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4181,7 +4009,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_i16: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_5: <::core::primitive::i16 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_5: ::core::primitive::i16,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4200,7 +4028,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: i32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i32`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: i32` for `:: core :: primitive :: i32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4209,7 +4037,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_i32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_6: <::core::primitive::i32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_6: ::core::primitive::i32,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4228,7 +4056,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: i64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i64`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: i64` for `:: core :: primitive :: i64`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4237,7 +4065,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_i64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_7: <::core::primitive::i64 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_7: ::core::primitive::i64,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4256,7 +4084,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: f32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: f32`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: f32` for `:: core :: primitive :: f32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4265,7 +4093,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_f32: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_8: <::core::primitive::f32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_8: ::core::primitive::f32,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4284,7 +4112,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `value` uses ABI storage `< :: core :: primitive :: f64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: f64`. Passed by value.
+    ///- `value` uses ABI storage `:: core :: primitive :: f64` for `:: core :: primitive :: f64`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4293,7 +4121,7 @@ pub struct ISerializerVTable {
     )]
     pub serialize_f64: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_9: <::core::primitive::f64 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_9: ::core::primitive::f64,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4370,7 +4198,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `fields` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `fields` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4379,7 +4207,7 @@ pub struct ISerializerVTable {
     )]
     pub write_record: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_12: ::core::primitive::u32,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4428,7 +4256,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `length` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `length` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4437,7 +4265,7 @@ pub struct ISerializerVTable {
     )]
     pub write_sequence: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_14: ::core::primitive::u32,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4456,7 +4284,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `pairs` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `pairs` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4465,7 +4293,7 @@ pub struct ISerializerVTable {
     )]
     pub write_map: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_15: ::core::primitive::u32,
         __nc_out: *mut crate::ValueResult<
             <() as crate::ComValue>::AbiRepr,
             crate::NcStatus,
@@ -4484,7 +4312,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
+    ///- `index` uses ABI storage `:: core :: primitive :: u32` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
@@ -4495,7 +4323,7 @@ pub struct ISerializerVTable {
     )]
     pub write_variant: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_16: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_arg_0_16: ::core::primitive::u32,
         __nc_arg_1_offset: ::core::primitive::u64,
         __nc_arg_1_len: ::core::primitive::u64,
         __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -4519,7 +4347,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be aligned, exclusively writable storage disjoint from all inputs and other outputs. Old contents may be uninitialized.
-    ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
+    ///- `status` uses ABI storage `crate :: NcStatus` for `crate :: NcStatus`. Passed by value.
     ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned storage holding valid wire elements that remain live and immutable for the call. An empty buffer may use a null pointer.
     ///
     ///The success payload is `< () as crate :: ComValue > :: AbiRepr`.
@@ -4529,7 +4357,7 @@ pub struct ISerializerVTable {
     )]
     pub fail: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_17: <crate::NcStatus as crate::ComValue>::AbiRepr,
+        __nc_arg_0_17: crate::NcStatus,
         __nc_arg_1_0_offset: ::core::primitive::u64,
         __nc_arg_1_0_len: ::core::primitive::u64,
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -4670,12 +4498,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_0: ::core::primitive::u8,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
-                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                ::core::result::Result::Err(__nc_error_0) => {
-                    return crate::ComResult::Err(__nc_error_0.normalize_error());
-                }
-            };
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4704,12 +4526,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_1: ::core::primitive::u16,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_1 = match crate::encode_inline(&__nc_arg_0_1) {
-                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1.normalize_error());
-                }
-            };
             let mut __nc_out_3 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4738,12 +4554,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_2: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_2 = match crate::encode_inline(&__nc_arg_0_2) {
-                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2.normalize_error());
-                }
-            };
             let mut __nc_out_4 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4772,12 +4582,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_3: ::core::primitive::u64,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_3 = match crate::encode_inline(&__nc_arg_0_3) {
-                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                ::core::result::Result::Err(__nc_error_3) => {
-                    return crate::ComResult::Err(__nc_error_3.normalize_error());
-                }
-            };
             let mut __nc_out_5 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4806,12 +4610,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_4: ::core::primitive::i8,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_4 = match crate::encode_inline(&__nc_arg_0_4) {
-                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                ::core::result::Result::Err(__nc_error_4) => {
-                    return crate::ComResult::Err(__nc_error_4.normalize_error());
-                }
-            };
             let mut __nc_out_6 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4840,12 +4638,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_5: ::core::primitive::i16,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_5 = match crate::encode_inline(&__nc_arg_0_5) {
-                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                ::core::result::Result::Err(__nc_error_5) => {
-                    return crate::ComResult::Err(__nc_error_5.normalize_error());
-                }
-            };
             let mut __nc_out_7 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4874,12 +4666,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_6: ::core::primitive::i32,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_6 = match crate::encode_inline(&__nc_arg_0_6) {
-                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6.normalize_error());
-                }
-            };
             let mut __nc_out_8 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4908,12 +4694,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_7: ::core::primitive::i64,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_7 = match crate::encode_inline(&__nc_arg_0_7) {
-                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7.normalize_error());
-                }
-            };
             let mut __nc_out_9 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4942,12 +4722,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_8: ::core::primitive::f32,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_8 = match crate::encode_inline(&__nc_arg_0_8) {
-                ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
-                ::core::result::Result::Err(__nc_error_8) => {
-                    return crate::ComResult::Err(__nc_error_8.normalize_error());
-                }
-            };
             let mut __nc_out_10 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -4976,12 +4750,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_9: ::core::primitive::f64,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_9 = match crate::encode_inline(&__nc_arg_0_9) {
-                ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
-                ::core::result::Result::Err(__nc_error_9) => {
-                    return crate::ComResult::Err(__nc_error_9.normalize_error());
-                }
-            };
             let mut __nc_out_11 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -5011,9 +4779,9 @@ const _: () = {
             __nc_arg_0_10: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_10 = match crate::EncodedInput::new(__nc_arg_0_10) {
-                ::core::result::Result::Ok(__nc_ok_10) => __nc_ok_10,
-                ::core::result::Result::Err(__nc_error_10) => {
-                    return crate::ComResult::Err(__nc_error_10.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
+                ::core::result::Result::Err(__nc_error_0) => {
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             let mut __nc_out_12 = ::core::mem::MaybeUninit::<
@@ -5047,9 +4815,9 @@ const _: () = {
             __nc_arg_0_11: ::core::primitive::bool,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_11 = match crate::encode_inline(&__nc_arg_0_11) {
-                ::core::result::Result::Ok(__nc_ok_11) => __nc_ok_11,
-                ::core::result::Result::Err(__nc_error_11) => {
-                    return crate::ComResult::Err(__nc_error_11.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
+                ::core::result::Result::Err(__nc_error_1) => {
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_13 = ::core::mem::MaybeUninit::<
@@ -5080,12 +4848,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_12: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_12 = match crate::encode_inline(&__nc_arg_0_12) {
-                ::core::result::Result::Ok(__nc_ok_12) => __nc_ok_12,
-                ::core::result::Result::Err(__nc_error_12) => {
-                    return crate::ComResult::Err(__nc_error_12.normalize_error());
-                }
-            };
             let mut __nc_out_14 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -5115,9 +4877,9 @@ const _: () = {
             __nc_arg_0_13: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_13 = match crate::EncodedInput::new(__nc_arg_0_13) {
-                ::core::result::Result::Ok(__nc_ok_13) => __nc_ok_13,
-                ::core::result::Result::Err(__nc_error_13) => {
-                    return crate::ComResult::Err(__nc_error_13.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
+                ::core::result::Result::Err(__nc_error_2) => {
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             let mut __nc_out_15 = ::core::mem::MaybeUninit::<
@@ -5150,12 +4912,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_14: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_14 = match crate::encode_inline(&__nc_arg_0_14) {
-                ::core::result::Result::Ok(__nc_ok_14) => __nc_ok_14,
-                ::core::result::Result::Err(__nc_error_14) => {
-                    return crate::ComResult::Err(__nc_error_14.normalize_error());
-                }
-            };
             let mut __nc_out_16 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -5184,12 +4940,6 @@ const _: () = {
             &mut self,
             __nc_arg_0_15: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_15 = match crate::encode_inline(&__nc_arg_0_15) {
-                ::core::result::Result::Ok(__nc_ok_15) => __nc_ok_15,
-                ::core::result::Result::Err(__nc_error_15) => {
-                    return crate::ComResult::Err(__nc_error_15.normalize_error());
-                }
-            };
             let mut __nc_out_17 = ::core::mem::MaybeUninit::<
                 crate::ValueResult<<() as crate::ComValue>::AbiRepr, crate::NcStatus>,
             >::uninit();
@@ -5222,22 +4972,16 @@ const _: () = {
             __nc_arg_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
             __nc_arg_2: ::core::primitive::bool,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_16 = match crate::encode_inline(&__nc_arg_0_16) {
-                ::core::result::Result::Ok(__nc_ok_16) => __nc_ok_16,
-                ::core::result::Result::Err(__nc_error_16) => {
-                    return crate::ComResult::Err(__nc_error_16.normalize_error());
-                }
-            };
             let __nc_arg_1 = match crate::EncodedInput::new(__nc_arg_1) {
-                ::core::result::Result::Ok(__nc_ok_17) => __nc_ok_17,
-                ::core::result::Result::Err(__nc_error_17) => {
-                    return crate::ComResult::Err(__nc_error_17.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
+                ::core::result::Result::Err(__nc_error_3) => {
+                    return crate::ComResult::Err(__nc_error_3.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
-                ::core::result::Result::Ok(__nc_ok_18) => __nc_ok_18,
-                ::core::result::Result::Err(__nc_error_18) => {
-                    return crate::ComResult::Err(__nc_error_18.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
+                ::core::result::Result::Err(__nc_error_4) => {
+                    return crate::ComResult::Err(__nc_error_4.normalize_error());
                 }
             };
             let mut __nc_out_18 = ::core::mem::MaybeUninit::<
@@ -5275,16 +5019,10 @@ const _: () = {
             __nc_arg_0_17: crate::NcStatus,
             __nc_arg_1_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
-            let __nc_arg_0_17 = match crate::encode_inline(&__nc_arg_0_17) {
-                ::core::result::Result::Ok(__nc_ok_19) => __nc_ok_19,
-                ::core::result::Result::Err(__nc_error_19) => {
-                    return crate::ComResult::Err(__nc_error_19.normalize_error());
-                }
-            };
             let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
-                ::core::result::Result::Ok(__nc_ok_20) => __nc_ok_20,
-                ::core::result::Result::Err(__nc_error_20) => {
-                    return crate::ComResult::Err(__nc_error_20.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
+                ::core::result::Result::Err(__nc_error_5) => {
+                    return crate::ComResult::Err(__nc_error_5.normalize_error());
                 }
             };
             let mut __nc_out_19 = ::core::mem::MaybeUninit::<

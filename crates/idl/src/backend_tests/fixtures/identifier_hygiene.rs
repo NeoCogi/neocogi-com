@@ -463,6 +463,8 @@ mod primitive_shadow {
                 echo!(unsigned_wide, p::u64);
                 echo!(float_word, p::f32);
                 echo!(float_wide, p::f64);
+                echo!(identifier, NcGuid);
+                echo!(status, NcStatus);
                 fn buffers(&self, text: NcCopyFromBufferOffset<'_, p::u8>, input: NcCopyFromBufferOffset<'_, p::bool>,
                     mut output: NcOutputWriter<'_, p::bool>) -> neocogi_com_sdk::ComResult<p::u32, NcStatus> {
                     assert_eq!(text.offset(), 7);
@@ -488,14 +490,14 @@ mod primitive_shadow {
                 assert_eq!(::core::mem::size_of_val(&empty), 1);
                 use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType as S, ValueType};
                 let methods = IPrimitivesAbi::IDL_INTERFACE.methods;
-                assert_eq!(methods.len(), 14);
-                let scalars = [S::Bool, S::I8, S::I16, S::I32, S::I64, S::U8, S::U16, S::U32, S::U64, S::F32, S::F64];
+                assert_eq!(methods.len(), 16);
+                let scalars = [S::Bool, S::I8, S::I16, S::I32, S::I64, S::U8, S::U16, S::U32, S::U64, S::F32, S::F64, S::Guid, S::Status];
                 for (method, scalar) in methods.iter().zip(scalars) {
                     let [parameter] = method.parameters else { panic!("one scalar") };
                     let expected = MethodType::Value(ValueType::Scalar(scalar));
                     assert_eq!((parameter.ty, method.returns), (expected, expected));
                 }
-                let [text, input, output] = methods[11].parameters else { panic!("expected three buffers") };
+                let [text, input, output] = methods[scalars.len()].parameters else { panic!("expected three buffers") };
                 assert_eq!(text.ty, MethodType::BorrowedText);
                 assert_eq!(input.ty, MethodType::InputBuffer(ValueType::Scalar(S::Bool)));
                 assert_eq!(output.ty, MethodType::OutputBuffer(ValueType::Scalar(S::Bool)));
@@ -511,6 +513,13 @@ mod primitive_shadow {
                 assert_eq!(echo.unsigned_wide(0xf000_0000_0000_0049), 0xf000_0000_0000_0049);
                 assert_eq!(echo.float_word(1.25), 1.25);
                 assert_eq!(echo.float_wide(-9.5), -9.5);
+                assert_eq!(echo.float_word(p::f32::from_bits(0x7fc0_1234)).to_bits(), 0x7fc0_1234);
+                assert_eq!(echo.float_wide(-0.0).to_bits(), (-0.0_f64).to_bits());
+                let guid = NcGuid::from_fields(0x12345678, 0x9abc, 0xdef0, [8, 7, 6, 5, 4, 3, 2, 1]);
+                assert_eq!(echo.identifier(guid), guid);
+                for status in [NC_E_INVALID_ARG, NC_OK, NcStatus::from_code(1)] {
+                    assert_eq!(echo.status(status), status);
+                }
                 let input = [true, false, true];
                 let mut output = NcOutputBuffer::new();
                 assert_eq!(echo.buffers(NcCopyFromBufferOffset::new(7, b"COM"),
