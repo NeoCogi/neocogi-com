@@ -726,7 +726,15 @@ checks interface companions and codec helper names before emission; collisions
 report `EIDL021`. Dense enum variants also cannot duplicate their generated public
 COUNT/ALL members, or NAMES when `#[names(...)]` is enabled; ordinary enums retain
 those spellings. Admission and emission share core's typed public-name inventories.
-Private code-generation helper names are isolated, rather than reserved from IDL.
+The case-sensitive prefix `__nc_` is reserved for generated Rust bindings.
+NCIDL diagnoses it at the declared name, including imports and unused templates.
+In Rust, keep application constants, statics and constructors with that prefix
+out of scopes where you include generated bindings or expand SDK macros.
+This includes names brought into scope by imports. A dedicated module with
+explicit imports is convenient when combining bindings with application code.
+`nc_` and `NC_` remain available under the usual casing rules.
+See [generated identifiers](COM_GENERATED_IDENTIFIER_HYGIENE.md).
+
 IDL rejects `#[events(...)]` as an unsupported attribute. Application-defined
 observer interfaces use the ordinary method and value rules.
 

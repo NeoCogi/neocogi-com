@@ -823,9 +823,23 @@ fn attach_type_source(ty: &mut IdlType, source: &SourceFile) {
     }
 }
 
+/// Diagnose the compiler's private namespace at the original identifier,
+/// including in an unused template. Other naming errors retain their case rule.
+fn authored_name(identifier: &Ident) -> syn::Result<String> {
+    let name = identifier.to_string();
+    let prefix = crate::metadata_names::PRIVATE_BINDING_PREFIX;
+    if name.strip_prefix("r#").unwrap_or(&name).starts_with(prefix) {
+        return Err(syn::Error::new_spanned(
+            identifier,
+            format!("the {prefix} prefix is reserved for generated Rust bindings"),
+        ));
+    }
+    Ok(name)
+}
+
 /// Requires the Rust convention used by every generated type declaration and enum variant.
 fn require_upper_camel_case(identifier: &Ident, role: &str) -> syn::Result<()> {
-    let value = identifier.to_string();
+    let value = authored_name(identifier)?;
     let mut characters = value.chars();
     let valid = characters.next().is_some_and(|first| first.is_ascii_uppercase()) && characters.all(|character| character.is_ascii_alphanumeric());
     if valid {
@@ -840,7 +854,7 @@ fn require_upper_camel_case(identifier: &Ident, role: &str) -> syn::Result<()> {
 
 /// Admits unchanged Rust-2024 member names without imposing metadata path bounds.
 fn require_snake_case(identifier: &Ident, role: &str) -> syn::Result<()> {
-    let value = identifier.to_string();
+    let value = authored_name(identifier)?;
     let bytes = value.as_bytes();
     let valid = bytes.first().is_some_and(u8::is_ascii_lowercase)
         && bytes.last().is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
@@ -867,7 +881,7 @@ fn require_snake_case(identifier: &Ident, role: &str) -> syn::Result<()> {
 
 /// Requires the Rust constant convention reserved for combinable bit flags.
 fn require_screaming_snake_case(identifier: &Ident, role: &str) -> syn::Result<()> {
-    let value = identifier.to_string();
+    let value = authored_name(identifier)?;
     let bytes = value.as_bytes();
     let valid = bytes.first().is_some_and(u8::is_ascii_uppercase)
         && bytes.last().is_some_and(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())

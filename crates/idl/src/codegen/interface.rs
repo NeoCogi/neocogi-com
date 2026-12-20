@@ -553,6 +553,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         #wrapper_base
     };
     let wrapper_imports = names.binding_imports_for(&wrapper_items);
+    let pointer = names.binding("__nc_pointer");
     let marker_doc = literal_doc(
         format!("Interface marker for [`{trait_ident}`]; handles carry its object/table pair."),
         trait_ident.span(),
@@ -624,17 +625,17 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             const __NC_INTERFACE_CHAIN: &'static [#nc::NcInterfaceId] = &Self::INTERFACE_CHAIN;
 
             fn __nc_wrapper_ref(
-                pointer: &#nc::ComInterfacePointer<Self>,
+                #pointer: &#nc::ComInterfacePointer<Self>,
             ) -> &Self::Wrapper {
                 // SAFETY: concrete transparent DST wrappers share zero-tail metadata.
-                unsafe { &*(::core::ptr::from_ref(pointer) as *const #wrapper_ident) }
+                unsafe { &*(::core::ptr::from_ref(#pointer) as *const #wrapper_ident) }
             }
 
             fn __nc_wrapper_mut(
-                pointer: &mut #nc::ComInterfacePointer<Self>,
+                #pointer: &mut #nc::ComInterfacePointer<Self>,
             ) -> &mut Self::Wrapper {
                 // SAFETY: same layout/metadata proof within the exclusive source borrow.
-                unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut #wrapper_ident) }
+                unsafe { &mut *(::core::ptr::from_mut(#pointer) as *mut #wrapper_ident) }
             }
         }
 

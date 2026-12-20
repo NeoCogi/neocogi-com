@@ -34,6 +34,11 @@ there is no separate message declaration category.
 
 ## One Rust generation backend
 
+The case-sensitive `__nc_` prefix belongs to generated Rust bindings. Keep
+application constants, statics and constructors with that prefix out of scope
+where you include bindings or expand SDK macros. Imports count too. Names
+such as `nc_value`, `NC_VALUE`, `pointer` and `value` remain available.
+
 `neocogi_idl::codegen` emits interface traits, Rust method wrappers, physical vtables and
 implementation thunks from resolved plans. The same backend supplies checked value
 conversion, persistence and Rust object/plugin/host-entry expansion. Its method

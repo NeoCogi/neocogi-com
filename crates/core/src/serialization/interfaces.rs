@@ -1721,13 +1721,17 @@ pub struct IDeserializerWrapper {
 unsafe impl crate::ComRustInterface for IDeserializerAbi {
     type Wrapper = IDeserializerWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe { &*(::core::ptr::from_ref(pointer) as *const IDeserializerWrapper) }
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(__nc_pointer) as *const IDeserializerWrapper) }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IDeserializerWrapper) }
+        unsafe {
+            &mut *(::core::ptr::from_mut(__nc_pointer) as *mut IDeserializerWrapper)
+        }
     }
 }
 const _: () = {
@@ -3087,16 +3091,19 @@ pub struct ISerializationDiagnosticsWrapper {
 unsafe impl crate::ComRustInterface for ISerializationDiagnosticsAbi {
     type Wrapper = ISerializationDiagnosticsWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer) as *const ISerializationDiagnosticsWrapper)
+            &*(::core::ptr::from_ref(__nc_pointer)
+                as *const ISerializationDiagnosticsWrapper)
         }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
+            &mut *(::core::ptr::from_mut(__nc_pointer)
                 as *mut ISerializationDiagnosticsWrapper)
         }
     }
@@ -3478,16 +3485,19 @@ pub struct ISerializationFormatWrapper {
 unsafe impl crate::ComRustInterface for ISerializationFormatAbi {
     type Wrapper = ISerializationFormatWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer) as *const ISerializationFormatWrapper)
+            &*(::core::ptr::from_ref(__nc_pointer) as *const ISerializationFormatWrapper)
         }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer) as *mut ISerializationFormatWrapper)
+            &mut *(::core::ptr::from_mut(__nc_pointer)
+                as *mut ISerializationFormatWrapper)
         }
     }
 }
@@ -3798,16 +3808,19 @@ pub struct ISerializationOutputWrapper {
 unsafe impl crate::ComRustInterface for ISerializationOutputAbi {
     type Wrapper = ISerializationOutputWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer) as *const ISerializationOutputWrapper)
+            &*(::core::ptr::from_ref(__nc_pointer) as *const ISerializationOutputWrapper)
         }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer) as *mut ISerializationOutputWrapper)
+            &mut *(::core::ptr::from_mut(__nc_pointer)
+                as *mut ISerializationOutputWrapper)
         }
     }
 }
@@ -4061,16 +4074,19 @@ pub struct ISerializationPluginWrapper {
 unsafe impl crate::ComRustInterface for ISerializationPluginAbi {
     type Wrapper = ISerializationPluginWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer) as *const ISerializationPluginWrapper)
+            &*(::core::ptr::from_ref(__nc_pointer) as *const ISerializationPluginWrapper)
         }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer) as *mut ISerializationPluginWrapper)
+            &mut *(::core::ptr::from_mut(__nc_pointer)
+                as *mut ISerializationPluginWrapper)
         }
     }
 }
@@ -5154,13 +5170,15 @@ pub struct ISerializerWrapper {
 unsafe impl crate::ComRustInterface for ISerializerAbi {
     type Wrapper = ISerializerWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe { &*(::core::ptr::from_ref(pointer) as *const ISerializerWrapper) }
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(__nc_pointer) as *const ISerializerWrapper) }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut ISerializerWrapper) }
+        unsafe { &mut *(::core::ptr::from_mut(__nc_pointer) as *mut ISerializerWrapper) }
     }
 }
 const _: () = {

@@ -57,8 +57,8 @@ impl ExternalBindings<'_> {
                     const _: () = {
                         ::core::assert!(::core::matches!(<#ty #parameters>::__NC_IDL_TEMPLATE, #witness), #message);
                     };
-                    const _: fn(#ty #parameters) -> #expected = |value| value;
-                    const _: fn(#expected) -> #ty #parameters = |value| value;
+                    const _: fn(#ty #parameters) -> #expected = ::core::convert::identity;
+                    const _: fn(#expected) -> #ty #parameters = ::core::convert::identity;
                 };
             }
             let (actual, interface_checks) = match &binding.declaration.declaration.kind {

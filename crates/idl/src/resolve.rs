@@ -1090,12 +1090,12 @@ fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) ->
     let mut diagnostics = Vec::new();
     if let Some((name, (origin, _))) = occupied
         .iter()
-        .filter(|(name, _)| name.starts_with(crate::metadata_names::DEFINITION_PREFIX) || name.starts_with("__nc_persist_"))
+        .filter(|(name, _)| name.starts_with(crate::metadata_names::PRIVATE_BINDING_PREFIX))
         .min_by_key(|(name, _)| *name)
     {
         return Err(ResolutionError {
             diagnostics: vec![
-                Diagnostic::new("EIDL021", format!("{name} is reserved for generated value support")).primary(origin, "reserved generated binding name"),
+                Diagnostic::new("EIDL021", format!("{name} is reserved for generated Rust bindings")).primary(origin, "reserved generated binding name"),
             ],
         });
     }

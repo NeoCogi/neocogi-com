@@ -255,6 +255,96 @@ fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
     assert!(fixture.target.path().is_dir());
 }
 
+/// Imported aliases check their exact closed type without binding a closure
+/// parameter named value. Exercise both arms and the interface pointer hooks
+/// with legal Rust constants visible in each generated module.
+#[test]
+fn imported_enum_helpers_leave_application_names_available() {
+    let graph = graph(
+        "interface Item { fn number(&self) -> u32; } enum Choice { Read(&Item), Count(ComOption<u8>) }",
+        Some("extern proof.value; use proof.value::Choice; interface View { fn item(&self, read: bool) -> Choice; }"),
+    );
+    let values = crate::generate_rust(&graph, "proof.value").unwrap();
+    let service = crate::generate_rust(&graph, "proof.service").unwrap();
+    let ambient = r#"
+        const value: u32 = 7;
+        const pointer: u32 = 8;
+        const VALUE: u32 = 9;
+        const nc_value: u32 = 10;
+        const NC_VALUE: u32 = 11;
+    "#;
+    // A facade can expose the correct enum and a wrong closed payload alias.
+    // The template witness alone accepts both ComOption specializations.
+    let alias = &graph
+        .module("proof.value")
+        .unwrap()
+        .declarations()
+        .iter()
+        .find(|item| item.specialization.is_some())
+        .unwrap()
+        .name;
+    let consumer = Consumer::new("enum-binding-names");
+    let wrong_alias = format!(
+        r#"
+        extern crate self as proof_value_contracts;
+        mod actual {{ {values} }}
+        pub use actual::*;
+        pub type {alias} = neocogi_com_sdk::ComOption<u16>;
+        mod service {{ {service} }}
+    "#
+    );
+    fs::write(consumer.directory.path().join("src/lib.rs"), wrong_alias).unwrap();
+    let output = Command::new("cargo")
+        .args(["check", "--offline", "--manifest-path"])
+        .arg(consumer.directory.path().join("Cargo.toml"))
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && errors.contains("E0308") && errors.contains("ComOption<u16>"),
+        "{errors}"
+    );
+
+    let cases = [false, true].map(|printed| {
+        let emit = |source: &str| {
+            if printed {
+                prettyplease::unparse(&syn::parse_file(source).unwrap())
+            } else {
+                source.to_owned()
+            }
+        };
+        let values = emit(&values);
+        let service = emit(&service);
+        (
+            format!("printed={printed}"),
+            format!(
+                r#"
+                #![allow(non_upper_case_globals, dead_code)]
+                extern crate self as proof_value_contracts;
+                {ambient}
+                {values}
+                mod service {{ {ambient} {service} }}
+                use neocogi_com_sdk::{{ComArc, ComOption, com_object}};
+                #[com_object(Item)] struct Number;
+                impl Item for Number {{ fn number(&self) -> u32 {{ 42 }} }}
+                #[com_object(service::View)] struct Provider(ComArc<ItemAbi>);
+                impl service::View for Provider {{
+                    fn item(&self, read: bool) -> Choice<'_> {{
+                        if read {{ Choice::Read(self.0.as_com_ref()) }} else {{ Choice::Count(ComOption::Some(23)) }}
+                    }}
+                }}
+                #[test] fn both_cases_cross_the_generated_table() {{
+                    let view = ComArc::<service::ViewAbi>::new(Provider(ComArc::new(Number)));
+                    assert!(matches!(view.item(true), Choice::Read(item) if item.number() == 42));
+                    assert!(matches!(view.item(false), Choice::Count(ComOption::Some(23))));
+                }}
+            "#
+            ),
+        )
+    });
+    super::name_ownership_tests::run_consumers_with_files(consumer, cases, &[], &["both_cases_cross_the_generated_table"]);
+}
+
 /// Specialization preserves the imported Option declaration's two wire uses.
 #[test]
 fn imported_generic_options_keep_value_and_borrow_slots_distinct() {

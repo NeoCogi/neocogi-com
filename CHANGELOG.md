@@ -6,6 +6,12 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Generated Rust bindings reserve the `__nc_` prefix. Keep application
+  constants, statics and constructors with that prefix out of the expansion
+  scope, including imports. Regenerate Rust bindings to use `pointer` and
+  `value` alongside interface wrappers and imported generic declarations.
+  Native layouts and signatures are unchanged.
+
 - NCIDL rejects `#[version(N)]` and `#[id(N, "UUID")]`. Remove the version
   and retain only `#[id("UUID")]` for an explicit identity. This preserves
   the identity and signatures of the previously accepted declarations.

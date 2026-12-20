@@ -1,4 +1,7 @@
-//! IDL-owned associated metadata names, shared by emission and source admission.
+//! IDL-owned Rust names shared by emission and source admission.
+
+/// Value bindings introduced by generated code own this case-sensitive prefix.
+pub(crate) const PRIVATE_BINDING_PREFIX: &str = "__nc_";
 
 /// Per-value reflection occupies the native value's inherent namespace.
 pub(crate) const VALUE_METADATA_MEMBER: &str = "IDL_TYPE";

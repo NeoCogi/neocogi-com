@@ -19,16 +19,29 @@ Rust input may contain private names, const expressions, application `Self` and
 opaque type macros that IDL deliberately does not admit. Their lexical and
 support-lookup obligations remain independently tested.
 
+## Compiler-owned names
+
+The compiler reserves `__nc_` for generated Rust value bindings. An
+application must keep constants, statics, unit and tuple struct constructors
+and enum variants with this prefix out of unqualified lookup at the expansion
+site. The rule covers explicit and glob imports, including raw identifiers.
+It applies to generated NCIDL files and Rust SDK macros. Fields, associated
+items and names in unrelated modules occupy separate scopes. The ordinary
+spellings `value`, `pointer`, `VALUE`, `nc_value` and `NC_VALUE` remain available.
+
+For example, a Rust file can place `include!(...)` inside a dedicated
+module. Import only the dependencies the bindings require. A blanket
+`use super::*` can bring a conflicting name back into scope.
+
 ## Three naming rules
 
 1. Support operations name their actual trait, type, variant or macro owner.
 2. Private implementation definitions live in private lexical or trait scopes.
 3. Deliberate public generated names share explicit admission and emission policy.
 
-A private prefix or mixed-site span alone satisfies none of these rules. Printed
-Rust loses procedural syntax context, and ambient constants can capture a fresh
-pattern spelling. All generated output must preserve the same behavior after
-printing and reparsing.
+Printed Rust loses procedural syntax context. In a scope that respects the
+reservation, generated output must preserve the same behavior after printing
+and reparsing. The compiler still allocates distinct names within each expansion.
 
 ## Values, methods and native fields
 

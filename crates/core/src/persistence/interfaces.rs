@@ -338,13 +338,17 @@ pub struct IObjectReaderWrapper {
 unsafe impl crate::ComRustInterface for IObjectReaderAbi {
     type Wrapper = IObjectReaderWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe { &*(::core::ptr::from_ref(pointer) as *const IObjectReaderWrapper) }
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(__nc_pointer) as *const IObjectReaderWrapper) }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IObjectReaderWrapper) }
+        unsafe {
+            &mut *(::core::ptr::from_mut(__nc_pointer) as *mut IObjectReaderWrapper)
+        }
     }
 }
 const _: () = {
@@ -706,13 +710,17 @@ pub struct IObjectWriterWrapper {
 unsafe impl crate::ComRustInterface for IObjectWriterAbi {
     type Wrapper = IObjectWriterWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe { &*(::core::ptr::from_ref(pointer) as *const IObjectWriterWrapper) }
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(__nc_pointer) as *const IObjectWriterWrapper) }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IObjectWriterWrapper) }
+        unsafe {
+            &mut *(::core::ptr::from_mut(__nc_pointer) as *mut IObjectWriterWrapper)
+        }
     }
 }
 const _: () = {
@@ -979,13 +987,17 @@ pub struct IPersistableWrapper {
 unsafe impl crate::ComRustInterface for IPersistableAbi {
     type Wrapper = IPersistableWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe { &*(::core::ptr::from_ref(pointer) as *const IPersistableWrapper) }
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(__nc_pointer) as *const IPersistableWrapper) }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IPersistableWrapper) }
+        unsafe {
+            &mut *(::core::ptr::from_mut(__nc_pointer) as *mut IPersistableWrapper)
+        }
     }
 }
 const _: () = {
@@ -1139,13 +1151,19 @@ pub struct IWeakAssignmentWrapper {
 unsafe impl crate::ComRustInterface for IWeakAssignmentAbi {
     type Wrapper = IWeakAssignmentWrapper;
     const __NC_INTERFACE_CHAIN: &'static [crate::NcInterfaceId] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe { &*(::core::ptr::from_ref(pointer) as *const IWeakAssignmentWrapper) }
+    fn __nc_wrapper_ref(
+        __nc_pointer: &crate::ComInterfacePointer<Self>,
+    ) -> &Self::Wrapper {
+        unsafe {
+            &*(::core::ptr::from_ref(__nc_pointer) as *const IWeakAssignmentWrapper)
+        }
     }
     fn __nc_wrapper_mut(
-        pointer: &mut crate::ComInterfacePointer<Self>,
+        __nc_pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IWeakAssignmentWrapper) }
+        unsafe {
+            &mut *(::core::ptr::from_mut(__nc_pointer) as *mut IWeakAssignmentWrapper)
+        }
     }
 }
 const _: () = {

@@ -5,6 +5,40 @@ use neocogi_idl::{
     parse_module, parse_module_parts, resolve_modules,
 };
 
+/// Compiler-owned bindings have one case-sensitive prefix. The usual SDK
+/// spellings and names from application code remain legal on authored items.
+#[test]
+fn private_binding_prefix_is_reserved_at_the_authored_identifier() {
+    let path = Path::new("proof/names.ncidl");
+    for template in [
+        "struct NAME { field: u8 }",
+        "struct Item<NAME> { field: NAME }",
+        "struct Item { NAME: u8 }",
+        "enum Choice { NAME }",
+        "enum Choice { Case { NAME: u32 } }",
+        "bitenum Flags: u8 { NAME = 1 }",
+        "interface Unused<T> { fn NAME(&self) -> T; }",
+        "interface Item { fn read(&self, NAME: u8); }",
+        "extern proof.other; use proof.other::{Item, NAME};",
+    ] {
+        for name in ["__nc_value", "r#__nc_value"] {
+            let source = template.replace("NAME", name);
+            assert_syntax_diagnostic(
+                parse_module(path, &source).unwrap_err(),
+                "proof.names",
+                path,
+                &source,
+                name,
+                "the __nc_ prefix is reserved for generated Rust bindings",
+            );
+        }
+    }
+    let source = "bitenum Flags: u8 { NC_VALUE = 1, VALUE = 2 }
+        struct Item { nc_value: u8, pointer: u32 }
+        interface Test { fn nc_read(&self, nc_out: u8, value: u32) -> Item; }";
+    resolve_modules(vec![parse_module(path, source).unwrap()]).unwrap();
+}
+
 /// Checks owned source coordinates after the parser's syntax worker has returned.
 fn assert_receiver_lifetime_diagnostic(error: ParseError, module: &str, path: &Path, source: &str, lifetime: &str) {
     assert_syntax_diagnostic(
