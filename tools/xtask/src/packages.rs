@@ -95,6 +95,19 @@ pub(crate) fn extract(archive: &Path, destination: &Path, prefix: &str) -> Resul
 fn toml_string(value: &Path) -> Result<String> {
     Ok(toml::Value::String(value.to_str().ok_or("non-UTF8 Cargo path")?.to_owned()).to_string())
 }
+
+/// Only the selected project's dependencies should resolve to these extracted siblings.
+fn archive_patches<'a>(root: &Path, version: &str, packages: impl IntoIterator<Item = &'a str>) -> Result<String> {
+    let mut patch = String::from("[patch.crates-io]\n");
+    for package in packages {
+        patch.push_str(&format!(
+            "{package} = {{ path = {} }}\n",
+            toml_string(&root.join(format!("{package}-{version}")))?
+        ));
+    }
+    Ok(patch)
+}
+
 /// Create consumers outside the workspace; only extracted siblings supply SDK code.
 fn consumers(repository: &Path, root: &Path, version: &str) -> Result<()> {
     // Scratch lives below the checkout's target directory. This workspace
@@ -106,17 +119,8 @@ fn consumers(repository: &Path, root: &Path, version: &str) -> Result<()> {
     let members = toml::Value::Array(members.into_iter().map(toml::Value::String).collect());
     fs::write(
         root.join("Cargo.toml"),
-        format!("[workspace]\nresolver='3'\nexclude=['target','tmp','getting-started']\nmembers={members}\n"),
+        format!("[workspace]\nresolver='3'\nexclude=['target','tmp']\nmembers={members}\n"),
     )?;
-    fs::create_dir(root.join(".cargo"))?;
-    let mut patch = String::from("[patch.crates-io]\n");
-    for (package, _) in PUBLISHED {
-        patch.push_str(&format!(
-            "{package} = {{ path = {} }}\n",
-            toml_string(&root.join(format!("{package}-{version}")))?
-        ));
-    }
-    fs::write(root.join(".cargo/config.toml"), patch)?;
     let strings = root.join("strings-consumer");
     fs::create_dir_all(strings.join("src"))?;
     fs::copy(repository.join("tests/com/examples/strings_and_bytes.rs"), strings.join("src/main.rs"))?;
@@ -269,44 +273,35 @@ fn check_walkthrough_graph(graph: &serde_json::Value, extracted: &Path, manifest
 }
 
 /// Execute the documented independent host/plugin using extracted SDKs only.
-fn walkthrough(runner: &Runner, version: &str) -> Result<()> {
-    let plugin = runner.root.join("getting-started/plugin/Cargo.toml");
-    let host = runner.root.join("getting-started/host/Cargo.toml");
+fn walkthrough(runner: &Runner, tutorial: &Path, version: &str) -> Result<()> {
+    let plugin = tutorial.join("plugin/Cargo.toml");
+    let host = tutorial.join("host/Cargo.toml");
     let compiler = runner.read("rustup", ["run", "1.85.0", "rustc", "-vV"])?;
     let triple = compiler
         .lines()
         .find_map(|line| line.strip_prefix("host: "))
         .ok_or("missing Rust 1.85 host triple")?;
+    // Keep both tutorial manifests unchanged. Each copied project gets its own
+    // Cargo configuration and only the host can resolve the host implementation.
+    let project = |manifest: &Path| -> Result<Runner> {
+        let mut project = runner.clone();
+        project.root = manifest.parent().ok_or("missing project directory")?.to_owned();
+        Ok(project)
+    };
     for (manifest, host) in [(&plugin, false), (&host, true)] {
-        let graph = runner.read(
+        let project = project(manifest)?;
+        let names = ["neocogi-com", "neocogi-com-macros", "neocogi-com-sdk", "neocogi-idl"]
+            .into_iter()
+            .chain(host.then_some("neocogi-com-host"));
+        fs::create_dir(project.root.join(".cargo"))?;
+        fs::write(project.root.join(".cargo/config.toml"), archive_patches(&runner.root, version, names)?)?;
+        let graph = project.read(
             "rustup",
-            [
-                "run",
-                "1.85.0",
-                "cargo",
-                "metadata",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                triple,
-                "--manifest-path",
-                manifest.to_str().ok_or("non-UTF8 tutorial manifest")?,
-            ],
+            ["run", "1.85.0", "cargo", "metadata", "--format-version", "1", "--filter-platform", triple],
         )?;
         check_walkthrough_graph(&serde_json::from_str(&graph)?, &runner.root, manifest, version, host)?;
     }
-    let build = |manifest: &Path| -> Result<String> {
-        runner.cargo(
-            "1.85.0",
-            &[
-                "build",
-                "--manifest-path",
-                manifest.to_str().ok_or("non-UTF8 tutorial manifest")?,
-                "--message-format=json-render-diagnostics",
-                "--locked",
-            ],
-        )
-    };
+    let build = |manifest: &Path| project(manifest)?.cargo("1.85.0", &["build", "--message-format=json-render-diagnostics", "--locked"]);
     let library = native_artifact(&build(&plugin)?, &plugin, "getting_started_plugin", None, NativeOutput::Library)?;
     let executable = native_artifact(&build(&host)?, &host, "getting-started-host", None, NativeOutput::Executable)?;
     let output = runner.run(executable, [library.as_os_str()])?;
@@ -404,7 +399,11 @@ pub(crate) fn run(runner: &Runner, source_parent: &Path) -> Result<()> {
         )?)?;
         let packages = graph["packages"].as_array().ok_or("missing extracted Cargo packages")?;
         require_exact_sdk_dependencies(packages, version)?;
-        crate::process::copy_tree(&runner.root.join("examples/getting-started"), &root.join("getting-started"))?;
+        // IDL tests spawn independent Cargo workspaces. They need the extracted
+        // siblings via Cargo configuration, beyond the archive workspace itself.
+        fs::create_dir(root.join(".cargo"))?;
+        let patch = archive_patches(root, version, PUBLISHED.iter().map(|&(name, _)| name))?;
+        fs::write(root.join(".cargo/config.toml"), patch)?;
         verification.env.insert("RUSTUP_TOOLCHAIN".into(), "1.85.0".into());
         for (package, _) in PUBLISHED {
             let manifest = root.join(format!("{package}-{version}/Cargo.toml"));
@@ -436,7 +435,9 @@ pub(crate) fn run(runner: &Runner, source_parent: &Path) -> Result<()> {
         ] {
             verification.cargo("1.85.0", &options)?;
         }
-        walkthrough(&verification, version)?;
+        // The isolated source copy already owns a standalone tutorial outside
+        // the archive configuration. Verify its actual SDK paths against root.
+        walkthrough(&verification, &runner.root.join("examples/getting-started"), version)?;
         Ok(())
     })();
     crate::process::retire(owner, result)?;

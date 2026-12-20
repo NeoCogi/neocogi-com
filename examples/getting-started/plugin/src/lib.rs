@@ -6,7 +6,7 @@ use neocogi_com_sdk::{ComResult, ComArc, ComOption, INcStringAbi, NcStatus, NcSt
 use std::cell::Cell;
 
 /// Implementation-local bindings generated independently from the common source.
-mod contracts {
+pub mod contracts {
     include!(env!("CALCULATOR_BINDINGS"));
 }
 

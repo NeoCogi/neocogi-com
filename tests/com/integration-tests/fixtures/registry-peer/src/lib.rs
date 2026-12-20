@@ -1,7 +1,8 @@
 //! Independently compiled implementation exercising nested access to the host registry.
 extern crate self as nc_registry_peer;
 #[cfg(not(feature = "private-persistence"))]
-mod contracts {
+/// Generated contract shared with the linked host and its other plugins.
+pub mod contracts {
     include!(env!("IDL_EXAMPLE_BINDINGS"));
 }
 

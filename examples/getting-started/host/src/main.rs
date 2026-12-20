@@ -5,7 +5,7 @@ extern crate self as getting_started_host;
 use neocogi_com_sdk::ComStringExt;
 
 /// Bindings generated from the same source used by the implementation.
-mod contracts {
+pub mod contracts {
     include!(env!("CALCULATOR_BINDINGS"));
 }
 

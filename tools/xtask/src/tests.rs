@@ -677,6 +677,15 @@ fn standalone_cli_invalidates_receipts_before_validating_its_checkout() -> Resul
     crate::process::copy_tree(&repository.join("tools/xtask"), &source.path().join("tools/xtask"))?;
     let mut manifest: toml::Value = toml::from_str(&fs::read_to_string(repository.join("Cargo.toml"))?)?;
     manifest["workspace"]["members"] = toml::Value::Array(vec![toml::Value::String("tools/xtask".into())]);
+    // Only xtask is copied. Retain the real versions and metadata it inherits
+    // without declaring workspace dependencies on the missing SDK sources.
+    let member: toml::Value = toml::from_str(include_str!("../Cargo.toml"))?;
+    for section in ["package", "dependencies"] {
+        manifest["workspace"][section]
+            .as_table_mut()
+            .unwrap()
+            .retain(|key, _| member[section].get(key).and_then(|entry| entry.get("workspace")).and_then(toml::Value::as_bool) == Some(true));
+    }
     fs::write(source.path().join("Cargo.toml"), toml::to_string(&manifest)?)?;
     fs::copy(repository.join("Cargo.lock"), source.path().join("Cargo.lock"))?;
     let mut arguments = words(&["run", "stable", "cargo", "build", "--offline", "-p", "xtask", "--manifest-path"]);
