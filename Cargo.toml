@@ -42,8 +42,9 @@ syn = { version = "2", features = ["full", "extra-traits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3.27"
-# Keep compile fixtures compatible with the declared Rust 1.85 floor.
-trybuild = "=1.0.116"
+# The checkout lock selects a harness that prunes unused workspace dependencies.
+# Resolver 3 also needs a compatible release for the Rust 1.85 qualification lock.
+trybuild = "1.0.116"
 
 # Small deployed plugins and comparable static codec examples.
 [profile.min-size]

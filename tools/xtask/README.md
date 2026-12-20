@@ -32,6 +32,13 @@ Native checks still require the platform C compiler and linker; 32-bit checks
 also require the selected target and matching native multilib support.
 `cargo fetch --locked` primes registry inputs for offline archive verification.
 
+The checkout lock uses a newer `trybuild` that copies only inherited workspace
+dependencies into its UI projects. That test harness requires Rust 1.88.
+`cargo xtask msrv` generates a separate lock in its temporary copy so Cargo
+can select a compatible harness for Rust 1.85. Run the MSRV check once with
+registry access before repeating it offline. The SDK crates do not depend
+on the UI harness.
+
 Checkout-only IDL and inspector suites belong to the unpublished
 [`neocogi-tooling-tests`](../../tests/tooling/README.md) owner. Their source and
 fixture paths stay intact, while public packages disable integration discovery.

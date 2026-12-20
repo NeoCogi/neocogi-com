@@ -13,7 +13,6 @@ build-std-features = ["backtrace", "panic-unwind", "optimize_for_size"]
 panic-immediate-abort = true
 panic-abort-tests = true
 profile-rustflags = true
-trim-paths = true
 
 [profile.min-size]
 panic = "immediate-abort"
