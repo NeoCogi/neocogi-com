@@ -221,26 +221,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Provides an optional caller-supplied construction capability.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
@@ -421,26 +402,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a weak reference to an Arc definition.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
@@ -498,26 +460,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0_0,
             );
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes an inline exclusive object.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
@@ -575,26 +518,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0_1,
             );
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
     }
 };
@@ -682,26 +606,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
     }
 };
@@ -800,26 +705,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
     }
 };

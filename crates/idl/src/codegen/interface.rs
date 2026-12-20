@@ -417,26 +417,14 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let publish = if matches!(method.ok.kind, AbiReturnKind::Void) {
             quote! { #(#buffer_publication)* }
         } else if matches!(method.ok.kind, AbiReturnKind::Plain) {
-            // Encode in the final destination so a large success is never
-            // copied through a temporary result union on either error path.
             if method.fallible {
-                quote! {
-                    match #result_local {
-                        #nc::ComResult::Ok(ref #value_local) => {
-                            // SAFETY: the slot is exclusive and disjoint from this value.
-                            match unsafe { #nc::ValueResult::write_ok(#output_local, #value_local) } {
-                                ::core::result::Result::Ok(()) => { #(#buffer_publication)* }
-                                ::core::result::Result::Err(#status_local) => {
-                                    // SAFETY: encoding failed before the success tag was published.
-                                    unsafe { #nc::ValueResult::write_err(#output_local, #status_local.normalize_error()); }
-                                }
-                            }
-                        }
-                        #nc::ComResult::Err(#status_local) => {
-                            // SAFETY: only the declared error arm is initialized.
-                            unsafe { #nc::ValueResult::write_err(#output_local, #status_local); }
-                        }
-                    }
+                // SAFETY: the slot is exclusive and disjoint from the native
+                // result. The helper publishes the tag after encoding its arm.
+                let write = quote! { unsafe { #nc::ValueResult::write_result(#output_local, &#result_local) } };
+                if buffer_publication.is_empty() {
+                    quote! { #write; }
+                } else {
+                    quote! { if #write { #(#buffer_publication)* } }
                 }
             } else {
                 quote! {
@@ -887,14 +875,10 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         AbiReturnKind::Void => (quote! {}, quote! {}, quote! {}),
         kind => {
             let abi_ret = method.wire_type(nc);
-            // SAFETY: normal return initializes the slot. Inspect the tag before
-            // touching either the success wire or any companion output count.
+            // SAFETY: normal return initialized the slot. Borrow copied
+            // values in the decoder and take transferred arms exactly once.
             let raw = if matches!(kind, AbiReturnKind::Plain) {
-                if method.fallible {
-                    fallible_value(nc, names, quote! { unsafe { #output_local.assume_init_ref().ok_ref() } }, ErrorOrigin::Delivery)
-                } else {
-                    quote! { unsafe { #output_local.assume_init_ref() } }
-                }
+                quote! { #output_local.assume_init_ref() }
             } else if method.fallible {
                 fallible_value(nc, names, quote! { unsafe { #output_local.assume_init().take() } }, ErrorOrigin::Delivery)
             } else {
@@ -902,7 +886,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             };
             let decode = |expression: TokenStream| quote! {{ let #result_local = #raw; #expression }};
             let success = match kind {
-                AbiReturnKind::Plain => decode(checked(nc, method, names, quote! { unsafe { #nc::decode_inline::<#rust_ret>(#result_local) } })),
+                AbiReturnKind::Plain if method.fallible => quote! { unsafe { #raw.read_result::<#rust_ret>() } },
+                AbiReturnKind::Plain => checked(nc, method, names, quote! { unsafe { #nc::decode_inline::<#rust_ret>(#raw) } }),
                 AbiReturnKind::Tagged { .. } => decode(checked(nc, method, names, quote! { unsafe { #result_local.__nc_decode() } })),
                 AbiReturnKind::Owned(OwnerReturnKind::Arc) if method.fallible => {
                     decode(checked(nc, method, names, quote! { unsafe { #nc::ComArc::try_from_raw(#result_local) } }))
@@ -934,20 +919,25 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             )
         }
     };
-    let success = if !method.fallible {
-        success
-    } else if matches!(rust_ret, syn::Type::Tuple(tuple) if tuple.elems.is_empty()) {
-        // Validate the active unit byte even though the Rust value carries no data.
-        quote! {{ let () = #success; #nc::ComResult::Ok(()) }}
-    } else {
+    let copied_result = method.fallible && matches!(method.ok.kind, AbiReturnKind::Plain);
+    let success = if method.fallible && !copied_result {
         quote! { #nc::ComResult::Ok(#success) }
+    } else {
+        success
     };
     // Only companion outputs need to keep a completed result in a local.
     // A transferred owner drops here if any subsequent conversion fails.
     let (acquire, result) = if buffer_acquisition.is_empty() || matches!(method.ok.kind, AbiReturnKind::Void) {
         (quote! {}, success)
     } else {
-        (quote! { let #result_local = #success; }, quote! { #result_local })
+        // Other decoders already return early on error. A copied result
+        // includes both arms, so check it before acquiring any count.
+        let reject = copied_result.then(|| {
+            quote! {
+                if let #nc::ComResult::Err(_) = &#result_local { return #result_local; }
+            }
+        });
+        (quote! { let #result_local = #success; #reject }, quote! { #result_local })
     };
     // Select the active result before any companion count. Acquiring a
     // transfer first lets Rust settle it if a later output fails.

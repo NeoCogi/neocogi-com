@@ -645,19 +645,54 @@ impl<W> ValueResult<W, NcStatus> {
         }
     }
 
-    /// Encodes a copied success in its final slot. If conversion fails, the
-    /// caller must write the error arm before returning across the ABI.
+    /// Completes a copied method result in caller storage. Only a true return
+    /// permits publication of companion buffer counts. Application errors are
+    /// data, whereas a codec failure must produce a negative status.
     ///
     /// # Safety
-    /// The destination is exclusive, aligned and disjoint from the input.
+    /// The slot must be writable, aligned, exclusive and disjoint from the
+    /// result. On return the tag and exactly its selected arm are initialized.
     #[doc(hidden)]
-    pub unsafe fn write_ok<T: ComInlineValue<AbiRepr = W>>(slot: *mut Self, value: &T) -> Result<(), NcStatus> {
-        // SAFETY: ManuallyDrop has W's exact layout. Set the tag last.
-        unsafe {
-            write_inline((&raw mut (*slot).payload.ok).cast::<W>(), value)?;
-            (&raw mut (*slot).tag).write(RESULT_OK_TAG);
+    pub unsafe fn write_result<T: ComInlineValue<AbiRepr = W>>(slot: *mut Self, result: &ComResult<T, NcStatus>) -> bool {
+        let status = match result {
+            ComResult::Ok(value) => {
+                // SAFETY: the union field has W's layout. Encode in place so
+                // a large success never needs a second full-size wire record.
+                match unsafe { write_inline((&raw mut (*slot).payload.ok).cast::<W>(), value) } {
+                    Ok(()) => {
+                        // SAFETY: the success arm is complete before its tag.
+                        unsafe { (&raw mut (*slot).tag).write(RESULT_OK_TAG) };
+                        return true;
+                    }
+                    Err(status) => status.normalize_error(),
+                }
+            }
+            ComResult::Err(status) => *status,
+        };
+        // SAFETY: no success was published. Only the error arm becomes active.
+        unsafe { Self::write_err(slot, status) };
+        false
+    }
+
+    /// Acquires a copied method result without moving the wire. Keep a
+    /// declared error unchanged and normalize only a local decoding failure.
+    ///
+    /// # Safety
+    /// A recognized tag must select initialized storage. A success must
+    /// satisfy the wire storage requirements of [`decode_inline`] for T.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn read_result<T: ComInlineValue<AbiRepr = W>>(&self) -> ComResult<T, NcStatus> {
+        // SAFETY: inspect the tag before borrowing any selected payload.
+        let wire = match unsafe { self.ok_ref() } {
+            Ok(wire) => wire,
+            Err(status) => return ComResult::Err(status),
+        };
+        // SAFETY: the success wire is initialized. The codec checks its contents.
+        match unsafe { decode_inline::<T>(wire) } {
+            Ok(value) => ComResult::Ok(value),
+            Err(status) => ComResult::Err(status.normalize_error()),
         }
-        Ok(())
     }
 
     /// Borrows an ordinary copied success in the caller's return slot.
@@ -1202,3 +1237,27 @@ unsafe impl ComValue for () {
 }
 // SAFETY: the unit byte is self-contained.
 unsafe impl ComInlineValue for () {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same wire byte has distinct validity rules for bool and unit.
+    /// A bad outer tag wins before either payload decoder can run.
+    #[test]
+    fn copied_result_checks_the_tag_and_selected_codec() {
+        let mut out = MaybeUninit::<ValueResult<u8, NcStatus>>::uninit();
+        // SAFETY: the slot is fresh, aligned and disjoint from the input.
+        assert!(unsafe { ValueResult::write_result(out.as_mut_ptr(), &ComResult::Ok(true)) });
+        // SAFETY: completion initialized the tag and its selected byte.
+        let mut wire = unsafe { out.assume_init() };
+        // SAFETY: both codecs accept an initialized byte for validation.
+        unsafe {
+            assert_eq!(wire.read_result::<bool>(), ComResult::Ok(true));
+            assert_eq!(wire.read_result::<()>(), ComResult::Err(NC_E_INVALID_ARG));
+        }
+        wire.tag = -1;
+        // SAFETY: an unrecognized tag requires no initialized payload.
+        assert_eq!(unsafe { wire.read_result::<()>() }, ComResult::Err(NC_E_INVALID_TAG));
+    }
+}

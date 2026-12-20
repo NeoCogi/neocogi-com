@@ -268,6 +268,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
         interface IService {
             fn round_trip(&mut self, item: ComBox<IItem>, input: CustomCodec) -> ComResult<CustomCodec, Status>;
             fn produce(&self) -> ComResult<CustomCodec, Status>;
+            fn collect(&self, output: &mut [u32], fail: bool, status: Status) -> ComResult<CustomCodec, Status>;
             fn fill(&self, output: &mut [CustomCodec]) -> ComResult<(), Status>;
             fn visit(&self) -> ComResult<Selection, Status>;
         }
@@ -403,6 +404,14 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 neocogi_com_sdk::ComResult::Ok(codec::CustomCodec {{ code: 7 }})
             }}
+            fn collect(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, u32>, fail: bool, status: NcStatus) -> neocogi_com_sdk::ComResult<codec::CustomCodec, NcStatus> {{
+                output.push(42).unwrap();
+                if fail {{
+                    neocogi_com_sdk::ComResult::Err(status)
+                }} else {{
+                    neocogi_com_sdk::ComResult::Ok(codec::CustomCodec {{ code: 7 }})
+                }}
+            }}
             fn fill(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, codec::CustomCodec>) -> neocogi_com_sdk::ComResult<(), NcStatus> {{
                 self.0.fetch_add(1, Ordering::SeqCst);
                 output.push(codec::CustomCodec {{ code: 7 }}).unwrap();
@@ -431,9 +440,30 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 neocogi_com_sdk::encode_inline(&codec::CustomCodec {{ code: 0x55aa_1234 }}).unwrap();
 
             for (raw_error, expected) in cases {{
-                // 1. Input decode_inline failure: method must not run, deliver an error, drop the box once.
-                codec::DECODE_ERROR.with(|cell| cell.set(Some(raw_error)));
+                // A copied result must complete before either side publishes its buffer.
+                let mut words = neocogi_com_sdk::NcOutputBuffer::<u32>::new();
+                let success = service.collect(words.output(0, 1), false, raw_error);
+                assert_eq!(success.into_result().unwrap().code, 7);
+                assert_eq!(words.as_slice(), &[42]);
+                let failure = service.collect(words.output(0, 1), true, raw_error);
+                assert_eq!(failure.into_result().err(), Some(raw_error));
+                assert!(words.is_empty());
+
+                codec::ENCODE_ERROR.with(|cell| cell.set(Some(raw_error)));
+                let (mut word, mut written) = (0, 99);
+                let mut out = neocogi_com_sdk::ValueResult::ok(sentinel_wire);
+                // SAFETY: a live receiver and distinct writable capacity, count and result.
+                unsafe {{ ((*raw.vtable).collect)(raw.object, 0, 1, &mut word, &mut written, 0, raw_error, &mut out) }};
+                assert_eq!((word, written), (42, 0));
+                // SAFETY: a normal return initialized the active result arm.
+                assert_eq!(unsafe {{ out.take() }}.err(), Some(expected));
                 codec::ENCODE_ERROR.with(|cell| cell.set(None));
+                codec::DECODE_ERROR.with(|cell| cell.set(Some(raw_error)));
+                let rejected = service.collect(words.output(0, 1), false, raw_error);
+                assert_eq!(rejected.into_result().err(), Some(expected));
+                assert!(words.is_empty());
+
+                // 1. Input decode_inline failure: method must not run, deliver an error, drop the box once.
                 let drops = Arc::new(AtomicUsize::new(0));
                 let item = ComBox::<IItemAbi>::new(Item(drops.clone()));
                 let mut out = neocogi_com_sdk::ValueResult::ok(sentinel_wire);
@@ -472,9 +502,8 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 assert!(buffer.is_empty());
                 assert_eq!(service.visit().into_result().err(), Some(expected));
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls + 4);
+                codec::DECODE_ERROR.with(|cell| cell.set(None));
             }}
-            codec::DECODE_ERROR.with(|cell| cell.set(None));
-            codec::ENCODE_ERROR.with(|cell| cell.set(None));
         }}
         "#
     );

@@ -1733,25 +1733,7 @@ const _: () = {
                 ((*__nc_this_0.vtable)
                     .enter_value)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            {
-                let () = {
-                    let __nc_result_0 = match unsafe {
-                        __nc_out_0.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                        ::core::result::Result::Err(__nc_error) => {
-                            return crate::ComResult::Err(__nc_error);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
-                        ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                        ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_0.assume_init_ref().read_result::<()>() }
         }
         /// Validates complete consumption, including the children of a selected container.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
@@ -1771,25 +1753,7 @@ const _: () = {
                 ((*__nc_this_1.vtable)
                     .leave_value)(__nc_this_1.object, __nc_out_1.as_mut_ptr())
             };
-            {
-                let () = {
-                    let __nc_result_1 = match unsafe {
-                        __nc_out_1.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                        ::core::result::Result::Err(__nc_error_1) => {
-                            return crate::ComResult::Err(__nc_error_1);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
-                        ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                        ::core::result::Result::Err(__nc_error_2) => {
-                            return crate::ComResult::Err(__nc_error_2.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_1.assume_init_ref().read_result::<()>() }
         }
         /// Reads a unit value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
@@ -1809,25 +1773,7 @@ const _: () = {
                 ((*__nc_this_2.vtable)
                     .deserialize_unit)(__nc_this_2.object, __nc_out_2.as_mut_ptr())
             };
-            {
-                let () = {
-                    let __nc_result_2 = match unsafe {
-                        __nc_out_2.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                        ::core::result::Result::Err(__nc_error_3) => {
-                            return crate::ComResult::Err(__nc_error_3);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
-                        ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                        ::core::result::Result::Err(__nc_error_4) => {
-                            return crate::ComResult::Err(__nc_error_4.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_2.assume_init_ref().read_result::<()>() }
         }
         /// Acquires one validated bool value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
@@ -1852,24 +1798,9 @@ const _: () = {
                 ((*__nc_this_3.vtable)
                     .deserialize_bool)(__nc_this_3.object, __nc_out_3.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_3 = match unsafe {
-                    __nc_out_3.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                    ::core::result::Result::Err(__nc_error_5) => {
-                        return crate::ComResult::Err(__nc_error_5);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::bool>(__nc_result_3)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                    ::core::result::Result::Err(__nc_error_6) => {
-                        return crate::ComResult::Err(__nc_error_6.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_3.assume_init_ref().read_result::<::core::primitive::bool>()
+            }
         }
         /// Acquires one validated u8 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
@@ -1894,24 +1825,9 @@ const _: () = {
                 ((*__nc_this_4.vtable)
                     .deserialize_u8)(__nc_this_4.object, __nc_out_4.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_4 = match unsafe {
-                    __nc_out_4.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                    ::core::result::Result::Err(__nc_error_7) => {
-                        return crate::ComResult::Err(__nc_error_7);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u8>(__nc_result_4)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
-                    ::core::result::Result::Err(__nc_error_8) => {
-                        return crate::ComResult::Err(__nc_error_8.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_4.assume_init_ref().read_result::<::core::primitive::u8>()
+            }
         }
         /// Acquires one validated u16 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
@@ -1936,24 +1852,9 @@ const _: () = {
                 ((*__nc_this_5.vtable)
                     .deserialize_u16)(__nc_this_5.object, __nc_out_5.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_5 = match unsafe {
-                    __nc_out_5.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
-                    ::core::result::Result::Err(__nc_error_9) => {
-                        return crate::ComResult::Err(__nc_error_9);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u16>(__nc_result_5)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_10) => __nc_ok_10,
-                    ::core::result::Result::Err(__nc_error_10) => {
-                        return crate::ComResult::Err(__nc_error_10.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_5.assume_init_ref().read_result::<::core::primitive::u16>()
+            }
         }
         /// Acquires one validated u32 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
@@ -1978,24 +1879,9 @@ const _: () = {
                 ((*__nc_this_6.vtable)
                     .deserialize_u32)(__nc_this_6.object, __nc_out_6.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_6 = match unsafe {
-                    __nc_out_6.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_11) => __nc_ok_11,
-                    ::core::result::Result::Err(__nc_error_11) => {
-                        return crate::ComResult::Err(__nc_error_11);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_6)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_12) => __nc_ok_12,
-                    ::core::result::Result::Err(__nc_error_12) => {
-                        return crate::ComResult::Err(__nc_error_12.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_6.assume_init_ref().read_result::<::core::primitive::u32>()
+            }
         }
         /// Acquires one validated u64 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
@@ -2020,24 +1906,9 @@ const _: () = {
                 ((*__nc_this_7.vtable)
                     .deserialize_u64)(__nc_this_7.object, __nc_out_7.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_7 = match unsafe {
-                    __nc_out_7.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_13) => __nc_ok_13,
-                    ::core::result::Result::Err(__nc_error_13) => {
-                        return crate::ComResult::Err(__nc_error_13);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u64>(__nc_result_7)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_14) => __nc_ok_14,
-                    ::core::result::Result::Err(__nc_error_14) => {
-                        return crate::ComResult::Err(__nc_error_14.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_7.assume_init_ref().read_result::<::core::primitive::u64>()
+            }
         }
         /// Acquires one validated i8 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
@@ -2062,24 +1933,9 @@ const _: () = {
                 ((*__nc_this_8.vtable)
                     .deserialize_i8)(__nc_this_8.object, __nc_out_8.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_8 = match unsafe {
-                    __nc_out_8.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_15) => __nc_ok_15,
-                    ::core::result::Result::Err(__nc_error_15) => {
-                        return crate::ComResult::Err(__nc_error_15);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::i8>(__nc_result_8)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_16) => __nc_ok_16,
-                    ::core::result::Result::Err(__nc_error_16) => {
-                        return crate::ComResult::Err(__nc_error_16.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_8.assume_init_ref().read_result::<::core::primitive::i8>()
+            }
         }
         /// Acquires one validated i16 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
@@ -2104,24 +1960,9 @@ const _: () = {
                 ((*__nc_this_9.vtable)
                     .deserialize_i16)(__nc_this_9.object, __nc_out_9.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_9 = match unsafe {
-                    __nc_out_9.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_17) => __nc_ok_17,
-                    ::core::result::Result::Err(__nc_error_17) => {
-                        return crate::ComResult::Err(__nc_error_17);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::i16>(__nc_result_9)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_18) => __nc_ok_18,
-                    ::core::result::Result::Err(__nc_error_18) => {
-                        return crate::ComResult::Err(__nc_error_18.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_9.assume_init_ref().read_result::<::core::primitive::i16>()
+            }
         }
         /// Acquires one validated i32 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
@@ -2146,24 +1987,9 @@ const _: () = {
                 ((*__nc_this_10.vtable)
                     .deserialize_i32)(__nc_this_10.object, __nc_out_10.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_10 = match unsafe {
-                    __nc_out_10.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_19) => __nc_ok_19,
-                    ::core::result::Result::Err(__nc_error_19) => {
-                        return crate::ComResult::Err(__nc_error_19);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::i32>(__nc_result_10)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_20) => __nc_ok_20,
-                    ::core::result::Result::Err(__nc_error_20) => {
-                        return crate::ComResult::Err(__nc_error_20.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_10.assume_init_ref().read_result::<::core::primitive::i32>()
+            }
         }
         /// Acquires one validated i64 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
@@ -2188,24 +2014,9 @@ const _: () = {
                 ((*__nc_this_11.vtable)
                     .deserialize_i64)(__nc_this_11.object, __nc_out_11.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_11 = match unsafe {
-                    __nc_out_11.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_21) => __nc_ok_21,
-                    ::core::result::Result::Err(__nc_error_21) => {
-                        return crate::ComResult::Err(__nc_error_21);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::i64>(__nc_result_11)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_22) => __nc_ok_22,
-                    ::core::result::Result::Err(__nc_error_22) => {
-                        return crate::ComResult::Err(__nc_error_22.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_11.assume_init_ref().read_result::<::core::primitive::i64>()
+            }
         }
         /// Acquires one validated f32 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
@@ -2230,24 +2041,9 @@ const _: () = {
                 ((*__nc_this_12.vtable)
                     .deserialize_f32)(__nc_this_12.object, __nc_out_12.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_12 = match unsafe {
-                    __nc_out_12.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_23) => __nc_ok_23,
-                    ::core::result::Result::Err(__nc_error_23) => {
-                        return crate::ComResult::Err(__nc_error_23);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::f32>(__nc_result_12)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_24) => __nc_ok_24,
-                    ::core::result::Result::Err(__nc_error_24) => {
-                        return crate::ComResult::Err(__nc_error_24.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_12.assume_init_ref().read_result::<::core::primitive::f32>()
+            }
         }
         /// Acquires one validated f64 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
@@ -2272,24 +2068,9 @@ const _: () = {
                 ((*__nc_this_13.vtable)
                     .deserialize_f64)(__nc_this_13.object, __nc_out_13.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_13 = match unsafe {
-                    __nc_out_13.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_25) => __nc_ok_25,
-                    ::core::result::Result::Err(__nc_error_25) => {
-                        return crate::ComResult::Err(__nc_error_25);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::f64>(__nc_result_13)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_26) => __nc_ok_26,
-                    ::core::result::Result::Err(__nc_error_26) => {
-                        return crate::ComResult::Err(__nc_error_26.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_13.assume_init_ref().read_result::<::core::primitive::f64>()
+            }
         }
         /// Admits a complete UTF-8 string and reports its byte length before allocation.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
@@ -2314,24 +2095,9 @@ const _: () = {
                 ((*__nc_this_14.vtable)
                     .string_len)(__nc_this_14.object, __nc_out_14.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_14 = match unsafe {
-                    __nc_out_14.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_27) => __nc_ok_27,
-                    ::core::result::Result::Err(__nc_error_27) => {
-                        return crate::ComResult::Err(__nc_error_27);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_14)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_28) => __nc_ok_28,
-                    ::core::result::Result::Err(__nc_error_28) => {
-                        return crate::ComResult::Err(__nc_error_28.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_14.assume_init_ref().read_result::<::core::primitive::u32>()
+            }
         }
         /// Copies exactly the admitted string into fresh caller-owned output.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
@@ -2348,9 +2114,9 @@ const _: () = {
             __nc_arg_0: crate::NcOutput<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_arg_0 = match __nc_arg_0.prepare() {
-                ::core::result::Result::Ok(__nc_ok_29) => __nc_ok_29,
-                ::core::result::Result::Err(__nc_error_29) => {
-                    return crate::ComResult::Err(__nc_error_29.normalize_error());
+                ::core::result::Result::Ok(__nc_ok) => __nc_ok,
+                ::core::result::Result::Err(__nc_error) => {
+                    return crate::ComResult::Err(__nc_error.normalize_error());
                 }
             };
             let mut __nc_out_15 = ::core::mem::MaybeUninit::<
@@ -2371,28 +2137,16 @@ const _: () = {
                     __nc_out_15.as_mut_ptr(),
                 )
             };
-            let __nc_result_15 = crate::ComResult::Ok({
-                let __nc_result_15 = match unsafe {
-                    __nc_out_15.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_31) => __nc_ok_31,
-                    ::core::result::Result::Err(__nc_error_31) => {
-                        return crate::ComResult::Err(__nc_error_31);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_15)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_32) => __nc_ok_32,
-                    ::core::result::Result::Err(__nc_error_32) => {
-                        return crate::ComResult::Err(__nc_error_32.normalize_error());
-                    }
-                }
-            });
+            let __nc_result_15 = unsafe {
+                __nc_out_15.assume_init_ref().read_result::<::core::primitive::u32>()
+            };
+            if let crate::ComResult::Err(_) = &__nc_result_15 {
+                return __nc_result_15;
+            }
             let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
-                ::core::result::Result::Ok(__nc_ok_30) => __nc_ok_30,
-                ::core::result::Result::Err(__nc_error_30) => {
-                    return crate::ComResult::Err(__nc_error_30.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
+                ::core::result::Result::Err(__nc_error_0) => {
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             __nc_arg_0.publish();
@@ -2421,24 +2175,9 @@ const _: () = {
                 ((*__nc_this_16.vtable)
                     .read_option)(__nc_this_16.object, __nc_out_16.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_16 = match unsafe {
-                    __nc_out_16.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_33) => __nc_ok_33,
-                    ::core::result::Result::Err(__nc_error_33) => {
-                        return crate::ComResult::Err(__nc_error_33);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::bool>(__nc_result_16)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_34) => __nc_ok_34,
-                    ::core::result::Result::Err(__nc_error_34) => {
-                        return crate::ComResult::Err(__nc_error_34.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_16.assume_init_ref().read_result::<::core::primitive::bool>()
+            }
         }
         /// Opens a record and rejects more than maximum fields.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
@@ -2455,9 +2194,9 @@ const _: () = {
             __nc_arg_0_0: ::core::primitive::u32,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
-                ::core::result::Result::Ok(__nc_ok_35) => __nc_ok_35,
-                ::core::result::Result::Err(__nc_error_35) => {
-                    return crate::ComResult::Err(__nc_error_35.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
+                ::core::result::Result::Err(__nc_error_1) => {
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_17 = ::core::mem::MaybeUninit::<
@@ -2475,24 +2214,9 @@ const _: () = {
                     __nc_out_17.as_mut_ptr(),
                 )
             };
-            crate::ComResult::Ok({
-                let __nc_result_17 = match unsafe {
-                    __nc_out_17.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_36) => __nc_ok_36,
-                    ::core::result::Result::Err(__nc_error_36) => {
-                        return crate::ComResult::Err(__nc_error_36);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_17)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_37) => __nc_ok_37,
-                    ::core::result::Result::Err(__nc_error_37) => {
-                        return crate::ComResult::Err(__nc_error_37.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_17.assume_init_ref().read_result::<::core::primitive::u32>()
+            }
         }
         /// Selects a named field in schema order; false means genuinely absent.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
@@ -2509,9 +2233,9 @@ const _: () = {
             __nc_arg_0_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
             let __nc_arg_0_1 = match crate::EncodedInput::new(__nc_arg_0_1) {
-                ::core::result::Result::Ok(__nc_ok_38) => __nc_ok_38,
-                ::core::result::Result::Err(__nc_error_38) => {
-                    return crate::ComResult::Err(__nc_error_38.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
+                ::core::result::Result::Err(__nc_error_2) => {
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             let mut __nc_out_18 = ::core::mem::MaybeUninit::<
@@ -2531,24 +2255,9 @@ const _: () = {
                     __nc_out_18.as_mut_ptr(),
                 )
             };
-            crate::ComResult::Ok({
-                let __nc_result_18 = match unsafe {
-                    __nc_out_18.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_39) => __nc_ok_39,
-                    ::core::result::Result::Err(__nc_error_39) => {
-                        return crate::ComResult::Err(__nc_error_39);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::bool>(__nc_result_18)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_40) => __nc_ok_40,
-                    ::core::result::Result::Err(__nc_error_40) => {
-                        return crate::ComResult::Err(__nc_error_40.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_18.assume_init_ref().read_result::<::core::primitive::bool>()
+            }
         }
         /// Opens an ordered collection and reports its bounded element count.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
@@ -2573,24 +2282,9 @@ const _: () = {
                 ((*__nc_this_19.vtable)
                     .read_sequence)(__nc_this_19.object, __nc_out_19.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_19 = match unsafe {
-                    __nc_out_19.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_41) => __nc_ok_41,
-                    ::core::result::Result::Err(__nc_error_41) => {
-                        return crate::ComResult::Err(__nc_error_41);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_19)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_42) => __nc_ok_42,
-                    ::core::result::Result::Err(__nc_error_42) => {
-                        return crate::ComResult::Err(__nc_error_42.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_19.assume_init_ref().read_result::<::core::primitive::u32>()
+            }
         }
         /// Opens a map and reports its bounded pair count.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
@@ -2615,24 +2309,9 @@ const _: () = {
                 ((*__nc_this_20.vtable)
                     .read_map)(__nc_this_20.object, __nc_out_20.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_20 = match unsafe {
-                    __nc_out_20.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_43) => __nc_ok_43,
-                    ::core::result::Result::Err(__nc_error_43) => {
-                        return crate::ComResult::Err(__nc_error_43);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_20)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_44) => __nc_ok_44,
-                    ::core::result::Result::Err(__nc_error_44) => {
-                        return crate::ComResult::Err(__nc_error_44.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_20.assume_init_ref().read_result::<::core::primitive::u32>()
+            }
         }
         /// Tests one declared case by ordinal and name. A match selects its declared payload.
         /// A nonmatch leaves the payload unselected.
@@ -2654,21 +2333,21 @@ const _: () = {
             __nc_arg_2: ::core::primitive::bool,
         ) -> crate::ComResult<::core::primitive::bool, crate::NcStatus> {
             let __nc_arg_0_2 = match crate::encode_inline(&__nc_arg_0_2) {
-                ::core::result::Result::Ok(__nc_ok_45) => __nc_ok_45,
-                ::core::result::Result::Err(__nc_error_45) => {
-                    return crate::ComResult::Err(__nc_error_45.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
+                ::core::result::Result::Err(__nc_error_3) => {
+                    return crate::ComResult::Err(__nc_error_3.normalize_error());
                 }
             };
             let __nc_arg_1 = match crate::EncodedInput::new(__nc_arg_1) {
-                ::core::result::Result::Ok(__nc_ok_46) => __nc_ok_46,
-                ::core::result::Result::Err(__nc_error_46) => {
-                    return crate::ComResult::Err(__nc_error_46.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
+                ::core::result::Result::Err(__nc_error_4) => {
+                    return crate::ComResult::Err(__nc_error_4.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
-                ::core::result::Result::Ok(__nc_ok_47) => __nc_ok_47,
-                ::core::result::Result::Err(__nc_error_47) => {
-                    return crate::ComResult::Err(__nc_error_47.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
+                ::core::result::Result::Err(__nc_error_5) => {
+                    return crate::ComResult::Err(__nc_error_5.normalize_error());
                 }
             };
             let mut __nc_out_21 = ::core::mem::MaybeUninit::<
@@ -2690,24 +2369,9 @@ const _: () = {
                     __nc_out_21.as_mut_ptr(),
                 )
             };
-            crate::ComResult::Ok({
-                let __nc_result_21 = match unsafe {
-                    __nc_out_21.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_48) => __nc_ok_48,
-                    ::core::result::Result::Err(__nc_error_48) => {
-                        return crate::ComResult::Err(__nc_error_48);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::bool>(__nc_result_21)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_49) => __nc_ok_49,
-                    ::core::result::Result::Err(__nc_error_49) => {
-                        return crate::ComResult::Err(__nc_error_49.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_21.assume_init_ref().read_result::<::core::primitive::bool>()
+            }
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
@@ -2727,15 +2391,15 @@ const _: () = {
             __nc_arg_1_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_3 = match crate::encode_inline(&__nc_arg_0_3) {
-                ::core::result::Result::Ok(__nc_ok_50) => __nc_ok_50,
-                ::core::result::Result::Err(__nc_error_50) => {
-                    return crate::ComResult::Err(__nc_error_50.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
+                ::core::result::Result::Err(__nc_error_6) => {
+                    return crate::ComResult::Err(__nc_error_6.normalize_error());
                 }
             };
             let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
-                ::core::result::Result::Ok(__nc_ok_51) => __nc_ok_51,
-                ::core::result::Result::Err(__nc_error_51) => {
-                    return crate::ComResult::Err(__nc_error_51.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
+                ::core::result::Result::Err(__nc_error_7) => {
+                    return crate::ComResult::Err(__nc_error_7.normalize_error());
                 }
             };
             let mut __nc_out_22 = ::core::mem::MaybeUninit::<
@@ -2753,27 +2417,7 @@ const _: () = {
                     __nc_out_22.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_22 = match unsafe {
-                        __nc_out_22.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_52) => __nc_ok_52,
-                        ::core::result::Result::Err(__nc_error_52) => {
-                            return crate::ComResult::Err(__nc_error_52);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_22) } {
-                        ::core::result::Result::Ok(__nc_ok_53) => __nc_ok_53,
-                        ::core::result::Result::Err(__nc_error_53) => {
-                            return crate::ComResult::Err(
-                                __nc_error_53.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_22.assume_init_ref().read_result::<()>() }
         }
         /// Requires a complete root with no trailing input and closes the session.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
@@ -2793,27 +2437,7 @@ const _: () = {
                 ((*__nc_this_23.vtable)
                     .finish)(__nc_this_23.object, __nc_out_23.as_mut_ptr())
             };
-            {
-                let () = {
-                    let __nc_result_23 = match unsafe {
-                        __nc_out_23.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_54) => __nc_ok_54,
-                        ::core::result::Result::Err(__nc_error_54) => {
-                            return crate::ComResult::Err(__nc_error_54);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_23) } {
-                        ::core::result::Result::Ok(__nc_ok_55) => __nc_ok_55,
-                        ::core::result::Result::Err(__nc_error_55) => {
-                            return crate::ComResult::Err(
-                                __nc_error_55.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_23.assume_init_ref().read_result::<()>() }
         }
     }
 };
@@ -3044,24 +2668,7 @@ const _: () = {
                 ((*__nc_this_0.vtable)
                     .metadata)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_0 = match unsafe {
-                    __nc_out_0.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                    ::core::result::Result::Err(__nc_error) => {
-                        return crate::ComResult::Err(__nc_error);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<self::DiagnosticInfo>(__nc_result_0)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                    ::core::result::Result::Err(__nc_error_0) => {
-                        return crate::ComResult::Err(__nc_error_0.normalize_error());
-                    }
-                }
-            })
+            unsafe { __nc_out_0.assume_init_ref().read_result::<self::DiagnosticInfo>() }
         }
         /// Copies the complete message to fresh output; short capacity writes no prefix.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
@@ -3078,9 +2685,9 @@ const _: () = {
             __nc_arg_0: crate::NcOutput<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_arg_0 = match __nc_arg_0.prepare() {
-                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1.normalize_error());
+                ::core::result::Result::Ok(__nc_ok) => __nc_ok,
+                ::core::result::Result::Err(__nc_error) => {
+                    return crate::ComResult::Err(__nc_error.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
@@ -3101,28 +2708,16 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            let __nc_result_1 = crate::ComResult::Ok({
-                let __nc_result_1 = match unsafe {
-                    __nc_out_1.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                    ::core::result::Result::Err(__nc_error_3) => {
-                        return crate::ComResult::Err(__nc_error_3);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_1)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                    ::core::result::Result::Err(__nc_error_4) => {
-                        return crate::ComResult::Err(__nc_error_4.normalize_error());
-                    }
-                }
-            });
+            let __nc_result_1 = unsafe {
+                __nc_out_1.assume_init_ref().read_result::<::core::primitive::u32>()
+            };
+            if let crate::ComResult::Err(_) = &__nc_result_1 {
+                return __nc_result_1;
+            }
             let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
-                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
+                ::core::result::Result::Err(__nc_error_0) => {
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             __nc_arg_0.publish();
@@ -3143,9 +2738,9 @@ const _: () = {
             __nc_arg_0_0: crate::NcOutput<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_arg_0_0 = match __nc_arg_0_0.prepare() {
-                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                ::core::result::Result::Err(__nc_error_5) => {
-                    return crate::ComResult::Err(__nc_error_5.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
+                ::core::result::Result::Err(__nc_error_1) => {
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
@@ -3166,28 +2761,16 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            let __nc_result_2 = crate::ComResult::Ok({
-                let __nc_result_2 = match unsafe {
-                    __nc_out_2.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                    ::core::result::Result::Err(__nc_error_7) => {
-                        return crate::ComResult::Err(__nc_error_7);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u32>(__nc_result_2)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
-                    ::core::result::Result::Err(__nc_error_8) => {
-                        return crate::ComResult::Err(__nc_error_8.normalize_error());
-                    }
-                }
-            });
+            let __nc_result_2 = unsafe {
+                __nc_out_2.assume_init_ref().read_result::<::core::primitive::u32>()
+            };
+            if let crate::ComResult::Err(_) = &__nc_result_2 {
+                return __nc_result_2;
+            }
             let __nc_arg_0_0 = match unsafe { __nc_arg_0_0.acquire_from_call() } {
-                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                ::core::result::Result::Err(__nc_error_6) => {
-                    return crate::ComResult::Err(__nc_error_6.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
+                ::core::result::Result::Err(__nc_error_2) => {
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             __nc_arg_0_0.publish();
@@ -3731,24 +3314,9 @@ const _: () = {
                 ((*__nc_this_0.vtable)
                     .byte_len)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            crate::ComResult::Ok({
-                let __nc_result_0 = match unsafe {
-                    __nc_out_0.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                    ::core::result::Result::Err(__nc_error) => {
-                        return crate::ComResult::Err(__nc_error);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u64>(__nc_result_0)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                    ::core::result::Result::Err(__nc_error_0) => {
-                        return crate::ComResult::Err(__nc_error_0.normalize_error());
-                    }
-                }
-            })
+            unsafe {
+                __nc_out_0.assume_init_ref().read_result::<::core::primitive::u64>()
+            }
         }
         /// Copies the complete document; insufficient capacity publishes no prefix.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
@@ -3765,9 +3333,9 @@ const _: () = {
             __nc_arg_0: crate::NcOutput<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<::core::primitive::u64, crate::NcStatus> {
             let mut __nc_arg_0 = match __nc_arg_0.prepare() {
-                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1.normalize_error());
+                ::core::result::Result::Ok(__nc_ok) => __nc_ok,
+                ::core::result::Result::Err(__nc_error) => {
+                    return crate::ComResult::Err(__nc_error.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
@@ -3788,28 +3356,16 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            let __nc_result_1 = crate::ComResult::Ok({
-                let __nc_result_1 = match unsafe {
-                    __nc_out_1.assume_init_ref().ok_ref()
-                } {
-                    ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                    ::core::result::Result::Err(__nc_error_3) => {
-                        return crate::ComResult::Err(__nc_error_3);
-                    }
-                };
-                match unsafe {
-                    crate::decode_inline::<::core::primitive::u64>(__nc_result_1)
-                } {
-                    ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                    ::core::result::Result::Err(__nc_error_4) => {
-                        return crate::ComResult::Err(__nc_error_4.normalize_error());
-                    }
-                }
-            });
+            let __nc_result_1 = unsafe {
+                __nc_out_1.assume_init_ref().read_result::<::core::primitive::u64>()
+            };
+            if let crate::ComResult::Err(_) = &__nc_result_1 {
+                return __nc_result_1;
+            }
             let __nc_arg_0 = match unsafe { __nc_arg_0.acquire_from_call() } {
-                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                ::core::result::Result::Err(__nc_error_2) => {
-                    return crate::ComResult::Err(__nc_error_2.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
+                ::core::result::Result::Err(__nc_error_0) => {
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             __nc_arg_0.publish();
@@ -5064,25 +4620,7 @@ const _: () = {
                 ((*__nc_this_0.vtable)
                     .serialize_unit)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
-            {
-                let () = {
-                    let __nc_result_0 = match unsafe {
-                        __nc_out_0.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                        ::core::result::Result::Err(__nc_error) => {
-                            return crate::ComResult::Err(__nc_error);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
-                        ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                        ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_0.assume_init_ref().read_result::<()>() }
         }
         /// Writes a bool value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:6:8` (module `neocogi.com.serialization`).
@@ -5099,9 +4637,9 @@ const _: () = {
             __nc_arg_0: ::core::primitive::bool,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0 = match crate::encode_inline(&__nc_arg_0) {
-                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                ::core::result::Result::Err(__nc_error_1) => {
-                    return crate::ComResult::Err(__nc_error_1.normalize_error());
+                ::core::result::Result::Ok(__nc_ok) => __nc_ok,
+                ::core::result::Result::Err(__nc_error) => {
+                    return crate::ComResult::Err(__nc_error.normalize_error());
                 }
             };
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
@@ -5116,25 +4654,7 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_1 = match unsafe {
-                        __nc_out_1.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                        ::core::result::Result::Err(__nc_error_2) => {
-                            return crate::ComResult::Err(__nc_error_2);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
-                        ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                        ::core::result::Result::Err(__nc_error_3) => {
-                            return crate::ComResult::Err(__nc_error_3.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_1.assume_init_ref().read_result::<()>() }
         }
         /// Writes a u8 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:8:8` (module `neocogi.com.serialization`).
@@ -5151,9 +4671,9 @@ const _: () = {
             __nc_arg_0_0: ::core::primitive::u8,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_0 = match crate::encode_inline(&__nc_arg_0_0) {
-                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                ::core::result::Result::Err(__nc_error_4) => {
-                    return crate::ComResult::Err(__nc_error_4.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
+                ::core::result::Result::Err(__nc_error_0) => {
+                    return crate::ComResult::Err(__nc_error_0.normalize_error());
                 }
             };
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
@@ -5168,25 +4688,7 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_2 = match unsafe {
-                        __nc_out_2.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                        ::core::result::Result::Err(__nc_error_5) => {
-                            return crate::ComResult::Err(__nc_error_5);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
-                        ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
-                        ::core::result::Result::Err(__nc_error_6) => {
-                            return crate::ComResult::Err(__nc_error_6.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_2.assume_init_ref().read_result::<()>() }
         }
         /// Writes a u16 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:10:8` (module `neocogi.com.serialization`).
@@ -5203,9 +4705,9 @@ const _: () = {
             __nc_arg_0_1: ::core::primitive::u16,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_1 = match crate::encode_inline(&__nc_arg_0_1) {
-                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
-                ::core::result::Result::Err(__nc_error_7) => {
-                    return crate::ComResult::Err(__nc_error_7.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
+                ::core::result::Result::Err(__nc_error_1) => {
+                    return crate::ComResult::Err(__nc_error_1.normalize_error());
                 }
             };
             let mut __nc_out_3 = ::core::mem::MaybeUninit::<
@@ -5220,25 +4722,7 @@ const _: () = {
                     __nc_out_3.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_3 = match unsafe {
-                        __nc_out_3.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
-                        ::core::result::Result::Err(__nc_error_8) => {
-                            return crate::ComResult::Err(__nc_error_8);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_3) } {
-                        ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
-                        ::core::result::Result::Err(__nc_error_9) => {
-                            return crate::ComResult::Err(__nc_error_9.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_3.assume_init_ref().read_result::<()>() }
         }
         /// Writes a u32 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:12:8` (module `neocogi.com.serialization`).
@@ -5255,9 +4739,9 @@ const _: () = {
             __nc_arg_0_2: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_2 = match crate::encode_inline(&__nc_arg_0_2) {
-                ::core::result::Result::Ok(__nc_ok_10) => __nc_ok_10,
-                ::core::result::Result::Err(__nc_error_10) => {
-                    return crate::ComResult::Err(__nc_error_10.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
+                ::core::result::Result::Err(__nc_error_2) => {
+                    return crate::ComResult::Err(__nc_error_2.normalize_error());
                 }
             };
             let mut __nc_out_4 = ::core::mem::MaybeUninit::<
@@ -5272,27 +4756,7 @@ const _: () = {
                     __nc_out_4.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_4 = match unsafe {
-                        __nc_out_4.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_11) => __nc_ok_11,
-                        ::core::result::Result::Err(__nc_error_11) => {
-                            return crate::ComResult::Err(__nc_error_11);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_4) } {
-                        ::core::result::Result::Ok(__nc_ok_12) => __nc_ok_12,
-                        ::core::result::Result::Err(__nc_error_12) => {
-                            return crate::ComResult::Err(
-                                __nc_error_12.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_4.assume_init_ref().read_result::<()>() }
         }
         /// Writes a u64 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:14:8` (module `neocogi.com.serialization`).
@@ -5309,9 +4773,9 @@ const _: () = {
             __nc_arg_0_3: ::core::primitive::u64,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_3 = match crate::encode_inline(&__nc_arg_0_3) {
-                ::core::result::Result::Ok(__nc_ok_13) => __nc_ok_13,
-                ::core::result::Result::Err(__nc_error_13) => {
-                    return crate::ComResult::Err(__nc_error_13.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
+                ::core::result::Result::Err(__nc_error_3) => {
+                    return crate::ComResult::Err(__nc_error_3.normalize_error());
                 }
             };
             let mut __nc_out_5 = ::core::mem::MaybeUninit::<
@@ -5326,27 +4790,7 @@ const _: () = {
                     __nc_out_5.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_5 = match unsafe {
-                        __nc_out_5.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_14) => __nc_ok_14,
-                        ::core::result::Result::Err(__nc_error_14) => {
-                            return crate::ComResult::Err(__nc_error_14);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_5) } {
-                        ::core::result::Result::Ok(__nc_ok_15) => __nc_ok_15,
-                        ::core::result::Result::Err(__nc_error_15) => {
-                            return crate::ComResult::Err(
-                                __nc_error_15.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_5.assume_init_ref().read_result::<()>() }
         }
         /// Writes a i8 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:16:8` (module `neocogi.com.serialization`).
@@ -5363,9 +4807,9 @@ const _: () = {
             __nc_arg_0_4: ::core::primitive::i8,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_4 = match crate::encode_inline(&__nc_arg_0_4) {
-                ::core::result::Result::Ok(__nc_ok_16) => __nc_ok_16,
-                ::core::result::Result::Err(__nc_error_16) => {
-                    return crate::ComResult::Err(__nc_error_16.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
+                ::core::result::Result::Err(__nc_error_4) => {
+                    return crate::ComResult::Err(__nc_error_4.normalize_error());
                 }
             };
             let mut __nc_out_6 = ::core::mem::MaybeUninit::<
@@ -5380,27 +4824,7 @@ const _: () = {
                     __nc_out_6.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_6 = match unsafe {
-                        __nc_out_6.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_17) => __nc_ok_17,
-                        ::core::result::Result::Err(__nc_error_17) => {
-                            return crate::ComResult::Err(__nc_error_17);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_6) } {
-                        ::core::result::Result::Ok(__nc_ok_18) => __nc_ok_18,
-                        ::core::result::Result::Err(__nc_error_18) => {
-                            return crate::ComResult::Err(
-                                __nc_error_18.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_6.assume_init_ref().read_result::<()>() }
         }
         /// Writes a i16 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:18:8` (module `neocogi.com.serialization`).
@@ -5417,9 +4841,9 @@ const _: () = {
             __nc_arg_0_5: ::core::primitive::i16,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_5 = match crate::encode_inline(&__nc_arg_0_5) {
-                ::core::result::Result::Ok(__nc_ok_19) => __nc_ok_19,
-                ::core::result::Result::Err(__nc_error_19) => {
-                    return crate::ComResult::Err(__nc_error_19.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
+                ::core::result::Result::Err(__nc_error_5) => {
+                    return crate::ComResult::Err(__nc_error_5.normalize_error());
                 }
             };
             let mut __nc_out_7 = ::core::mem::MaybeUninit::<
@@ -5434,27 +4858,7 @@ const _: () = {
                     __nc_out_7.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_7 = match unsafe {
-                        __nc_out_7.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_20) => __nc_ok_20,
-                        ::core::result::Result::Err(__nc_error_20) => {
-                            return crate::ComResult::Err(__nc_error_20);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_7) } {
-                        ::core::result::Result::Ok(__nc_ok_21) => __nc_ok_21,
-                        ::core::result::Result::Err(__nc_error_21) => {
-                            return crate::ComResult::Err(
-                                __nc_error_21.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_7.assume_init_ref().read_result::<()>() }
         }
         /// Writes a i32 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:20:8` (module `neocogi.com.serialization`).
@@ -5471,9 +4875,9 @@ const _: () = {
             __nc_arg_0_6: ::core::primitive::i32,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_6 = match crate::encode_inline(&__nc_arg_0_6) {
-                ::core::result::Result::Ok(__nc_ok_22) => __nc_ok_22,
-                ::core::result::Result::Err(__nc_error_22) => {
-                    return crate::ComResult::Err(__nc_error_22.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_6) => __nc_ok_6,
+                ::core::result::Result::Err(__nc_error_6) => {
+                    return crate::ComResult::Err(__nc_error_6.normalize_error());
                 }
             };
             let mut __nc_out_8 = ::core::mem::MaybeUninit::<
@@ -5488,27 +4892,7 @@ const _: () = {
                     __nc_out_8.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_8 = match unsafe {
-                        __nc_out_8.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_23) => __nc_ok_23,
-                        ::core::result::Result::Err(__nc_error_23) => {
-                            return crate::ComResult::Err(__nc_error_23);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_8) } {
-                        ::core::result::Result::Ok(__nc_ok_24) => __nc_ok_24,
-                        ::core::result::Result::Err(__nc_error_24) => {
-                            return crate::ComResult::Err(
-                                __nc_error_24.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_8.assume_init_ref().read_result::<()>() }
         }
         /// Writes a i64 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:22:8` (module `neocogi.com.serialization`).
@@ -5525,9 +4909,9 @@ const _: () = {
             __nc_arg_0_7: ::core::primitive::i64,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_7 = match crate::encode_inline(&__nc_arg_0_7) {
-                ::core::result::Result::Ok(__nc_ok_25) => __nc_ok_25,
-                ::core::result::Result::Err(__nc_error_25) => {
-                    return crate::ComResult::Err(__nc_error_25.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_7) => __nc_ok_7,
+                ::core::result::Result::Err(__nc_error_7) => {
+                    return crate::ComResult::Err(__nc_error_7.normalize_error());
                 }
             };
             let mut __nc_out_9 = ::core::mem::MaybeUninit::<
@@ -5542,27 +4926,7 @@ const _: () = {
                     __nc_out_9.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_9 = match unsafe {
-                        __nc_out_9.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_26) => __nc_ok_26,
-                        ::core::result::Result::Err(__nc_error_26) => {
-                            return crate::ComResult::Err(__nc_error_26);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_9) } {
-                        ::core::result::Result::Ok(__nc_ok_27) => __nc_ok_27,
-                        ::core::result::Result::Err(__nc_error_27) => {
-                            return crate::ComResult::Err(
-                                __nc_error_27.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_9.assume_init_ref().read_result::<()>() }
         }
         /// Writes a f32 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:24:8` (module `neocogi.com.serialization`).
@@ -5579,9 +4943,9 @@ const _: () = {
             __nc_arg_0_8: ::core::primitive::f32,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_8 = match crate::encode_inline(&__nc_arg_0_8) {
-                ::core::result::Result::Ok(__nc_ok_28) => __nc_ok_28,
-                ::core::result::Result::Err(__nc_error_28) => {
-                    return crate::ComResult::Err(__nc_error_28.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_8) => __nc_ok_8,
+                ::core::result::Result::Err(__nc_error_8) => {
+                    return crate::ComResult::Err(__nc_error_8.normalize_error());
                 }
             };
             let mut __nc_out_10 = ::core::mem::MaybeUninit::<
@@ -5596,27 +4960,7 @@ const _: () = {
                     __nc_out_10.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_10 = match unsafe {
-                        __nc_out_10.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_29) => __nc_ok_29,
-                        ::core::result::Result::Err(__nc_error_29) => {
-                            return crate::ComResult::Err(__nc_error_29);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_10) } {
-                        ::core::result::Result::Ok(__nc_ok_30) => __nc_ok_30,
-                        ::core::result::Result::Err(__nc_error_30) => {
-                            return crate::ComResult::Err(
-                                __nc_error_30.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_10.assume_init_ref().read_result::<()>() }
         }
         /// Writes a f64 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:26:8` (module `neocogi.com.serialization`).
@@ -5633,9 +4977,9 @@ const _: () = {
             __nc_arg_0_9: ::core::primitive::f64,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_9 = match crate::encode_inline(&__nc_arg_0_9) {
-                ::core::result::Result::Ok(__nc_ok_31) => __nc_ok_31,
-                ::core::result::Result::Err(__nc_error_31) => {
-                    return crate::ComResult::Err(__nc_error_31.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_9) => __nc_ok_9,
+                ::core::result::Result::Err(__nc_error_9) => {
+                    return crate::ComResult::Err(__nc_error_9.normalize_error());
                 }
             };
             let mut __nc_out_11 = ::core::mem::MaybeUninit::<
@@ -5650,27 +4994,7 @@ const _: () = {
                     __nc_out_11.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_11 = match unsafe {
-                        __nc_out_11.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_32) => __nc_ok_32,
-                        ::core::result::Result::Err(__nc_error_32) => {
-                            return crate::ComResult::Err(__nc_error_32);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_11) } {
-                        ::core::result::Result::Ok(__nc_ok_33) => __nc_ok_33,
-                        ::core::result::Result::Err(__nc_error_33) => {
-                            return crate::ComResult::Err(
-                                __nc_error_33.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_11.assume_init_ref().read_result::<()>() }
         }
         /// Copies one UTF-8 string during this call.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:28:8` (module `neocogi.com.serialization`).
@@ -5687,9 +5011,9 @@ const _: () = {
             __nc_arg_0_10: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_10 = match crate::EncodedInput::new(__nc_arg_0_10) {
-                ::core::result::Result::Ok(__nc_ok_34) => __nc_ok_34,
-                ::core::result::Result::Err(__nc_error_34) => {
-                    return crate::ComResult::Err(__nc_error_34.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_10) => __nc_ok_10,
+                ::core::result::Result::Err(__nc_error_10) => {
+                    return crate::ComResult::Err(__nc_error_10.normalize_error());
                 }
             };
             let mut __nc_out_12 = ::core::mem::MaybeUninit::<
@@ -5706,27 +5030,7 @@ const _: () = {
                     __nc_out_12.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_12 = match unsafe {
-                        __nc_out_12.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_35) => __nc_ok_35,
-                        ::core::result::Result::Err(__nc_error_35) => {
-                            return crate::ComResult::Err(__nc_error_35);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_12) } {
-                        ::core::result::Result::Ok(__nc_ok_36) => __nc_ok_36,
-                        ::core::result::Result::Err(__nc_error_36) => {
-                            return crate::ComResult::Err(
-                                __nc_error_36.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_12.assume_init_ref().read_result::<()>() }
         }
         /// Opens optional presence; the present child completes the option.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
@@ -5743,9 +5047,9 @@ const _: () = {
             __nc_arg_0_11: ::core::primitive::bool,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_11 = match crate::encode_inline(&__nc_arg_0_11) {
-                ::core::result::Result::Ok(__nc_ok_37) => __nc_ok_37,
-                ::core::result::Result::Err(__nc_error_37) => {
-                    return crate::ComResult::Err(__nc_error_37.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_11) => __nc_ok_11,
+                ::core::result::Result::Err(__nc_error_11) => {
+                    return crate::ComResult::Err(__nc_error_11.normalize_error());
                 }
             };
             let mut __nc_out_13 = ::core::mem::MaybeUninit::<
@@ -5760,27 +5064,7 @@ const _: () = {
                     __nc_out_13.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_13 = match unsafe {
-                        __nc_out_13.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_38) => __nc_ok_38,
-                        ::core::result::Result::Err(__nc_error_38) => {
-                            return crate::ComResult::Err(__nc_error_38);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_13) } {
-                        ::core::result::Result::Ok(__nc_ok_39) => __nc_ok_39,
-                        ::core::result::Result::Err(__nc_error_39) => {
-                            return crate::ComResult::Err(
-                                __nc_error_39.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_13.assume_init_ref().read_result::<()>() }
         }
         /// Opens a named record containing exactly fields members.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
@@ -5797,9 +5081,9 @@ const _: () = {
             __nc_arg_0_12: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_12 = match crate::encode_inline(&__nc_arg_0_12) {
-                ::core::result::Result::Ok(__nc_ok_40) => __nc_ok_40,
-                ::core::result::Result::Err(__nc_error_40) => {
-                    return crate::ComResult::Err(__nc_error_40.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_12) => __nc_ok_12,
+                ::core::result::Result::Err(__nc_error_12) => {
+                    return crate::ComResult::Err(__nc_error_12.normalize_error());
                 }
             };
             let mut __nc_out_14 = ::core::mem::MaybeUninit::<
@@ -5814,27 +5098,7 @@ const _: () = {
                     __nc_out_14.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_14 = match unsafe {
-                        __nc_out_14.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_41) => __nc_ok_41,
-                        ::core::result::Result::Err(__nc_error_41) => {
-                            return crate::ComResult::Err(__nc_error_41);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_14) } {
-                        ::core::result::Result::Ok(__nc_ok_42) => __nc_ok_42,
-                        ::core::result::Result::Err(__nc_error_42) => {
-                            return crate::ComResult::Err(
-                                __nc_error_42.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_14.assume_init_ref().read_result::<()>() }
         }
         /// Selects the next named field before writing its typed value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
@@ -5851,9 +5115,9 @@ const _: () = {
             __nc_arg_0_13: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_13 = match crate::EncodedInput::new(__nc_arg_0_13) {
-                ::core::result::Result::Ok(__nc_ok_43) => __nc_ok_43,
-                ::core::result::Result::Err(__nc_error_43) => {
-                    return crate::ComResult::Err(__nc_error_43.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_13) => __nc_ok_13,
+                ::core::result::Result::Err(__nc_error_13) => {
+                    return crate::ComResult::Err(__nc_error_13.normalize_error());
                 }
             };
             let mut __nc_out_15 = ::core::mem::MaybeUninit::<
@@ -5870,27 +5134,7 @@ const _: () = {
                     __nc_out_15.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_15 = match unsafe {
-                        __nc_out_15.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_44) => __nc_ok_44,
-                        ::core::result::Result::Err(__nc_error_44) => {
-                            return crate::ComResult::Err(__nc_error_44);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_15) } {
-                        ::core::result::Result::Ok(__nc_ok_45) => __nc_ok_45,
-                        ::core::result::Result::Err(__nc_error_45) => {
-                            return crate::ComResult::Err(
-                                __nc_error_45.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_15.assume_init_ref().read_result::<()>() }
         }
         /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
@@ -5907,9 +5151,9 @@ const _: () = {
             __nc_arg_0_14: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_14 = match crate::encode_inline(&__nc_arg_0_14) {
-                ::core::result::Result::Ok(__nc_ok_46) => __nc_ok_46,
-                ::core::result::Result::Err(__nc_error_46) => {
-                    return crate::ComResult::Err(__nc_error_46.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_14) => __nc_ok_14,
+                ::core::result::Result::Err(__nc_error_14) => {
+                    return crate::ComResult::Err(__nc_error_14.normalize_error());
                 }
             };
             let mut __nc_out_16 = ::core::mem::MaybeUninit::<
@@ -5924,27 +5168,7 @@ const _: () = {
                     __nc_out_16.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_16 = match unsafe {
-                        __nc_out_16.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_47) => __nc_ok_47,
-                        ::core::result::Result::Err(__nc_error_47) => {
-                            return crate::ComResult::Err(__nc_error_47);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_16) } {
-                        ::core::result::Result::Ok(__nc_ok_48) => __nc_ok_48,
-                        ::core::result::Result::Err(__nc_error_48) => {
-                            return crate::ComResult::Err(
-                                __nc_error_48.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_16.assume_init_ref().read_result::<()>() }
         }
         /// Opens a map; keys and values alternate for exactly pairs entries.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
@@ -5961,9 +5185,9 @@ const _: () = {
             __nc_arg_0_15: ::core::primitive::u32,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_15 = match crate::encode_inline(&__nc_arg_0_15) {
-                ::core::result::Result::Ok(__nc_ok_49) => __nc_ok_49,
-                ::core::result::Result::Err(__nc_error_49) => {
-                    return crate::ComResult::Err(__nc_error_49.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_15) => __nc_ok_15,
+                ::core::result::Result::Err(__nc_error_15) => {
+                    return crate::ComResult::Err(__nc_error_15.normalize_error());
                 }
             };
             let mut __nc_out_17 = ::core::mem::MaybeUninit::<
@@ -5978,27 +5202,7 @@ const _: () = {
                     __nc_out_17.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_17 = match unsafe {
-                        __nc_out_17.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_50) => __nc_ok_50,
-                        ::core::result::Result::Err(__nc_error_50) => {
-                            return crate::ComResult::Err(__nc_error_50);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_17) } {
-                        ::core::result::Result::Ok(__nc_ok_51) => __nc_ok_51,
-                        ::core::result::Result::Err(__nc_error_51) => {
-                            return crate::ComResult::Err(
-                                __nc_error_51.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_17.assume_init_ref().read_result::<()>() }
         }
         /// Writes a case identified by ordinal and name. A present payload completes the case.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
@@ -6019,21 +5223,21 @@ const _: () = {
             __nc_arg_2: ::core::primitive::bool,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_16 = match crate::encode_inline(&__nc_arg_0_16) {
-                ::core::result::Result::Ok(__nc_ok_52) => __nc_ok_52,
-                ::core::result::Result::Err(__nc_error_52) => {
-                    return crate::ComResult::Err(__nc_error_52.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_16) => __nc_ok_16,
+                ::core::result::Result::Err(__nc_error_16) => {
+                    return crate::ComResult::Err(__nc_error_16.normalize_error());
                 }
             };
             let __nc_arg_1 = match crate::EncodedInput::new(__nc_arg_1) {
-                ::core::result::Result::Ok(__nc_ok_53) => __nc_ok_53,
-                ::core::result::Result::Err(__nc_error_53) => {
-                    return crate::ComResult::Err(__nc_error_53.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_17) => __nc_ok_17,
+                ::core::result::Result::Err(__nc_error_17) => {
+                    return crate::ComResult::Err(__nc_error_17.normalize_error());
                 }
             };
             let __nc_arg_2 = match crate::encode_inline(&__nc_arg_2) {
-                ::core::result::Result::Ok(__nc_ok_54) => __nc_ok_54,
-                ::core::result::Result::Err(__nc_error_54) => {
-                    return crate::ComResult::Err(__nc_error_54.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_18) => __nc_ok_18,
+                ::core::result::Result::Err(__nc_error_18) => {
+                    return crate::ComResult::Err(__nc_error_18.normalize_error());
                 }
             };
             let mut __nc_out_18 = ::core::mem::MaybeUninit::<
@@ -6052,27 +5256,7 @@ const _: () = {
                     __nc_out_18.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_18 = match unsafe {
-                        __nc_out_18.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_55) => __nc_ok_55,
-                        ::core::result::Result::Err(__nc_error_55) => {
-                            return crate::ComResult::Err(__nc_error_55);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_18) } {
-                        ::core::result::Result::Ok(__nc_ok_56) => __nc_ok_56,
-                        ::core::result::Result::Err(__nc_error_56) => {
-                            return crate::ComResult::Err(
-                                __nc_error_56.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_18.assume_init_ref().read_result::<()>() }
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
@@ -6092,15 +5276,15 @@ const _: () = {
             __nc_arg_1_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> crate::ComResult<(), crate::NcStatus> {
             let __nc_arg_0_17 = match crate::encode_inline(&__nc_arg_0_17) {
-                ::core::result::Result::Ok(__nc_ok_57) => __nc_ok_57,
-                ::core::result::Result::Err(__nc_error_57) => {
-                    return crate::ComResult::Err(__nc_error_57.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_19) => __nc_ok_19,
+                ::core::result::Result::Err(__nc_error_19) => {
+                    return crate::ComResult::Err(__nc_error_19.normalize_error());
                 }
             };
             let __nc_arg_1_0 = match crate::EncodedInput::new(__nc_arg_1_0) {
-                ::core::result::Result::Ok(__nc_ok_58) => __nc_ok_58,
-                ::core::result::Result::Err(__nc_error_58) => {
-                    return crate::ComResult::Err(__nc_error_58.normalize_error());
+                ::core::result::Result::Ok(__nc_ok_20) => __nc_ok_20,
+                ::core::result::Result::Err(__nc_error_20) => {
+                    return crate::ComResult::Err(__nc_error_20.normalize_error());
                 }
             };
             let mut __nc_out_19 = ::core::mem::MaybeUninit::<
@@ -6118,27 +5302,7 @@ const _: () = {
                     __nc_out_19.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_19 = match unsafe {
-                        __nc_out_19.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_59) => __nc_ok_59,
-                        ::core::result::Result::Err(__nc_error_59) => {
-                            return crate::ComResult::Err(__nc_error_59);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_19) } {
-                        ::core::result::Result::Ok(__nc_ok_60) => __nc_ok_60,
-                        ::core::result::Result::Err(__nc_error_60) => {
-                            return crate::ComResult::Err(
-                                __nc_error_60.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_19.assume_init_ref().read_result::<()>() }
         }
         /// Commits a complete document; repeated finish and further writes fail.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
@@ -6158,27 +5322,7 @@ const _: () = {
                 ((*__nc_this_20.vtable)
                     .finish)(__nc_this_20.object, __nc_out_20.as_mut_ptr())
             };
-            {
-                let () = {
-                    let __nc_result_20 = match unsafe {
-                        __nc_out_20.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_61) => __nc_ok_61,
-                        ::core::result::Result::Err(__nc_error_61) => {
-                            return crate::ComResult::Err(__nc_error_61);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_20) } {
-                        ::core::result::Result::Ok(__nc_ok_62) => __nc_ok_62,
-                        ::core::result::Result::Err(__nc_error_62) => {
-                            return crate::ComResult::Err(
-                                __nc_error_62.normalize_error(),
-                            );
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_20.assume_init_ref().read_result::<()>() }
         }
     }
 };

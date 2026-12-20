@@ -6,6 +6,11 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Regenerate NCIDL bindings with the matching SDK. Copied method results
+  use shared `ValueResult::write_result` and `read_result` helpers. They
+  replace the generated use of the retired `write_ok` helper. Native
+  layouts, signatures and error semantics are unchanged.
+
 - Generated Rust bindings reserve the `__nc_` prefix. Keep application
   constants, statics and constructors with that prefix out of the expansion
   scope, including imports. The compiler has removed the function imports

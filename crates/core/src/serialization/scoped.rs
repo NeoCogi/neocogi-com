@@ -100,26 +100,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Validates complete consumption, including the children of a selected container.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
@@ -162,26 +143,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Reads a unit value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
@@ -224,26 +186,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated bool value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
@@ -286,26 +229,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated u8 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
@@ -348,26 +272,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated u16 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
@@ -410,26 +315,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated u32 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
@@ -472,26 +358,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated u64 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
@@ -534,26 +401,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated i8 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
@@ -596,26 +444,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated i16 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
@@ -658,26 +487,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated i32 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
@@ -720,26 +530,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated i64 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
@@ -782,26 +573,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated f32 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
@@ -844,26 +616,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Acquires one validated f64 value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
@@ -906,26 +659,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Admits a complete UTF-8 string and reports its byte length before allocation.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
@@ -968,26 +702,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Copies exactly the admitted string into fresh caller-owned output.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
@@ -1060,28 +775,9 @@ const _: () = {
                 __nc_arg_0,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {
-                            unsafe {
-                                *__nc_arg_0_written = __nc_arg_0_values;
-                            }
-                        }
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
+            if unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) } {
+                unsafe {
+                    *__nc_arg_0_written = __nc_arg_0_values;
                 }
             }
         }
@@ -1126,26 +822,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens a record and rejects more than maximum fields.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
@@ -1204,26 +881,7 @@ const _: () = {
                 __nc_arg_0_0,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Selects a named field in schema order; false means genuinely absent.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
@@ -1290,26 +948,7 @@ const _: () = {
                 __nc_arg_0_1,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens an ordered collection and reports its bounded element count.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
@@ -1352,26 +991,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens a map and reports its bounded pair count.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
@@ -1414,26 +1034,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Tests one declared case by ordinal and name. A match selects its declared payload.
         /// A nonmatch leaves the payload unselected.
@@ -1533,26 +1134,7 @@ const _: () = {
                 __nc_arg_2,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
@@ -1636,26 +1218,7 @@ const _: () = {
                 __nc_arg_1_0,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Requires a complete root with no trailing input and closes the session.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
@@ -1698,26 +1261,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
     }
 };
@@ -1816,26 +1360,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a bool value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:6:8` (module `neocogi.com.serialization`).
@@ -1894,26 +1419,7 @@ const _: () = {
                 __nc_arg_0,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a u8 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:8:8` (module `neocogi.com.serialization`).
@@ -1972,26 +1478,7 @@ const _: () = {
                 __nc_arg_0_0,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a u16 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:10:8` (module `neocogi.com.serialization`).
@@ -2050,26 +1537,7 @@ const _: () = {
                 __nc_arg_0_1,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a u32 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:12:8` (module `neocogi.com.serialization`).
@@ -2128,26 +1596,7 @@ const _: () = {
                 __nc_arg_0_2,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a u64 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:14:8` (module `neocogi.com.serialization`).
@@ -2206,26 +1655,7 @@ const _: () = {
                 __nc_arg_0_3,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a i8 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:16:8` (module `neocogi.com.serialization`).
@@ -2284,26 +1714,7 @@ const _: () = {
                 __nc_arg_0_4,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a i16 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:18:8` (module `neocogi.com.serialization`).
@@ -2362,26 +1773,7 @@ const _: () = {
                 __nc_arg_0_5,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a i32 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:20:8` (module `neocogi.com.serialization`).
@@ -2440,26 +1832,7 @@ const _: () = {
                 __nc_arg_0_6,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a i64 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:22:8` (module `neocogi.com.serialization`).
@@ -2518,26 +1891,7 @@ const _: () = {
                 __nc_arg_0_7,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a f32 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:24:8` (module `neocogi.com.serialization`).
@@ -2596,26 +1950,7 @@ const _: () = {
                 __nc_arg_0_8,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a f64 value with its declared width.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:26:8` (module `neocogi.com.serialization`).
@@ -2674,26 +2009,7 @@ const _: () = {
                 __nc_arg_0_9,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Copies one UTF-8 string during this call.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:28:8` (module `neocogi.com.serialization`).
@@ -2760,26 +2076,7 @@ const _: () = {
                 __nc_arg_0_10,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens optional presence; the present child completes the option.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
@@ -2838,26 +2135,7 @@ const _: () = {
                 __nc_arg_0_11,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens a named record containing exactly fields members.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
@@ -2916,26 +2194,7 @@ const _: () = {
                 __nc_arg_0_12,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Selects the next named field before writing its typed value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
@@ -3002,26 +2261,7 @@ const _: () = {
                 __nc_arg_0_13,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
@@ -3080,26 +2320,7 @@ const _: () = {
                 __nc_arg_0_14,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Opens a map; keys and values alternate for exactly pairs entries.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
@@ -3158,26 +2379,7 @@ const _: () = {
                 __nc_arg_0_15,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Writes a case identified by ordinal and name. A present payload completes the case.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
@@ -3276,26 +2478,7 @@ const _: () = {
                 __nc_arg_2,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
@@ -3379,26 +2562,7 @@ const _: () = {
                 __nc_arg_1_0,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
         /// Commits a complete document; repeated finish and further writes fail.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
@@ -3441,26 +2605,7 @@ const _: () = {
                 &mut *__nc_dispatch_value,
             );
             ::core::mem::drop(__nc_dispatch_value);
-            match __nc_result {
-                crate::ComResult::Ok(ref __nc_value) => {
-                    match unsafe { crate::ValueResult::write_ok(__nc_out, __nc_value) } {
-                        ::core::result::Result::Ok(()) => {}
-                        ::core::result::Result::Err(__nc_status) => {
-                            unsafe {
-                                crate::ValueResult::write_err(
-                                    __nc_out,
-                                    __nc_status.normalize_error(),
-                                );
-                            }
-                        }
-                    }
-                }
-                crate::ComResult::Err(__nc_status) => {
-                    unsafe {
-                        crate::ValueResult::write_err(__nc_out, __nc_status);
-                    }
-                }
-            }
+            unsafe { crate::ValueResult::write_result(__nc_out, &__nc_result) };
         }
     }
 };

@@ -446,25 +446,7 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_2 = match unsafe {
-                        __nc_out_2.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                        ::core::result::Result::Err(__nc_error_2) => {
-                            return crate::ComResult::Err(__nc_error_2);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
-                        ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                        ::core::result::Result::Err(__nc_error_3) => {
-                            return crate::ComResult::Err(__nc_error_3.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_2.assume_init_ref().read_result::<()>() }
         }
         /// Provides an optional caller-supplied construction capability.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
@@ -494,15 +476,15 @@ const _: () = {
             };
             crate::ComResult::Ok({
                 let __nc_result_3 = match unsafe { __nc_out_3.assume_init().take() } {
-                    ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                    ::core::result::Result::Err(__nc_error_4) => {
-                        return crate::ComResult::Err(__nc_error_4);
+                    ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
+                    ::core::result::Result::Err(__nc_error_2) => {
+                        return crate::ComResult::Err(__nc_error_2);
                     }
                 };
                 match unsafe { __nc_result_3.__nc_decode() } {
-                    ::core::result::Result::Ok(__nc_ok_5) => __nc_ok_5,
-                    ::core::result::Result::Err(__nc_error_5) => {
-                        return crate::ComResult::Err(__nc_error_5.normalize_error());
+                    ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
+                    ::core::result::Result::Err(__nc_error_3) => {
+                        return crate::ComResult::Err(__nc_error_3.normalize_error());
                     }
                 }
             })
@@ -739,25 +721,7 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_0 = match unsafe {
-                        __nc_out_0.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                        ::core::result::Result::Err(__nc_error) => {
-                            return crate::ComResult::Err(__nc_error);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
-                        ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                        ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_0.assume_init_ref().read_result::<()>() }
         }
         /// Writes a weak reference to an Arc definition.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
@@ -785,25 +749,7 @@ const _: () = {
                     __nc_out_1.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_1 = match unsafe {
-                        __nc_out_1.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_1) => __nc_ok_1,
-                        ::core::result::Result::Err(__nc_error_1) => {
-                            return crate::ComResult::Err(__nc_error_1);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_1) } {
-                        ::core::result::Result::Ok(__nc_ok_2) => __nc_ok_2,
-                        ::core::result::Result::Err(__nc_error_2) => {
-                            return crate::ComResult::Err(__nc_error_2.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_1.assume_init_ref().read_result::<()>() }
         }
         /// Writes an inline exclusive object.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
@@ -831,25 +777,7 @@ const _: () = {
                     __nc_out_2.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_2 = match unsafe {
-                        __nc_out_2.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok_3) => __nc_ok_3,
-                        ::core::result::Result::Err(__nc_error_3) => {
-                            return crate::ComResult::Err(__nc_error_3);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_2) } {
-                        ::core::result::Result::Ok(__nc_ok_4) => __nc_ok_4,
-                        ::core::result::Result::Err(__nc_error_4) => {
-                            return crate::ComResult::Err(__nc_error_4.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_2.assume_init_ref().read_result::<()>() }
         }
     }
     impl ::core::ops::Deref for IObjectWriterWrapper {
@@ -1005,25 +933,7 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_0 = match unsafe {
-                        __nc_out_0.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                        ::core::result::Result::Err(__nc_error) => {
-                            return crate::ComResult::Err(__nc_error);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
-                        ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                        ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_0.assume_init_ref().read_result::<()>() }
         }
     }
 };
@@ -1165,25 +1075,7 @@ const _: () = {
                     __nc_out_0.as_mut_ptr(),
                 )
             };
-            {
-                let () = {
-                    let __nc_result_0 = match unsafe {
-                        __nc_out_0.assume_init_ref().ok_ref()
-                    } {
-                        ::core::result::Result::Ok(__nc_ok) => __nc_ok,
-                        ::core::result::Result::Err(__nc_error) => {
-                            return crate::ComResult::Err(__nc_error);
-                        }
-                    };
-                    match unsafe { crate::decode_inline::<()>(__nc_result_0) } {
-                        ::core::result::Result::Ok(__nc_ok_0) => __nc_ok_0,
-                        ::core::result::Result::Err(__nc_error_0) => {
-                            return crate::ComResult::Err(__nc_error_0.normalize_error());
-                        }
-                    }
-                };
-                crate::ComResult::Ok(())
-            }
+            unsafe { __nc_out_0.assume_init_ref().read_result::<()>() }
         }
     }
 };

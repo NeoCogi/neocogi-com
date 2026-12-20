@@ -393,6 +393,13 @@ provider owns them, including on an early error.
 See [explicit method results](../abi.md#explicit-method-results) for native
 tag and output publication rules.
 
+Generated methods share the `ValueResult` helpers for copied successes.
+The provider encodes directly into caller storage. It publishes output
+counts only if encoding completed the success arm. The caller decodes
+that arm in place before acquiring any counts. Both sides preserve the
+exact status in a declared error and normalize local codec failures.
+Owned payloads still transfer once through their directional slots.
+
 The resolved enum cases determine passing. The ABI signature records the
 direction, delivery form, variant types and their access requirements.
 
