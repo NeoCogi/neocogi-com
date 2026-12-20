@@ -142,22 +142,23 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     let mut names = PrivateNames::new(quote! { #input #nc });
     let implementation = names.fresh("__NcImplementation");
     let source_type = names.fresh("__NcSource");
-    let value_ident = names.binding("__nc_dispatch_value");
+    let value_ident = names.binding("dispatch_value");
     for method in &mut methods {
         for (position, argument) in method.args.iter_mut().enumerate() {
-            argument.binding = names.binding_family(&format!("__nc_arg_{position}"), &["", "_offset", "_len", "_ptr", "_values", "_written"]);
+            argument.binding = names.binding_family(&format!("arg_{position}"), &["", "_offset", "_len", "_ptr", "_values", "_written"]);
         }
     }
     // Private locals cannot capture authored const expressions in value types.
-    let this_local = names.binding("__nc_this");
-    let status_local = names.binding("__nc_status");
-    let value_local = names.binding("__nc_value");
-    let raw_local = names.binding("__nc_raw");
-    let result_local = names.binding("__nc_result");
-    let values_local = names.binding("__nc_values");
-    let writer_local = names.binding("__nc_writer");
-    let output_local = names.binding("__nc_out");
-    let identity_local = names.binding("__nc_identity");
+    let pointer = names.binding("pointer");
+    let this_local = names.binding("this");
+    let status_local = names.binding("status");
+    let value_local = names.binding("value");
+    let raw_local = names.binding("raw");
+    let result_local = names.binding("result");
+    let values_local = names.binding("values");
+    let writer_local = names.binding("writer");
+    let output_local = names.binding("out");
+    let identity_local = names.binding("identity");
     let trait_ident = &name;
     // Implicit format captures do not pass Ident fragments to quote's span
     // inference. Keep each derived public name anchored to the source trait,
@@ -552,8 +553,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
 
         #wrapper_base
     };
-    let wrapper_imports = names.binding_imports_for(&wrapper_items);
-    let pointer = names.binding("__nc_pointer");
     let marker_doc = literal_doc(
         format!("Interface marker for [`{trait_ident}`]; handles carry its object/table pair."),
         trait_ident.span(),
@@ -640,7 +639,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         }
 
         const _: () = {
-            #wrapper_imports
             #wrapper_items
         };
 
@@ -682,19 +680,22 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     };
     let (raw_table_visibility, borrow_mut) = match dispatch {
         ReceiverStorage::Owned => (quote! { pub }, quote! {}),
-        ReceiverStorage::Scoped => (
-            quote! { pub(crate) },
-            quote! {
-                /// Borrows the scope's local interface mutably for the lifetime of `scope`.
-                pub fn borrow_mut(
-                    scope: &mut #nc::serialization::scope::ScopedComObject<#implementation>,
-                ) -> #nc::ComMut<'_, #abi_ident> {
-                    // SAFETY: this generated table dispatches through the scope's
-                    // exact implementation type and guards its local mutable storage.
-                    unsafe { scope.interface(&Self::VTABLE) }
-                }
-            },
-        ),
+        ReceiverStorage::Scoped => {
+            let scope = names.binding("scope");
+            (
+                quote! { pub(crate) },
+                quote! {
+                    /// Borrows the local interface mutably for the lifetime of its enclosing scope.
+                    pub fn borrow_mut(
+                        #scope: &mut #nc::serialization::scope::ScopedComObject<#implementation>,
+                    ) -> #nc::ComMut<'_, #abi_ident> {
+                        // SAFETY: this generated table dispatches through the scope's
+                        // exact implementation type and guards its local mutable storage.
+                        unsafe { #scope.interface(&Self::VTABLE) }
+                    }
+                },
+            )
+        }
     };
     let implementation_items = quote! {
         impl<#implementation> #vtable_for_ident<#implementation>
@@ -718,7 +719,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             #(#thunks)*
         }
     };
-    let implementation_imports = names.binding_imports_for(&implementation_items);
     let implementation = quote! {
         #[doc(hidden)]
         /// Statically typed vtable and lifecycle adapters for one implementation type.
@@ -728,7 +728,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         );
 
         const _: () = {
-            #implementation_imports
             #implementation_items
         };
     };
@@ -804,8 +803,8 @@ enum ErrorOrigin {
 /// Normalize only in the error arm. Mapping the complete Result first can
 /// materialize an additional full-size array on unoptimized caller stacks.
 fn fallible_value(nc: &syn::Path, names: &mut PrivateNames, expression: TokenStream, origin: ErrorOrigin) -> TokenStream {
-    let ok = names.binding("__nc_ok");
-    let error = names.binding("__nc_error");
+    let ok = names.binding("ok");
+    let error = names.binding("error");
     let status = match origin {
         ErrorOrigin::Delivery => quote! { #error },
         ErrorOrigin::Adapter => quote! { #error.normalize_error() },
@@ -836,9 +835,9 @@ fn checked(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateNames, express
 /// Ownership moves when the native call begins.
 fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateNames) -> proc_macro2::TokenStream {
     // Private locals cannot capture authored const expressions in value types.
-    let this_local = names.binding("__nc_this");
-    let result_local = names.binding("__nc_result");
-    let output_local = names.binding("__nc_out");
+    let this_local = names.binding("this");
+    let result_local = names.binding("result");
+    let output_local = names.binding("out");
     let method_ident = &method.ident;
     let args = method.args.iter().map(|arg| {
         let ident = &arg.binding;

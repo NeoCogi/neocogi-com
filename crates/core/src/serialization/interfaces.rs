@@ -51,20 +51,6 @@ pub struct DiagnosticInfo {
     pub path_len: ::core::primitive::u64,
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_budget, identity as __nc_wire, identity as __nc_raw_record,
-        identity as __nc_cost, identity as __nc_layout_valid, identity as __nc_field_0,
-        identity as __nc_wire_field_0, identity as __nc_storage_field_0,
-        identity as __nc_field_1, identity as __nc_wire_field_1,
-        identity as __nc_storage_field_1, identity as __nc_field_2,
-        identity as __nc_wire_field_2, identity as __nc_storage_field_2,
-        identity as __nc_field_3, identity as __nc_wire_field_3,
-        identity as __nc_storage_field_3, identity as __nc_field_4,
-        identity as __nc_wire_field_4, identity as __nc_storage_field_4,
-        identity as __nc_field_5, identity as __nc_wire_field_5,
-        identity as __nc_storage_field_5,
-    };
     #[doc(hidden)]
     #[repr(C)]
     #[derive(::core::clone::Clone, ::core::marker::Copy)]
@@ -668,11 +654,6 @@ unsafe impl crate::AbiType for DiagnosticInfo {
 }
 unsafe impl crate::AbiPlainValue for DiagnosticInfo {}
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_reader, identity as __nc_fields, identity as __nc_value,
-        identity as __nc_field,
-    };
     impl crate::ComDeserialize for DiagnosticInfo {
         /// Acquires this value's declared fields through the selected COM format.
         fn com_deserialize(
@@ -706,8 +687,6 @@ const _: () = {
     }
 };
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::identity as __nc_serializer;
     impl crate::ComSerialize for DiagnosticInfo {
         /// Emits the declared persistent members without native memory layout.
         fn com_serialize(
@@ -1735,74 +1714,6 @@ unsafe impl crate::ComRustInterface for IDeserializerAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_arg_0_2, identity as __nc_arg_1, identity as __nc_arg_2,
-        identity as __nc_arg_0_3, identity as __nc_arg_1_0, identity as __nc_this_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_this_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
-        identity as __nc_error_2, identity as __nc_this_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_ok_3, identity as __nc_error_3,
-        identity as __nc_ok_4, identity as __nc_error_4, identity as __nc_this_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_ok_5,
-        identity as __nc_error_5, identity as __nc_ok_6, identity as __nc_error_6,
-        identity as __nc_this_4, identity as __nc_result_4, identity as __nc_out_4,
-        identity as __nc_ok_7, identity as __nc_error_7, identity as __nc_ok_8,
-        identity as __nc_error_8, identity as __nc_this_5, identity as __nc_result_5,
-        identity as __nc_out_5, identity as __nc_ok_9, identity as __nc_error_9,
-        identity as __nc_ok_10, identity as __nc_error_10, identity as __nc_this_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_ok_11,
-        identity as __nc_error_11, identity as __nc_ok_12, identity as __nc_error_12,
-        identity as __nc_this_7, identity as __nc_result_7, identity as __nc_out_7,
-        identity as __nc_ok_13, identity as __nc_error_13, identity as __nc_ok_14,
-        identity as __nc_error_14, identity as __nc_this_8, identity as __nc_result_8,
-        identity as __nc_out_8, identity as __nc_ok_15, identity as __nc_error_15,
-        identity as __nc_ok_16, identity as __nc_error_16, identity as __nc_this_9,
-        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_ok_17,
-        identity as __nc_error_17, identity as __nc_ok_18, identity as __nc_error_18,
-        identity as __nc_this_10, identity as __nc_result_10, identity as __nc_out_10,
-        identity as __nc_ok_19, identity as __nc_error_19, identity as __nc_ok_20,
-        identity as __nc_error_20, identity as __nc_this_11, identity as __nc_result_11,
-        identity as __nc_out_11, identity as __nc_ok_21, identity as __nc_error_21,
-        identity as __nc_ok_22, identity as __nc_error_22, identity as __nc_this_12,
-        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_ok_23,
-        identity as __nc_error_23, identity as __nc_ok_24, identity as __nc_error_24,
-        identity as __nc_this_13, identity as __nc_result_13, identity as __nc_out_13,
-        identity as __nc_ok_25, identity as __nc_error_25, identity as __nc_ok_26,
-        identity as __nc_error_26, identity as __nc_this_14, identity as __nc_result_14,
-        identity as __nc_out_14, identity as __nc_ok_27, identity as __nc_error_27,
-        identity as __nc_ok_28, identity as __nc_error_28, identity as __nc_this_15,
-        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_ok_29,
-        identity as __nc_error_29, identity as __nc_ok_30, identity as __nc_error_30,
-        identity as __nc_ok_31, identity as __nc_error_31, identity as __nc_ok_32,
-        identity as __nc_error_32, identity as __nc_this_16, identity as __nc_result_16,
-        identity as __nc_out_16, identity as __nc_ok_33, identity as __nc_error_33,
-        identity as __nc_ok_34, identity as __nc_error_34, identity as __nc_this_17,
-        identity as __nc_result_17, identity as __nc_out_17, identity as __nc_ok_35,
-        identity as __nc_error_35, identity as __nc_ok_36, identity as __nc_error_36,
-        identity as __nc_ok_37, identity as __nc_error_37, identity as __nc_this_18,
-        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_ok_38,
-        identity as __nc_error_38, identity as __nc_ok_39, identity as __nc_error_39,
-        identity as __nc_ok_40, identity as __nc_error_40, identity as __nc_this_19,
-        identity as __nc_result_19, identity as __nc_out_19, identity as __nc_ok_41,
-        identity as __nc_error_41, identity as __nc_ok_42, identity as __nc_error_42,
-        identity as __nc_this_20, identity as __nc_result_20, identity as __nc_out_20,
-        identity as __nc_ok_43, identity as __nc_error_43, identity as __nc_ok_44,
-        identity as __nc_error_44, identity as __nc_this_21, identity as __nc_result_21,
-        identity as __nc_out_21, identity as __nc_ok_45, identity as __nc_error_45,
-        identity as __nc_ok_46, identity as __nc_error_46, identity as __nc_ok_47,
-        identity as __nc_error_47, identity as __nc_ok_48, identity as __nc_error_48,
-        identity as __nc_ok_49, identity as __nc_error_49, identity as __nc_this_22,
-        identity as __nc_result_22, identity as __nc_out_22, identity as __nc_ok_50,
-        identity as __nc_error_50, identity as __nc_ok_51, identity as __nc_error_51,
-        identity as __nc_ok_52, identity as __nc_error_52, identity as __nc_ok_53,
-        identity as __nc_error_53, identity as __nc_this_23, identity as __nc_result_23,
-        identity as __nc_out_23, identity as __nc_ok_54, identity as __nc_error_54,
-        identity as __nc_ok_55, identity as __nc_error_55,
-    };
     impl IDeserializerWrapper {
         /// Opens one typed value, charging nesting and construction limits.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:51:8` (module `neocogi.com.serialization`).
@@ -3109,20 +3020,6 @@ unsafe impl crate::ComRustInterface for ISerializationDiagnosticsAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_this_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_this_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
-        identity as __nc_error_2, identity as __nc_ok_3, identity as __nc_error_3,
-        identity as __nc_ok_4, identity as __nc_error_4, identity as __nc_this_2,
-        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_ok_5,
-        identity as __nc_error_5, identity as __nc_ok_6, identity as __nc_error_6,
-        identity as __nc_ok_7, identity as __nc_error_7, identity as __nc_ok_8,
-        identity as __nc_error_8,
-    };
     impl ISerializationDiagnosticsWrapper {
         /// Copies the first failure's status, coordinates and both text lengths.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
@@ -3502,21 +3399,6 @@ unsafe impl crate::ComRustInterface for ISerializationFormatAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_1, identity as __nc_arg_2,
-        identity as __nc_arg_3, identity as __nc_arg_0_0, identity as __nc_arg_1_0,
-        identity as __nc_arg_2_0, identity as __nc_arg_3_0, identity as __nc_arg_4,
-        identity as __nc_this_0, identity as __nc_out_0, identity as __nc_ok,
-        identity as __nc_error, identity as __nc_ok_0, identity as __nc_error_0,
-        identity as __nc_ok_1, identity as __nc_error_1, identity as __nc_ok_2,
-        identity as __nc_error_2, identity as __nc_ok_3, identity as __nc_error_3,
-        identity as __nc_this_1, identity as __nc_out_1, identity as __nc_ok_4,
-        identity as __nc_error_4, identity as __nc_ok_5, identity as __nc_error_5,
-        identity as __nc_ok_6, identity as __nc_error_6, identity as __nc_ok_7,
-        identity as __nc_error_7, identity as __nc_ok_8, identity as __nc_error_8,
-        identity as __nc_ok_9, identity as __nc_error_9,
-    };
     impl ISerializationFormatWrapper {
         /// Creates a bounded serializer with format-owned output storage.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:113:8` (module `neocogi.com.serialization`).
@@ -3825,16 +3707,6 @@ unsafe impl crate::ComRustInterface for ISerializationOutputAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
-        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
-        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
-        identity as __nc_ok_3, identity as __nc_error_3, identity as __nc_ok_4,
-        identity as __nc_error_4,
-    };
     impl ISerializationOutputWrapper {
         /// Reports the complete document length after successful finish.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
@@ -4091,15 +3963,6 @@ unsafe impl crate::ComRustInterface for ISerializationPluginAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
-        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
-        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
-        identity as __nc_ok_3, identity as __nc_error_3,
-    };
     impl ISerializationPluginWrapper {
         /// Returns the unconditional default NCB format factory.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:121:8` (module `neocogi.com.serialization`).
@@ -5182,80 +5045,6 @@ unsafe impl crate::ComRustInterface for ISerializerAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_arg_0_2, identity as __nc_arg_0_3, identity as __nc_arg_0_4,
-        identity as __nc_arg_0_5, identity as __nc_arg_0_6, identity as __nc_arg_0_7,
-        identity as __nc_arg_0_8, identity as __nc_arg_0_9, identity as __nc_arg_0_10,
-        identity as __nc_arg_0_11, identity as __nc_arg_0_12, identity as __nc_arg_0_13,
-        identity as __nc_arg_0_14, identity as __nc_arg_0_15, identity as __nc_arg_0_16,
-        identity as __nc_arg_1, identity as __nc_arg_2, identity as __nc_arg_0_17,
-        identity as __nc_arg_1_0, identity as __nc_this_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
-        identity as __nc_result_1, identity as __nc_out_1, identity as __nc_ok_1,
-        identity as __nc_error_1, identity as __nc_ok_2, identity as __nc_error_2,
-        identity as __nc_ok_3, identity as __nc_error_3, identity as __nc_this_2,
-        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_ok_4,
-        identity as __nc_error_4, identity as __nc_ok_5, identity as __nc_error_5,
-        identity as __nc_ok_6, identity as __nc_error_6, identity as __nc_this_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_ok_7,
-        identity as __nc_error_7, identity as __nc_ok_8, identity as __nc_error_8,
-        identity as __nc_ok_9, identity as __nc_error_9, identity as __nc_this_4,
-        identity as __nc_result_4, identity as __nc_out_4, identity as __nc_ok_10,
-        identity as __nc_error_10, identity as __nc_ok_11, identity as __nc_error_11,
-        identity as __nc_ok_12, identity as __nc_error_12, identity as __nc_this_5,
-        identity as __nc_result_5, identity as __nc_out_5, identity as __nc_ok_13,
-        identity as __nc_error_13, identity as __nc_ok_14, identity as __nc_error_14,
-        identity as __nc_ok_15, identity as __nc_error_15, identity as __nc_this_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_ok_16,
-        identity as __nc_error_16, identity as __nc_ok_17, identity as __nc_error_17,
-        identity as __nc_ok_18, identity as __nc_error_18, identity as __nc_this_7,
-        identity as __nc_result_7, identity as __nc_out_7, identity as __nc_ok_19,
-        identity as __nc_error_19, identity as __nc_ok_20, identity as __nc_error_20,
-        identity as __nc_ok_21, identity as __nc_error_21, identity as __nc_this_8,
-        identity as __nc_result_8, identity as __nc_out_8, identity as __nc_ok_22,
-        identity as __nc_error_22, identity as __nc_ok_23, identity as __nc_error_23,
-        identity as __nc_ok_24, identity as __nc_error_24, identity as __nc_this_9,
-        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_ok_25,
-        identity as __nc_error_25, identity as __nc_ok_26, identity as __nc_error_26,
-        identity as __nc_ok_27, identity as __nc_error_27, identity as __nc_this_10,
-        identity as __nc_result_10, identity as __nc_out_10, identity as __nc_ok_28,
-        identity as __nc_error_28, identity as __nc_ok_29, identity as __nc_error_29,
-        identity as __nc_ok_30, identity as __nc_error_30, identity as __nc_this_11,
-        identity as __nc_result_11, identity as __nc_out_11, identity as __nc_ok_31,
-        identity as __nc_error_31, identity as __nc_ok_32, identity as __nc_error_32,
-        identity as __nc_ok_33, identity as __nc_error_33, identity as __nc_this_12,
-        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_ok_34,
-        identity as __nc_error_34, identity as __nc_ok_35, identity as __nc_error_35,
-        identity as __nc_ok_36, identity as __nc_error_36, identity as __nc_this_13,
-        identity as __nc_result_13, identity as __nc_out_13, identity as __nc_ok_37,
-        identity as __nc_error_37, identity as __nc_ok_38, identity as __nc_error_38,
-        identity as __nc_ok_39, identity as __nc_error_39, identity as __nc_this_14,
-        identity as __nc_result_14, identity as __nc_out_14, identity as __nc_ok_40,
-        identity as __nc_error_40, identity as __nc_ok_41, identity as __nc_error_41,
-        identity as __nc_ok_42, identity as __nc_error_42, identity as __nc_this_15,
-        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_ok_43,
-        identity as __nc_error_43, identity as __nc_ok_44, identity as __nc_error_44,
-        identity as __nc_ok_45, identity as __nc_error_45, identity as __nc_this_16,
-        identity as __nc_result_16, identity as __nc_out_16, identity as __nc_ok_46,
-        identity as __nc_error_46, identity as __nc_ok_47, identity as __nc_error_47,
-        identity as __nc_ok_48, identity as __nc_error_48, identity as __nc_this_17,
-        identity as __nc_result_17, identity as __nc_out_17, identity as __nc_ok_49,
-        identity as __nc_error_49, identity as __nc_ok_50, identity as __nc_error_50,
-        identity as __nc_ok_51, identity as __nc_error_51, identity as __nc_this_18,
-        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_ok_52,
-        identity as __nc_error_52, identity as __nc_ok_53, identity as __nc_error_53,
-        identity as __nc_ok_54, identity as __nc_error_54, identity as __nc_ok_55,
-        identity as __nc_error_55, identity as __nc_ok_56, identity as __nc_error_56,
-        identity as __nc_this_19, identity as __nc_result_19, identity as __nc_out_19,
-        identity as __nc_ok_57, identity as __nc_error_57, identity as __nc_ok_58,
-        identity as __nc_error_58, identity as __nc_ok_59, identity as __nc_error_59,
-        identity as __nc_ok_60, identity as __nc_error_60, identity as __nc_this_20,
-        identity as __nc_result_20, identity as __nc_out_20, identity as __nc_ok_61,
-        identity as __nc_error_61, identity as __nc_ok_62, identity as __nc_error_62,
-    };
     impl ISerializerWrapper {
         /// Writes a unit value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:4:8` (module `neocogi.com.serialization`).

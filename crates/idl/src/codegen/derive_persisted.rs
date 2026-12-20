@@ -42,8 +42,8 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
     let nc = &sdk_crate_path(sdk.as_ref());
     let mut names = PrivateNames::new(quote! { #input #nc });
     let name = &input.ident;
-    let writer = names.binding("__nc_persist_writer");
-    let reader = names.binding("__nc_persist_reader");
+    let writer = names.binding("persist_writer");
+    let reader = names.binding("persist_reader");
     let stream = Stream { nc, writer: &writer, reader: &reader };
     let (shape, write, read) = match &mut input.data {
         Data::Struct(record) => {
@@ -114,10 +114,8 @@ pub fn expand_derive(mut input: DeriveInput) -> Result<TokenStream> {
     let definition = names.fresh("__NC_PERSIST_DEFINITION");
     let local = names.fresh("__NcPersistDefinition");
     let description = names.fresh("__NC_VALUE_SHAPE");
-    let imports = names.binding_imports();
     Ok(quote! {
         const _: () = {
-            #imports
             // Preserve Self in authored field types, including Vec<Self>.
             trait #local {
                 const #description: #nc::idl_metadata::TypeShape;
@@ -161,7 +159,7 @@ fn members(fields: &mut Fields, names: &mut PrivateNames) -> Result<Vec<Field>> 
             Ok(Field {
                 member,
                 ty: quote!(#ty),
-                binding: (!skip).then(|| names.binding("__nc_field")),
+                binding: (!skip).then(|| names.binding("field")),
             })
         })
         .collect()

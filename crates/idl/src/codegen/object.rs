@@ -48,7 +48,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         Ok(persisted) => persisted,
         Err(error) => return error.to_compile_error(),
     };
-    let object_pointer = names.binding("__nc_object_pointer");
+    let object_pointer = names.binding("object_pointer");
     let target_interface = names.fresh("__NcTargetInterface");
     let object_ident = &input.ident;
     let class_name = object_ident.unraw().to_string();
@@ -79,7 +79,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
     } else if !generate_persistence {
         // An authored interface could inherit IPersistable under another name.
         // Adding its chain must contribute exactly one new IID.
-        let count = names.binding("__nc_object_interface_count");
+        let count = names.binding("object_interface_count");
         quote! {{
             let #count = #interface_count;
             ::core::assert!(
@@ -90,7 +90,7 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         }}
     } else {
         let authored = &declared_chains[..authored_roots];
-        let count = names.binding("__nc_object_interface_count");
+        let count = names.binding("object_interface_count");
         // The catalog keeps the first root claiming an IID. Its persistence
         // facet must come from the generated root, after the authored roots.
         quote! {{
@@ -178,11 +178,9 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
             }
         }
     });
-    let binding_imports = names.binding_imports();
     quote! {
         #input
         const _: () = {
-        #binding_imports
         #persistence_definitions
 
         impl #impl_generics #object_type #where_clause {

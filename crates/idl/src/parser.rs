@@ -827,8 +827,8 @@ fn attach_type_source(ty: &mut IdlType, source: &SourceFile) {
 /// including in an unused template. Other naming errors retain their case rule.
 fn authored_name(identifier: &Ident) -> syn::Result<String> {
     let name = identifier.to_string();
-    let prefix = crate::metadata_names::PRIVATE_BINDING_PREFIX;
-    if name.strip_prefix("r#").unwrap_or(&name).starts_with(prefix) {
+    if crate::metadata_names::is_private_binding(&name) {
+        let prefix = crate::metadata_names::PRIVATE_BINDING_PREFIX;
         return Err(syn::Error::new_spanned(
             identifier,
             format!("the {prefix} prefix is reserved for generated Rust bindings"),

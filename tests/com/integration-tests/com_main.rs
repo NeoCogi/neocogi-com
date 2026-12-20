@@ -8,8 +8,8 @@ static CALLS: AtomicUsize = AtomicUsize::new(0);
 /// Ambient constants must not capture generated argument/local binding patterns.
 #[allow(dead_code, non_upper_case_globals)]
 mod entry {
-    const __nc_host_api: usize = 17;
-    const __nc_runtime: usize = 19;
+    const nc_host_api: usize = 17;
+    const nc_runtime: usize = 19;
 
     #[neocogi_com_sdk::com_main]
     /// Ordinary application body receives access and returns unit.

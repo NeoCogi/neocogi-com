@@ -1,9 +1,9 @@
 #[allow(dead_code, non_upper_case_globals)]
-const __nc_persist_writer: usize = 97;
+const nc_persist_writer: usize = 97;
 #[allow(dead_code, non_upper_case_globals)]
-const __nc_persist_reader: usize = 98;
+const nc_persist_reader: usize = 98;
 #[allow(dead_code, non_upper_case_globals)]
-const __nc_persist_value_0: usize = 99;
+const nc_persist_value_0: usize = 99;
 
 #[cfg(test)]
 mod tests {

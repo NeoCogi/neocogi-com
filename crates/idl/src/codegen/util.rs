@@ -76,8 +76,6 @@ pub(crate) fn private_ident(name: &str) -> Ident {
 pub(crate) struct PrivateNames {
     /// Authored and already allocated identifiers, normalized without `r#`.
     occupied: HashSet<String>,
-    /// Executable binding names that need protection from ambient const patterns.
-    bindings: Vec<Ident>,
 }
 
 impl PrivateNames {
@@ -85,7 +83,7 @@ impl PrivateNames {
     pub(crate) fn new(authored: impl ToTokens) -> Self {
         let mut occupied = HashSet::new();
         Self::collect_identifiers(authored.into_token_stream(), &mut occupied);
-        Self { occupied, bindings: Vec::new() }
+        Self { occupied }
     }
 
     /// Recurses through syntax groups without interpreting literal contents.
@@ -110,7 +108,7 @@ impl PrivateNames {
     /// Checking only the base would let an authored const expression capture a
     /// later `_values` or `_written` binding after printing. The
     /// suffix inventory includes the empty suffix for the base binding itself.
-    pub(crate) fn fresh_family(&mut self, stem: &str, suffixes: &[&str]) -> Ident {
+    fn fresh_family(&mut self, stem: &str, suffixes: &[&str]) -> Ident {
         let mut candidate = stem.to_owned();
         let mut ordinal = 0usize;
         while suffixes.iter().any(|suffix| self.occupied.contains(&format!("{candidate}{suffix}"))) {
@@ -123,48 +121,16 @@ impl PrivateNames {
         private_ident(&candidate)
     }
 
-    /// Allocates a local/parameter binding, also protecting its Rust pattern lookup.
+    /// Assigns a compiler-owned name to an executable pattern. The prefix
+    /// survives printing and is reserved in the surrounding Rust scope.
     pub(crate) fn binding(&mut self, stem: &str) -> Ident {
         self.binding_family(stem, &[""])
     }
 
-    /// Allocates one argument plus its buffer bindings.
+    /// Claims every buffer companion at the same ordinal as its argument.
+    /// Authored tokens and earlier allocations can force a different ordinal.
     pub(crate) fn binding_family(&mut self, stem: &str, suffixes: &[&str]) -> Ident {
-        let base = self.fresh_family(stem, suffixes);
-        self.bindings.extend(suffixes.iter().map(|suffix| private_ident(&format!("{base}{suffix}"))));
-        base
-    }
-
-    /// Owns binding lookup inside an anonymous implementation scope.
-    ///
-    /// Rust treats an identifier pattern as an ambient constant/variant when one
-    /// exists, even for mixed-site tokens. A private function import permits local
-    /// bindings to shadow that name. Freshness keeps these aliases away from every
-    /// authored reference; lexical scope keeps them out of the application module.
-    /// No imported function is called or instantiated and no runtime state exists.
-    pub(crate) fn binding_imports(&self) -> proc_macro2::TokenStream {
-        Self::emit_binding_imports(self.bindings.iter())
-    }
-
-    /// Protects registered names that occur in one finished anonymous scope.
-    /// Scan the items before inserting imports so a reservation alone cannot
-    /// count as a use. Preserve allocation order and the original identifier spans.
-    pub(crate) fn binding_imports_for(&self, items: &proc_macro2::TokenStream) -> proc_macro2::TokenStream {
-        let mut used = HashSet::new();
-        Self::collect_identifiers(items.clone(), &mut used);
-        let mut bindings = self.bindings.iter().filter(|name| used.contains(&name.to_string())).peekable();
-        if bindings.peek().is_none() {
-            return proc_macro2::TokenStream::new();
-        }
-        Self::emit_binding_imports(bindings)
-    }
-
-    /// Spells the private aliases that keep generated patterns local.
-    fn emit_binding_imports<'a>(bindings: impl Iterator<Item = &'a Ident>) -> proc_macro2::TokenStream {
-        quote! {
-            #[allow(unused_imports)]
-            use ::core::convert::{ #(identity as #bindings),* };
-        }
+        self.fresh_family(&format!("{}{stem}", crate::metadata_names::PRIVATE_BINDING_PREFIX), suffixes)
     }
 }
 
@@ -291,28 +257,16 @@ mod tests {
     use super::{PrivateNames, checked_u32_len};
     use quote::quote;
 
-    /// Reserved families remain intact while each block imports only its tokens.
+    /// Raw syntax and previous reservations participate in the same lookup.
+    /// One occupied suffix displaces the complete family, including the base.
     #[test]
-    fn binding_imports_use_each_scopes_identifiers() {
-        let mut names = PrivateNames::new(quote! {});
-        let argument = names.binding_family("__nc_arg_0", &["", "_offset", "_written"]);
-        let status = names.binding("__nc_status");
-        let caller = quote! {
-            let #status = (|| { let r#__nc_arg_0_offset = #argument; r#__nc_arg_0_offset })();
-            "__nc_arg_0_written";
-        };
-        let implementation = quote! { { let __nc_arg_0_written = 0; __nc_arg_0_written } };
-        let caller_imports = quote! {
-            #[allow(unused_imports)]
-            use ::core::convert::{identity as __nc_arg_0, identity as __nc_arg_0_offset, identity as __nc_status};
-        };
-        let implementation_imports = quote! {
-            #[allow(unused_imports)]
-            use ::core::convert::{identity as __nc_arg_0_written};
-        };
-        assert_eq!(names.binding_imports_for(&caller).to_string(), caller_imports.to_string());
-        assert_eq!(names.binding_imports_for(&implementation).to_string(), implementation_imports.to_string());
-        assert!(names.binding_imports_for(&quote! { "__nc_arg_0"; __nc_arg_0_written_extra; }).is_empty());
+    fn private_bindings_reserve_prefixed_families_together() {
+        let mut names = PrivateNames::new(quote! { fn input() { let r#__nc_arg_0_written = 1; } });
+        let suffixes = &["", "_offset", "_written"];
+        assert_eq!(names.binding_family("arg_0", suffixes), "__nc_arg_0_0");
+        assert_eq!(names.binding("arg_0_0_offset"), "__nc_arg_0_0_offset_0");
+        assert_eq!(names.binding_family("arg_0", suffixes), "__nc_arg_0_1");
+        assert_eq!(names.binding("pointer"), "__nc_pointer");
     }
 
     #[test]

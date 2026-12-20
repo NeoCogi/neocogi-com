@@ -352,18 +352,6 @@ unsafe impl crate::ComRustInterface for IObjectReaderAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0, identity as __nc_this_1,
-        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_this_2, identity as __nc_result_2, identity as __nc_out_2,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_ok_3,
-        identity as __nc_error_3, identity as __nc_this_3, identity as __nc_result_3,
-        identity as __nc_out_3, identity as __nc_ok_4, identity as __nc_error_4,
-        identity as __nc_ok_5, identity as __nc_error_5,
-    };
     impl IObjectReaderWrapper {
         /// Retrieves an owner of an earlier shared definition.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:24:8` (module `neocogi.com.persistence`).
@@ -724,17 +712,6 @@ unsafe impl crate::ComRustInterface for IObjectWriterAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_this_0, identity as __nc_result_0, identity as __nc_out_0,
-        identity as __nc_ok, identity as __nc_error, identity as __nc_ok_0,
-        identity as __nc_error_0, identity as __nc_this_1, identity as __nc_result_1,
-        identity as __nc_out_1, identity as __nc_ok_1, identity as __nc_error_1,
-        identity as __nc_ok_2, identity as __nc_error_2, identity as __nc_this_2,
-        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_ok_3,
-        identity as __nc_error_3, identity as __nc_ok_4, identity as __nc_error_4,
-    };
     impl IObjectWriterWrapper {
         /// Writes an owning reference to an Arc definition.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
@@ -1001,12 +978,6 @@ unsafe impl crate::ComRustInterface for IPersistableAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0,
-    };
     impl IPersistableWrapper {
         /// Writes the current concrete object's typed fields.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:8:8` (module `neocogi.com.persistence`).
@@ -1167,12 +1138,6 @@ unsafe impl crate::ComRustInterface for IWeakAssignmentAbi {
     }
 }
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_result_0,
-        identity as __nc_out_0, identity as __nc_ok, identity as __nc_error,
-        identity as __nc_ok_0, identity as __nc_error_0,
-    };
     impl IWeakAssignmentWrapper {
         /// Initializes the field with a weak credit of this completed target.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:36:8` (module `neocogi.com.persistence`).

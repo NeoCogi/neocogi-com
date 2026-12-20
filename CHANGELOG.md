@@ -8,8 +8,9 @@ Use the SDK release tags for the full historical ABI specifications.
 
 - Generated Rust bindings reserve the `__nc_` prefix. Keep application
   constants, statics and constructors with that prefix out of the expansion
-  scope, including imports. Regenerate Rust bindings to use `pointer` and
-  `value` alongside interface wrappers and imported generic declarations.
+  scope, including imports. The compiler has removed the function imports
+  that shadowed application constants. Regenerate bindings to use `pointer`,
+  `scope` and `value` alongside generated implementations.
   Native layouts and signatures are unchanged.
 
 - NCIDL rejects `#[version(N)]` and `#[id(N, "UUID")]`. Remove the version

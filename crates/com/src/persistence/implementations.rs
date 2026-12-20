@@ -9,12 +9,6 @@ pub struct IObjectReaderVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
-        identity as __nc_result, identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IObjectReaderVtblFor<__NcImplementation>
     where
         __NcImplementation: IObjectReader + crate::ComExclusiveObject,
@@ -324,13 +318,6 @@ pub struct IObjectWriterVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_0, identity as __nc_arg_0_1, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_result,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IObjectWriterVtblFor<__NcImplementation>
     where
         __NcImplementation: IObjectWriter + crate::ComExclusiveObject,
@@ -618,12 +605,6 @@ pub struct IPersistableVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_result,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IPersistableVtblFor<__NcImplementation>
     where
         __NcImplementation: IPersistable + crate::ComObject,
@@ -731,12 +712,6 @@ pub struct IWeakAssignmentVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_result,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IWeakAssignmentVtblFor<__NcImplementation>
     where
         __NcImplementation: IWeakAssignment + crate::ComObject,

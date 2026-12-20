@@ -57,9 +57,7 @@ fn host_entry_runs_with_normal_printed_and_renamed_dependencies() {
         .unwrap();
         let expanded = crate::codegen::expand_com_main(syn::parse_str(&args).unwrap(), authored.clone()).unwrap();
         let generated: syn::File = syn::parse2(expanded.clone()).unwrap();
-        // Use the same adversarial scope construction as the other generator
-        // tests, derived from the actual expansion rather than guessed suffixes.
-        let ambient = super::name_ownership_tests::ambient_binding_constants(&quote!(#authored).to_string(), &generated);
+        super::name_ownership_tests::check_private_bindings(&generated, Some(&syn::parse2(quote!(#authored)).unwrap()));
         for printed in [false, true] {
             let entry = if printed {
                 prettyplease::unparse(&generated)
@@ -70,7 +68,7 @@ fn host_entry_runs_with_normal_printed_and_renamed_dependencies() {
                 r#"
                 #![deny(unsafe_code)]
                 #![allow(dead_code, non_upper_case_globals)]
-                {ambient}
+                const nc_runtime: usize = 19;
                 static CALLS: ::core::sync::atomic::AtomicUsize = ::core::sync::atomic::AtomicUsize::new(0);
                 mod selected_owner {{
                     pub fn initialize_runtime() -> {facade}::RuntimeHandle {{

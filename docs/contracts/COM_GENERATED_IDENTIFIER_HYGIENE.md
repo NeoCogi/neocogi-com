@@ -51,16 +51,16 @@ For example, `first: bool` and `raw_0: u8` cannot accidentally encode the conver
 boolean into the second field. Actual ABI calls assert independent sentinel
 values, including copied/owning records, enums, nested arrays and buffers.
 
-`PrivateNames` owns each emitting scope. It allocates item/type names with
-`fresh`, executable names with `binding`, and buffer/owner suffix families
-atomically. Seed it with all supplied syntax before introducing private names.
-Anonymous implementation scopes import `::core::convert::identity` under
-registered pattern names. These never-called imports prevent ambient constants
-from changing a binding into a constant pattern after printing. The interface
-generator scans the emitted wrapper and implementation blocks separately. Each
-block imports the registered names found in its identifier tokens, including
-nested groups. Reserving a buffer's name family still protects all its possible
-locals from authored names. Unused reservations produce no alias in the block.
+`PrivateNames` owns each emitting scope. Seed it with the supplied syntax
+and paths. Use `fresh` for private items and type parameters. For executable
+patterns, `binding("pointer")` supplies `__nc_pointer` and chooses a fresh
+ordinal when that spelling is occupied. `binding_family` reserves a buffer
+argument and all of its derived locals together. The compiler no longer
+imports functions under local variable names to change pattern lookup.
+
+The imported generic checks assign `::core::convert::identity` directly
+to two function pointer types, one for each direction of type equality.
+These checks introduce no local names and make no runtime calls.
 
 ABI representations, payloads and keep-alive declarations live in anonymous scopes. The
 public raw integration boundary is `<Value as ComValue>::AbiRepr` and `::KeepAlive`;
@@ -96,9 +96,10 @@ An accepted implementation method cannot silently dispatch to a same-typed handl
 helper such as `downgrade`; use a name such as `weak_capability`.
 
 Interface companions and dense-enum public members also share core inventories
-between admission and emission. Private implementation names reserve no source
-namespace. Implementation/wrapper binders are allocated against the supplied typed plan;
-Rust object generics retain their authored names, defaults and where clauses.
+between admission and emission. Beyond the `__nc_` prefix, private
+implementation bindings impose no further naming restriction on applications.
+The compiler allocates wrapper and implementation bindings against the typed
+plan. Rust object generics retain their authored names, defaults and where clauses.
 Construction takes complete native values; weak wiring follows ordinary
 allocation, so there is no cyclic-constructor binder or promotion state.
 
@@ -151,7 +152,11 @@ Malformed or truncated present data fails.
 
 The backend's executable consumers exercise ordinary and printed object/plugin/
 persistence expansions, generated IDL codecs, same-typed wrong-value traps,
-wrong-return-type traps, ambient constants and actual C acquisition calls.
+wrong-return-type traps, application constants and actual C acquisition calls.
+The tests inspect executable patterns in complete emitted files, including
+the built-in stack adapters and allocation-gated persistence code. They check
+that generated names carry the prefix and that the old shadowing imports
+stay absent. Bodyless trait parameters keep their authored names.
 Identifier fixtures execute owner rejection/retry, output publication and inherited
 interface calls. The backend tests check the checked-in persistence bindings in
 `neocogi-com` and `neocogi-com-sdk`. Executable consumers compile and call the

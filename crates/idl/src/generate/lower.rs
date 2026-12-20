@@ -295,6 +295,9 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
     }
     let union_name = format_ident!("{wire_name}_union");
     let nc = graph.support.clone();
+    let mut names = crate::codegen::PrivateNames::new(quote! { #nc #enum_path });
+    let input = names.binding("value");
+    let payload = names.binding("payload");
     let mut cases = Vec::new();
     let mut members = Vec::new();
     let mut encode = Vec::new();
@@ -320,7 +323,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
                 .collect::<Result<_, GenerateError>>()?,
         };
         for (position, (field, ty)) in fields.iter().enumerate() {
-            let binding = format_ident!("__nc_value_{position}");
+            let binding = format_ident!("{input}_{position}");
             let (physical, encode, decode) = if let IdlType::ComArc(target) = ty {
                 let interface = object(graph, module, target)?;
                 (
@@ -328,7 +331,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
                     quote! { #binding.into_raw() },
                     quote! {
                         // SAFETY: this tag supplies one live shared transfer.
-                        unsafe { #nc::ComArc::<#interface>::try_from_raw(__nc_payload.#field) }?
+                        unsafe { #nc::ComArc::<#interface>::try_from_raw(#payload.#field) }?
                     },
                 )
             } else if let IdlType::Borrowed(target) | IdlType::BorrowedMut(target) = ty {
@@ -343,7 +346,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
                     quote! { #binding.as_raw() },
                     quote! {
                         // SAFETY: the active case supplies a live borrow for the declared lifetime.
-                        unsafe { #nc::#handle::<#interface>::try_from_raw(__nc_payload.#field) }?
+                        unsafe { #nc::#handle::<#interface>::try_from_raw(#payload.#field) }?
                     },
                 )
             } else {
@@ -354,7 +357,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
                     quote! { #nc::encode_inline(&#binding)? },
                     quote! {
                         // SAFETY: the validated tag selects this initialized copied field.
-                        unsafe { #nc::decode_inline::<#ty>(&__nc_payload.#field) }?
+                        unsafe { #nc::decode_inline::<#ty>(&#payload.#field) }?
                     },
                 )
             };
@@ -392,7 +395,7 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
         let read = (!fields.is_empty()).then(|| {
             quote! {
                 // SAFETY: tag validation permits moving the selected union member.
-                let __nc_payload = unsafe { ::core::mem::ManuallyDrop::into_inner(self.payload.#member) };
+                let #payload = unsafe { ::core::mem::ManuallyDrop::into_inner(self.payload.#member) };
             }
         });
         decode.push(quote! { #tag => { #read ::core::result::Result::Ok(#value) } });
@@ -436,8 +439,8 @@ fn tagged_enum(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType
             pub const __NC_INFALLIBLE: ::core::primitive::bool = #infallible;
             /// Writes the active tag and its fields.
             #[doc(hidden)]
-            pub fn __nc_encode #generic (__nc_value: #enum_path #generic) -> ::core::result::Result<Self, #nc::NcStatus> {
-                match __nc_value { #(#encode,)* }
+            pub fn __nc_encode #generic (#input: #enum_path #generic) -> ::core::result::Result<Self, #nc::NcStatus> {
+                match #input { #(#encode,)* }
             }
 
             /// Converts the active fields. An unknown tag reads no payload.

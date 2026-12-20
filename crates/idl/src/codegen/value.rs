@@ -40,13 +40,13 @@ pub(crate) fn expand(
     let storage_name = names.fresh("__NcKeepAlive");
     // These are implementation locals, never authored field bindings. Positional
     // renaming remains correct when generated tokens are serialized as Rust text.
-    let budget = names.binding("__nc_budget");
-    let wire_input = names.binding("__nc_wire");
-    let raw_record = names.binding("__nc_raw_record");
-    let cost = names.binding("__nc_cost");
+    let budget = names.binding("budget");
+    let wire_input = names.binding("wire");
+    let raw_record = names.binding("raw_record");
+    let cost = names.binding("cost");
     let is_enum = cases.first().is_some_and(|case| case.variant.is_some());
     debug_assert_eq!(copied_tag.is_some(), inline && is_enum);
-    let valid = inline.then(|| names.binding("__nc_layout_valid"));
+    let valid = inline.then(|| names.binding("layout_valid"));
     let mut case_layouts = Vec::new();
     let mut wires = Vec::new();
     let mut members = Vec::new();
@@ -80,9 +80,9 @@ pub(crate) fn expand(
             // Preserve the public member, but never introduce it as a local.
             // Prefixes alone cannot prevent an author from choosing the same name.
             let member = field.ident.clone().unwrap_or_else(|| format_ident!("field_{position}"));
-            let binding = names.binding(&format!("__nc_field_{position}"));
-            let raw = names.binding(&format!("__nc_wire_field_{position}"));
-            let stored = names.binding(&format!("__nc_storage_field_{position}"));
+            let binding = names.binding(&format!("field_{position}"));
+            let raw = names.binding(&format!("wire_field_{position}"));
+            let stored = names.binding(&format!("storage_field_{position}"));
             let ty = &field.ty;
             raw_fields.push(quote! { /// Recursively checked raw field; never an application reference.
             pub #member: <#ty as #nc::ComValue>::AbiRepr });
@@ -416,12 +416,9 @@ pub(crate) fn expand(
             };
         }
     });
-    let binding_imports = names.binding_imports();
     quote! {
-        // No binding imports or helper declarations enter the authored type scope.
         const _: () = {
         // Public associated types locate otherwise anonymous wire/storage helpers.
-        #binding_imports
         #(#wires)* #tagged_wire #storage #inline_checks
         // SAFETY: only raw field representations cross COM; recursive conversion
         // validates tags and values before constructing application data.

@@ -266,6 +266,9 @@ fn imported_enum_helpers_leave_application_names_available() {
     );
     let values = crate::generate_rust(&graph, "proof.value").unwrap();
     let service = crate::generate_rust(&graph, "proof.service").unwrap();
+    for source in [&values, &service] {
+        super::name_ownership_tests::check_private_bindings(&syn::parse_file(source).unwrap(), None);
+    }
     let ambient = r#"
         const value: u32 = 7;
         const pointer: u32 = 8;

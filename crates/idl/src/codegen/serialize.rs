@@ -29,7 +29,7 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
     let name = &input.ident;
     super::deserialize::parse_record_default(&input)?;
     let mut names = PrivateNames::new(quote! { #input #nc });
-    let serializer = names.binding("__nc_serializer");
+    let serializer = names.binding("serializer");
     let body = match &input.data {
         Data::Struct(data) => {
             let values = data
@@ -57,7 +57,7 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
                     .fields
                     .iter()
                     .enumerate()
-                    .map(|(i, _)| names.binding(&format!("__nc_field_{i}")))
+                    .map(|(i, _)| names.binding(&format!("field_{i}")))
                     .collect::<Vec<_>>();
                 let pattern = match &variant.fields {
                     Fields::Unit => quote! { Self::#ident },
@@ -91,10 +91,8 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
         }
         Data::Union(_) => return Err(syn::Error::new_spanned(name, "unions require an explicit persistent representation")),
     };
-    let binding_imports = names.binding_imports();
     Ok(quote! {
         const _: () = {
-        #binding_imports
         impl #nc::ComSerialize for #name {
             /// Emits the declared persistent members without native memory layout.
             fn com_serialize(&self, #serializer: &mut #nc::serialization::Serializer<'_>) -> ::core::result::Result<(), #nc::NcStatus> {

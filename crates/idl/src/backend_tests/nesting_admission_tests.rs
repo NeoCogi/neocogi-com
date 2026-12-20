@@ -181,9 +181,8 @@ fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
     let emit = || {
         let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/wide.ncidl"), &source).unwrap()]).unwrap();
         let generated = crate::generate_rust_with_source_map(&graph, "proof.wide").unwrap().source;
-        // Printed proofs cannot rely on macro hygiene to distinguish local
-        // bindings from a downstream constant with the same spelling.
-        generated + "\n#[allow(dead_code, non_upper_case_globals)] const __nc_proof: ::core::primitive::bool = false;\n"
+        // An application may use the ordinary nc_ spelling beside the printed proof.
+        generated + "\n#[allow(dead_code, non_upper_case_globals)] const nc_proof: ::core::primitive::bool = false;\n"
     };
     let consumer = Consumer::new("wide-layout-proof");
     let root = consumer.directory.path();

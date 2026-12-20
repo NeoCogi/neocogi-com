@@ -28,11 +28,9 @@ pub fn expand_derive(input: DeriveInput) -> Result<TokenStream> {
 
 /// Keeps decoder bindings private while actual destinations determine field types.
 /// Native type syntax is never copied into this generated implementation scope.
-fn implementation(ident: &Ident, nc: &Path, reader: &Ident, names: &PrivateNames, body: TokenStream) -> TokenStream {
-    let binding_imports = names.binding_imports();
+fn implementation(ident: &Ident, nc: &Path, reader: &Ident, body: TokenStream) -> TokenStream {
     quote! {
         const _: () = {
-        #binding_imports
         impl #nc::ComDeserialize for #ident {
             /// Acquires this value's declared fields through the selected COM format.
             fn com_deserialize(#reader: &mut #nc::serialization::Deserializer<'_>) -> ::core::result::Result<Self, #nc::NcStatus> {
@@ -47,10 +45,10 @@ fn implementation(ident: &Ident, nc: &Path, reader: &Ident, names: &PrivateNames
 /// Both callers admit the default policy only for records with named fields.
 pub fn expand_struct(ident: &Ident, fields: &Fields, nc: &Path, default: bool) -> Result<TokenStream> {
     let mut names = PrivateNames::new(quote! { #ident #fields #nc });
-    let reader = names.binding("__nc_reader");
-    let field_reader = names.binding("__nc_fields");
-    let value = names.binding("__nc_value");
-    let field_value = names.binding("__nc_field");
+    let reader = names.binding("reader");
+    let field_reader = names.binding("fields");
+    let value = names.binding("value");
+    let field_value = names.binding("field");
     let count = fields.len();
     let body = match fields {
         Fields::Named(_) if default => {
@@ -83,7 +81,7 @@ pub fn expand_struct(ident: &Ident, fields: &Fields, nc: &Path, default: bool) -
         }
         Fields::Unit => return Err(syn::Error::new_spanned(ident, "ComDeserialize requires a named or tuple struct")),
     };
-    Ok(implementation(ident, nc, &reader, &names, body))
+    Ok(implementation(ident, nc, &reader, body))
 }
 
 /// Builds fields directly in their destination; previously acquired fields drop on failure.
@@ -119,8 +117,8 @@ fn construction(fields: &Fields, destination: TokenStream, field_reader: &Ident)
 pub fn expand_enum(ident: &Ident, data: &syn::DataEnum, nc: &Path) -> Result<TokenStream> {
     let variants = &data.variants;
     let mut names = PrivateNames::new(quote! { #ident #variants #nc });
-    let reader = names.binding("__nc_reader");
-    let field_reader = names.binding("__nc_fields");
+    let reader = names.binding("reader");
+    let field_reader = names.binding("fields");
     let variant_cases = data.variants.iter().map(|variant| {
         let name = variant.ident.unraw().to_string();
         let has_payload = !matches!(variant.fields, Fields::Unit);
@@ -155,7 +153,6 @@ pub fn expand_enum(ident: &Ident, data: &syn::DataEnum, nc: &Path) -> Result<Tok
         ident,
         nc,
         &reader,
-        &names,
         quote! {
             match #reader.variant(&[#(#variant_cases),*])? {
                 #(#arms,)*

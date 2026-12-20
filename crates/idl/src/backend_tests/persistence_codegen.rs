@@ -79,6 +79,7 @@ fn persistable_exposes_only_the_declared_writer() {
 /// Formats one generated half and either verifies it or explicitly refreshes it.
 fn check_generated(path: &Path, tokens: &str) {
     let file = syn::parse_file(tokens).unwrap();
+    super::name_ownership_tests::check_private_bindings(&file, None);
     let serialization = path.parent().and_then(Path::file_name).is_some_and(|name| name == "serialization");
     let (origin, test) = if serialization {
         ("serialization/formats.ncidl", "serialization_bindings_match_idl")

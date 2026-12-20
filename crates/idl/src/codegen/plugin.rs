@@ -190,10 +190,9 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     let dependencies_name = names.fresh("NC_COM_PLUGIN_DEPENDENCIES");
     let descriptor_name = names.fresh("NC_COM_PLUGIN_DESCRIPTOR");
     let adapter = names.fresh("__nc_acquire_plugin_root");
-    let output = names.binding("__nc_output");
-    let host = names.binding("__nc_host_api");
+    let output = names.binding("output");
+    let host = names.binding("host_api");
 
-    let binding_imports = names.binding_imports();
     Ok(quote! {
         #input
 
@@ -201,7 +200,6 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         /// Private items have function scope; their names are fresh against every
         /// authored acquisition/dependency reference, including printed source.
         pub const fn #accessor() -> &'static #nc::NcPluginDescriptor {
-        #binding_imports
         const #version_name: &::core::primitive::str = #version;
         const _: () = ::core::assert!(#nc::validate_version_text(#version_name).is_ok(), "invalid plugin descriptor version");
 
@@ -242,7 +240,6 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         // not declare the feature; suppress the intentional gate only here.
         #[allow(unexpected_cfgs)]
         const _: () = {
-        #binding_imports
         /// Provides immutable metadata while this dynamic plugin remains mapped.
         ///
         /// # Safety

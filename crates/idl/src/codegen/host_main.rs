@@ -72,8 +72,7 @@ pub fn expand_com_main(args: MainArgs, input: ItemFn) -> Result<proc_macro2::Tok
     let nc = sdk_crate_path(args.facade.as_ref());
     let implementation = args.implementation.unwrap_or_else(|| syn::parse_quote!(::neocogi_com_host));
     let mut names = PrivateNames::new(quote! { #input #nc #implementation });
-    let runtime = names.binding("__nc_runtime");
-    let imports = names.binding_imports();
+    let runtime = names.binding("runtime");
     let attrs = &input.attrs;
     let vis = &input.vis;
     let mut entry = input.sig.clone();
@@ -85,7 +84,6 @@ pub fn expand_com_main(args: MainArgs, input: ItemFn) -> Result<proc_macro2::Tok
     Ok(quote! {
         #(#attrs)*
         #vis #entry {
-            #imports
             #body
             let #runtime: #nc::RuntimeHandle = #implementation::initialize_runtime();
             #authored(#runtime)

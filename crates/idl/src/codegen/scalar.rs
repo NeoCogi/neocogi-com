@@ -102,16 +102,15 @@ pub fn emit_scalar(plan: &ScalarPlan, nc: &syn::Path) -> TokenStream {
     } = plan;
     let member_names = members.iter().map(|member| &member.name).collect::<Vec<_>>();
     let mut names = PrivateNames::new(quote! { #name #nc #repr #(#member_names)* });
-    let input = names.binding("__nc_input");
-    let budget = names.binding("__nc_budget");
-    let wire = names.binding("__nc_wire");
-    let decoded = names.binding("__nc_decoded");
-    let serializer = names.binding("__nc_serializer");
-    let decoder = names.binding("__nc_decoder");
-    let rhs = names.binding("__nc_rhs");
-    let known_mask = names.binding("__nc_known_mask");
-    let ordinal = names.binding("__nc_ordinal");
-    let bindings = names.binding_imports();
+    let input = names.binding("input");
+    let budget = names.binding("budget");
+    let wire = names.binding("wire");
+    let decoded = names.binding("decoded");
+    let serializer = names.binding("serializer");
+    let decoder = names.binding("decoder");
+    let rhs = names.binding("rhs");
+    let known_mask = names.binding("known_mask");
+    let ordinal = names.binding("ordinal");
     let values = members.iter().map(|member| integer(member.value)).collect::<Vec<_>>();
     let constants = members.iter().zip(&values).map(|(member, value)| {
         let ScalarMember { name, docs, .. } = member;
@@ -263,7 +262,6 @@ pub fn emit_scalar(plan: &ScalarPlan, nc: &syn::Path) -> TokenStream {
         );
 
         const _: () = {
-        #bindings
         impl #name {
             #(#constants)*
             /// Wraps raw storage without rejecting unknown values.

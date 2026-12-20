@@ -3,18 +3,27 @@ use crate as neocogi_idl;
 use std::{fs, path::Path, process::Command};
 use quote::quote;
 
-/// A detached model must preserve the generated module's name lookup export.
+/// A caller can edit a detached syntax model after parsing. Resolution
+/// still owns the public metadata name and the private prefix.
 #[test]
-fn detached_declaration_cannot_capture_idl_names() {
-    let mut module = neocogi_idl::parse_module(Path::new("proof/names.ncidl"), "struct Anchor { value: u32 }").unwrap();
-    let span = module.declarations[0].span.clone();
-    module.declarations[0].name = "IDL_NAMES".to_owned();
-    let neocogi_idl::ModuleGraphError::Resolution(error) = neocogi_idl::resolve_modules(vec![module]).unwrap_err() else {
-        panic!("expected the generated name to fail resolution");
-    };
-    let diagnostic = error.diagnostics.iter().find(|diagnostic| diagnostic.code == "EIDL021").unwrap();
-    assert!(diagnostic.message.contains("IDL_NAMES"));
-    assert_eq!(diagnostic.labels[0].span, span);
+fn detached_declaration_cannot_capture_generated_names() {
+    for name in [
+        "IDL_NAMES",
+        "__nc_value",
+        "r#__nc_value",
+        "__nc_idl_type_definition_0",
+        "__nc_persist_value_Item",
+    ] {
+        let mut module = neocogi_idl::parse_module(Path::new("proof/names.ncidl"), "struct Anchor { value: u32 }").unwrap();
+        let span = module.declarations[0].span.clone();
+        module.declarations[0].name = name.to_owned();
+        let neocogi_idl::ModuleGraphError::Resolution(error) = neocogi_idl::resolve_modules(vec![module]).unwrap_err() else {
+            panic!("expected the generated name to fail resolution");
+        };
+        let diagnostic = error.diagnostics.iter().find(|diagnostic| diagnostic.code == "EIDL021").unwrap();
+        assert!(diagnostic.message.contains(name));
+        assert_eq!(diagnostic.labels[0].span, span);
+    }
 }
 
 /// Expands the same value/interface macros used by an IDL consumer, then prints
@@ -34,11 +43,9 @@ fn printed_bindings_preserve_authored_values_and_arguments() {
         let generated = neocogi_idl::generate_rust(&graph, &format!("proof.{module}")).unwrap();
         // The backend already emitted the complete typed ABI. Printing and
         // reparsing cannot rely on proc-macro hygiene or a second contract parser.
-        fs::write(
-            project.path().join(format!("src/{module}.rs")),
-            prettyplease::unparse(&syn::parse_file(&generated).unwrap()),
-        )
-        .unwrap();
+        let parsed = syn::parse_file(&generated).unwrap();
+        super::name_ownership_tests::check_private_bindings(&parsed, None);
+        fs::write(project.path().join(format!("src/{module}.rs")), prettyplease::unparse(&parsed)).unwrap();
     }
     // Share the semantic assertions with the ordinary procedural-macro path.
     fs::write(project.path().join("src/lib.rs"), include_str!("fixtures/identifier_hygiene.rs")).unwrap();

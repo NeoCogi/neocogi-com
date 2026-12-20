@@ -7,7 +7,7 @@ use crate::codegen::{
 };
 use quote::format_ident;
 
-/// Local generated names, isolated from constants declared beside the bindings.
+/// Reserves the stream parameters and field patterns for one persisted value.
 struct Bindings {
     /// Lookup scope for parameters and destructuring bindings.
     scope: PrivateNames,
@@ -21,14 +21,14 @@ impl Bindings {
     /// Reserves parameters before constructing the field and variant bodies.
     fn new(name: &Ident, sdk: &syn::Path) -> Self {
         let mut scope = PrivateNames::new(quote! { #name #sdk });
-        let writer = scope.binding("__nc_persist_writer");
-        let reader = scope.binding("__nc_persist_reader");
+        let writer = scope.binding("persist_writer");
+        let reader = scope.binding("persist_reader");
         Self { scope, writer, reader }
     }
 
     /// Assigns a private pattern binding to each selected field.
     fn members(&mut self, count: usize) -> Vec<Ident> {
-        (0..count).map(|index| self.scope.binding(&format!("__nc_persist_value_{index}"))).collect()
+        (0..count).map(|index| self.scope.binding(&format!("persist_value_{index}"))).collect()
     }
 }
 
@@ -98,12 +98,10 @@ pub(super) fn generate_field_support(
                 }
             }
     };
-    let imports = bindings.scope.binding_imports_for(&implementation);
     format_rust(quote! {
         #nc::__nc_with_alloc! {
             #projection
             const _: () = {
-                #imports
                 #implementation
             };
         }

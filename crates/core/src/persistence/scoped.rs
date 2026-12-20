@@ -9,21 +9,17 @@ pub struct IObjectReaderVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
-        identity as __nc_result, identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IObjectReaderVtblFor<__NcImplementation>
     where
         __NcImplementation: IObjectReader,
     {
-        /// Borrows the scope's local interface mutably for the lifetime of `scope`.
+        /// Borrows the local interface mutably for the lifetime of its enclosing scope.
         pub fn borrow_mut(
-            scope: &mut crate::serialization::scope::ScopedComObject<__NcImplementation>,
+            __nc_scope: &mut crate::serialization::scope::ScopedComObject<
+                __NcImplementation,
+            >,
         ) -> crate::ComMut<'_, IObjectReaderAbi> {
-            unsafe { scope.interface(&Self::VTABLE) }
+            unsafe { __nc_scope.interface(&Self::VTABLE) }
         }
         /// Table for a standalone projection of this interface.
         pub(crate) const VTABLE: IObjectReaderVTable = Self::with_identity(
@@ -308,22 +304,17 @@ pub struct IObjectWriterVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_0, identity as __nc_arg_0_1, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_result,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IObjectWriterVtblFor<__NcImplementation>
     where
         __NcImplementation: IObjectWriter,
     {
-        /// Borrows the scope's local interface mutably for the lifetime of `scope`.
+        /// Borrows the local interface mutably for the lifetime of its enclosing scope.
         pub fn borrow_mut(
-            scope: &mut crate::serialization::scope::ScopedComObject<__NcImplementation>,
+            __nc_scope: &mut crate::serialization::scope::ScopedComObject<
+                __NcImplementation,
+            >,
         ) -> crate::ComMut<'_, IObjectWriterAbi> {
-            unsafe { scope.interface(&Self::VTABLE) }
+            unsafe { __nc_scope.interface(&Self::VTABLE) }
         }
         /// Table for a standalone projection of this interface.
         pub(crate) const VTABLE: IObjectWriterVTable = Self::with_identity(

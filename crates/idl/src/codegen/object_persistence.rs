@@ -52,7 +52,7 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
                 ));
             }
             let member = field.ident.clone().map_or_else(|| Member::Unnamed(Index::from(index)), Member::Named);
-            let binding = names.binding("__nc_saved_field");
+            let binding = names.binding("saved_field");
             members.push(MemberField {
                 member,
                 ty: quote!(#ty),
@@ -67,8 +67,8 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
     }
 
     let scope = &input.ident;
-    let writer = names.binding("__nc_persist_writer");
-    let reader = names.binding("__nc_persist_reader");
+    let writer = names.binding("persist_writer");
+    let reader = names.binding("persist_reader");
     let definition = names.fresh("__NcPersistedClassDefinition");
     let root_member = names.fresh("__NC_PERSISTED_ROOT");
     let root = quote! { <#scope as #definition>::#root_member };
@@ -92,8 +92,8 @@ pub(super) fn lower(input: &mut ItemStruct, args: &super::ObjectArgs, nc: &Path,
     };
     let (write, read_fields) = Stream { nc, writer: &writer, reader: &reader }.record_fields(&members, false);
     let read = if let Some(hook) = &args.after_deserialize {
-        let value = names.binding("__nc_restored_value");
-        let callback = names.binding("__nc_rebuild");
+        let value = names.binding("restored_value");
+        let callback = names.binding("rebuild");
         quote! {
             let mut #value = #construct;
             let #callback: fn(&mut Self) -> ::core::result::Result<(), #nc::NcStatus> = #hook;

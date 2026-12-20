@@ -60,13 +60,8 @@ unsafe impl crate::idl_metadata::__NcIdlDefinition for DiagnosticInfo {
     const DEFINITION: &'static crate::idl_metadata::TypeMetadata = &__nc_idl_type_definition_DiagnosticInfo;
 }
 crate::__nc_with_alloc! {
-    const _ : () = { #[allow(unused_imports)] use ::core::convert:: { identity as
-    __nc_persist_writer, identity as __nc_persist_reader, identity as
-    __nc_persist_value_0, identity as __nc_persist_value_1, identity as
-    __nc_persist_value_2, identity as __nc_persist_value_3, identity as
-    __nc_persist_value_4, identity as __nc_persist_value_5 }; impl crate
-    ::persistence::Persisted for DiagnosticInfo { const TYPE : crate
-    ::idl_metadata::ValueType = crate ::idl_metadata::ValueType::Named(crate
+    const _ : () = { impl crate ::persistence::Persisted for DiagnosticInfo { const TYPE
+    : crate ::idl_metadata::ValueType = crate ::idl_metadata::ValueType::Named(crate
     ::idl_metadata::NamedValue::of:: < DiagnosticInfo > ()); fn write(& self,
     __nc_persist_writer : & mut crate ::persistence::ObjectWriter < '_ >) ->
     ::core::result::Result < (), crate ::NcStatus > { __nc_persist_writer
@@ -96,24 +91,6 @@ pub struct IDeserializerVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_1, identity as __nc_arg_0_1_offset,
-        identity as __nc_arg_0_1_len, identity as __nc_arg_0_1_ptr,
-        identity as __nc_arg_0_1_values, identity as __nc_arg_0_2,
-        identity as __nc_arg_1, identity as __nc_arg_1_offset,
-        identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_arg_2, identity as __nc_arg_0_3,
-        identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
-        identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
-        identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_result, identity as __nc_values,
-        identity as __nc_writer, identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IDeserializerVtblFor<__NcImplementation>
     where
         __NcImplementation: IDeserializer + crate::ComExclusiveObject,
@@ -1816,18 +1793,6 @@ pub struct ISerializationDiagnosticsVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
-        identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
-        identity as __nc_arg_0_0_written, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_result, identity as __nc_writer,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> ISerializationDiagnosticsVtblFor<__NcImplementation>
     where
         __NcImplementation: ISerializationDiagnostics + crate::ComObject,
@@ -2118,17 +2083,6 @@ pub struct ISerializationFormatVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_arg_1,
-        identity as __nc_arg_2, identity as __nc_arg_3, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
-        identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
-        identity as __nc_arg_1_0, identity as __nc_arg_2_0, identity as __nc_arg_3_0,
-        identity as __nc_arg_4, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_raw, identity as __nc_result,
-        identity as __nc_values, identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> ISerializationFormatVtblFor<__NcImplementation>
     where
         __NcImplementation: ISerializationFormat + crate::ComObject,
@@ -2429,15 +2383,6 @@ pub struct ISerializationOutputVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_result, identity as __nc_writer,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> ISerializationOutputVtblFor<__NcImplementation>
     where
         __NcImplementation: ISerializationOutput + crate::ComObject,
@@ -2634,15 +2579,6 @@ pub struct ISerializationPluginVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values, identity as __nc_this,
-        identity as __nc_status, identity as __nc_value, identity as __nc_raw,
-        identity as __nc_result, identity as __nc_values, identity as __nc_out,
-        identity as __nc_identity,
-    };
     impl<__NcImplementation> ISerializationPluginVtblFor<__NcImplementation>
     where
         __NcImplementation: ISerializationPlugin + crate::ComObject,
@@ -2815,28 +2751,6 @@ pub struct ISerializerVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_0, identity as __nc_arg_0_1, identity as __nc_arg_0_2,
-        identity as __nc_arg_0_3, identity as __nc_arg_0_4, identity as __nc_arg_0_5,
-        identity as __nc_arg_0_6, identity as __nc_arg_0_7, identity as __nc_arg_0_8,
-        identity as __nc_arg_0_9, identity as __nc_arg_0_10,
-        identity as __nc_arg_0_10_offset, identity as __nc_arg_0_10_len,
-        identity as __nc_arg_0_10_ptr, identity as __nc_arg_0_10_values,
-        identity as __nc_arg_0_11, identity as __nc_arg_0_12, identity as __nc_arg_0_13,
-        identity as __nc_arg_0_13_offset, identity as __nc_arg_0_13_len,
-        identity as __nc_arg_0_13_ptr, identity as __nc_arg_0_13_values,
-        identity as __nc_arg_0_14, identity as __nc_arg_0_15, identity as __nc_arg_0_16,
-        identity as __nc_arg_1, identity as __nc_arg_1_offset,
-        identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_arg_2, identity as __nc_arg_0_17,
-        identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
-        identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
-        identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_result, identity as __nc_values,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> ISerializerVtblFor<__NcImplementation>
     where
         __NcImplementation: ISerializer + crate::ComExclusiveObject,

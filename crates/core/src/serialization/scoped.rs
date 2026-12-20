@@ -9,33 +9,17 @@ pub struct IDeserializerVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_1, identity as __nc_arg_0_1_offset,
-        identity as __nc_arg_0_1_len, identity as __nc_arg_0_1_ptr,
-        identity as __nc_arg_0_1_values, identity as __nc_arg_0_2,
-        identity as __nc_arg_1, identity as __nc_arg_1_offset,
-        identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_arg_2, identity as __nc_arg_0_3,
-        identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
-        identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
-        identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_result, identity as __nc_values,
-        identity as __nc_writer, identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> IDeserializerVtblFor<__NcImplementation>
     where
         __NcImplementation: IDeserializer,
     {
-        /// Borrows the scope's local interface mutably for the lifetime of `scope`.
+        /// Borrows the local interface mutably for the lifetime of its enclosing scope.
         pub fn borrow_mut(
-            scope: &mut crate::serialization::scope::ScopedComObject<__NcImplementation>,
+            __nc_scope: &mut crate::serialization::scope::ScopedComObject<
+                __NcImplementation,
+            >,
         ) -> crate::ComMut<'_, IDeserializerAbi> {
-            unsafe { scope.interface(&Self::VTABLE) }
+            unsafe { __nc_scope.interface(&Self::VTABLE) }
         }
         /// Table for a standalone projection of this interface.
         pub(crate) const VTABLE: IDeserializerVTable = Self::with_identity(
@@ -1744,37 +1728,17 @@ pub struct ISerializerVtblFor<__NcImplementation>(
     ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
-    #[allow(unused_imports)]
-    use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_0, identity as __nc_arg_0_1, identity as __nc_arg_0_2,
-        identity as __nc_arg_0_3, identity as __nc_arg_0_4, identity as __nc_arg_0_5,
-        identity as __nc_arg_0_6, identity as __nc_arg_0_7, identity as __nc_arg_0_8,
-        identity as __nc_arg_0_9, identity as __nc_arg_0_10,
-        identity as __nc_arg_0_10_offset, identity as __nc_arg_0_10_len,
-        identity as __nc_arg_0_10_ptr, identity as __nc_arg_0_10_values,
-        identity as __nc_arg_0_11, identity as __nc_arg_0_12, identity as __nc_arg_0_13,
-        identity as __nc_arg_0_13_offset, identity as __nc_arg_0_13_len,
-        identity as __nc_arg_0_13_ptr, identity as __nc_arg_0_13_values,
-        identity as __nc_arg_0_14, identity as __nc_arg_0_15, identity as __nc_arg_0_16,
-        identity as __nc_arg_1, identity as __nc_arg_1_offset,
-        identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_arg_2, identity as __nc_arg_0_17,
-        identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
-        identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
-        identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_result, identity as __nc_values,
-        identity as __nc_out, identity as __nc_identity,
-    };
     impl<__NcImplementation> ISerializerVtblFor<__NcImplementation>
     where
         __NcImplementation: ISerializer,
     {
-        /// Borrows the scope's local interface mutably for the lifetime of `scope`.
+        /// Borrows the local interface mutably for the lifetime of its enclosing scope.
         pub fn borrow_mut(
-            scope: &mut crate::serialization::scope::ScopedComObject<__NcImplementation>,
+            __nc_scope: &mut crate::serialization::scope::ScopedComObject<
+                __NcImplementation,
+            >,
         ) -> crate::ComMut<'_, ISerializerAbi> {
-            unsafe { scope.interface(&Self::VTABLE) }
+            unsafe { __nc_scope.interface(&Self::VTABLE) }
         }
         /// Table for a standalone projection of this interface.
         pub(crate) const VTABLE: ISerializerVTable = Self::with_identity(

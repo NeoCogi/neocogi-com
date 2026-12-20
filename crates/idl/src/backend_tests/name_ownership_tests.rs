@@ -10,48 +10,59 @@ use std::{fs, process::Command};
 use proc_macro2::TokenStream;
 use quote::quote;
 
-/// Builds ambient constants from the actual generated bindings, excluding every
-/// authored identifier. This keeps the regression effective when private names
-/// change or new bindings are added; consumer compilation checks lexical scope.
-pub(super) fn ambient_binding_constants(authored: &str, generated: &syn::File) -> String {
-    use std::collections::BTreeSet;
+/// Audit executable patterns independently of PrivateNames. Walk entire files,
+/// including the generated allocation gate and impls outside anonymous blocks.
+/// Bodyless trait methods carry authored parameter names without binding them.
+pub(super) fn check_private_bindings(file: &syn::File, authored: Option<&syn::File>) {
+    use std::collections::BTreeMap;
     use syn::visit::Visit;
 
-    /// Pattern bindings in the emitted Rust, independent of the name allocator.
+    /// Count occurrences so an authored pattern cannot mask a generated
+    /// binding with the same spelling elsewhere in the expansion.
     #[derive(Default)]
-    struct Bindings(
-        /// Deterministically ordered binding spellings, including raw identifiers.
-        BTreeSet<String>,
-    );
+    struct Bindings(BTreeMap<String, usize>);
+
     impl<'ast> Visit<'ast> for Bindings {
-        /// Includes bindings nested in destructuring and closure/function parameters.
         fn visit_pat_ident(&mut self, pattern: &'ast syn::PatIdent) {
-            self.0.insert(pattern.ident.to_string());
+            *self.0.entry(pattern.ident.to_string()).or_default() += 1;
             syn::visit::visit_pat_ident(self, pattern);
         }
-    }
-    /// Collects authored syntax before any implementation scope exists.
-    fn identifiers(tokens: TokenStream, names: &mut BTreeSet<String>) {
-        for token in tokens {
-            match token {
-                proc_macro2::TokenTree::Ident(ident) => {
-                    names.insert(ident.to_string());
-                }
-                proc_macro2::TokenTree::Group(group) => identifiers(group.stream(), names),
-                _ => {}
+
+        fn visit_trait_item_fn(&mut self, method: &'ast syn::TraitItemFn) {
+            if method.default.is_some() {
+                syn::visit::visit_trait_item_fn(self, method);
             }
         }
+
+        fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+            if item.mac.path.segments.last().is_some_and(|segment| segment.ident == "__nc_with_alloc") {
+                self.visit_file(&syn::parse2(item.mac.tokens.clone()).unwrap());
+            }
+        }
+
+        fn visit_use_rename(&mut self, import: &'ast syn::UseRename) {
+            assert!(
+                !(import.ident == "identity" && import.rename.to_string().starts_with("__nc_")),
+                "unexpected binding alias {}",
+                import.rename
+            );
+        }
     }
-    let mut authored_names = BTreeSet::new();
-    identifiers(authored.parse().unwrap(), &mut authored_names);
-    let mut bindings = Bindings::default();
-    bindings.visit_file(generated);
-    bindings
-        .0
-        .into_iter()
-        .filter(|name| name != "self" && !authored_names.contains(name))
-        .map(|name| format!("#[allow(dead_code, non_upper_case_globals)] const {name}: usize = 97;\n"))
-        .collect()
+
+    let mut original = Bindings::default();
+    if let Some(source) = authored {
+        original.visit_file(source);
+    }
+    let mut generated = Bindings::default();
+    generated.visit_file(file);
+    for (name, count) in generated.0 {
+        if name != "self" && !name.starts_with("__nc_") {
+            assert!(
+                count <= original.0.get(&name).copied().unwrap_or_default(),
+                "unreserved generated binding {name}"
+            );
+        }
+    }
 }
 
 /// Runs several complete source selections in one real SDK consumer.
@@ -144,7 +155,8 @@ fn persistence_expansions(input: &mut syn::DeriveInput) -> TokenStream {
 /// Tests wrap these items in local blocks separately to cover non-module scope.
 fn source_items(source: &str, expand: bool) -> String {
     let mut output = TokenStream::new();
-    for item in syn::parse_file(source).unwrap().items {
+    let authored = syn::parse_file(source).unwrap();
+    for item in authored.items.iter().cloned() {
         let tokens = match item {
             syn::Item::Struct(mut item) => {
                 let mut input = syn::parse2(quote! { #item }).unwrap();
@@ -185,9 +197,8 @@ fn source_items(source: &str, expand: bool) -> String {
         output.extend(tokens);
     }
     let generated: syn::File = syn::parse2(output).unwrap();
-    let ambient = ambient_binding_constants(source, &generated);
-    let definitions = if expand { prettyplease::unparse(&generated) } else { source.to_owned() };
-    format!("{definitions}\n{ambient}")
+    check_private_bindings(&generated, Some(&authored));
+    if expand { prettyplease::unparse(&generated) } else { source.to_owned() }
 }
 
 /// Compiles a genuine declaration source, independent from implementation Rust.
@@ -197,28 +208,24 @@ pub(crate) fn contract(source: &str) -> String {
     neocogi_idl::generate_rust(&graph, "test.naming").unwrap()
 }
 
-/// Both generated interface scopes must shadow ambient constants when executing
-/// a checked buffer call, including when the bindings have been printed again.
+/// The application owns ordinary names, including nc_ and NC_ spellings.
+/// Both printed and macro-backed consumers must execute a complete buffer call.
 #[test]
-fn interface_aliases_protect_buffer_patterns_in_each_scope() {
-    // An empty interface needs the implementation's table identity binding only.
-    let empty = contract("interface IEmpty {}");
-    assert_eq!(empty.matches("identity as ").count(), 1);
-
+fn buffer_dispatch_keeps_unreserved_names_available() {
     let source = "interface IBuffered { fn transfer(&self, input: &[bool], output: &mut [bool]) -> ComResult<u32, Status>; }";
     let bindings = contract(source);
-    assert_eq!(bindings.matches("identity as __nc_identity").count(), 1);
-    assert!(!bindings.contains("identity as __nc_arg_0_written"));
     let parsed = syn::parse_file(&bindings).unwrap();
+    check_private_bindings(&parsed, None);
     let printed = prettyplease::unparse(&parsed);
-    let mut scopes = parsed;
-    scopes.items.retain(|item| matches!(item, syn::Item::Const(item) if item.ident == "_"));
-    // Use the actual Rust patterns as hostile names independently of the imports.
-    let ambient = ambient_binding_constants(source, &scopes);
-    for name in ["__nc_arg_0", "__nc_arg_0_offset", "__nc_arg_1_written", "__nc_identity"] {
-        assert!(ambient.contains(&format!("const {name}:")), "missing ambient constant for {name}");
-    }
-
+    let ambient = r#"
+        const pointer: u32 = 7;
+        const scope: usize = 1;
+        const nc_arg_0: usize = 2;
+        const nc_arg_0_offset: usize = 3;
+        const nc_arg_1_written: usize = 4;
+        static nc_identity: usize = 5;
+        const NC_ARG_0: usize = 6;
+    "#;
     let implementation = r#"
         #[neocogi_com_sdk::com_object(IBuffered)]
         struct Buffered;
@@ -239,6 +246,7 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
             label.into(),
             format!(
                 r#"
+                #[allow(dead_code, non_upper_case_globals)]
                 mod contract {{ {bindings} {ambient} }}
                 use contract::*;
                 use neocogi_com_sdk::{{ComArc, NcCopyFromBufferOffset, NcOutputBuffer, NcOutputWriter, NcStatus}};
@@ -256,7 +264,7 @@ fn interface_aliases_protect_buffer_patterns_in_each_scope() {
         )
     });
     run_consumers_with_files(
-        super::test_consumer::Consumer::new("interface-alias-scope-proof"),
+        super::test_consumer::Consumer::new("interface-private-name-proof"),
         cases,
         &[],
         &["buffered_call_survives_ambient_constants"],
@@ -418,24 +426,24 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
 #[test]
 fn value_and_decoder_locals_do_not_capture_authored_const_expressions() {
     let declaration = r#"
-        const __nc_budget: usize = 2;
-        const __nc_budget_0: usize = 91;
-        const __nc_reader_0: usize = 91;
-        const __nc_serializer: usize = 91;
-        const __nc_wire: usize = 91;
-        const __nc_reader: usize = 2;
-        const __nc_fields: usize = 2;
+        const nc_budget: usize = 2;
+        const nc_budget_0: usize = 91;
+        const nc_reader_0: usize = 91;
+        const nc_serializer: usize = 91;
+        const nc_wire: usize = 91;
+        const nc_reader: usize = 2;
+        const nc_fields: usize = 2;
         const __NC_CASE_COST: usize = 2;
-        const __nc_require_plain: usize = 2;
-        const __nc_require_inline: usize = 2;
+        const nc_require_plain: usize = 2;
+        const nc_require_inline: usize = 2;
         #[derive(neocogi_com_sdk::ComSerialize, neocogi_com_sdk::ComDeserialize)]
         struct Data {
-            first: [u32; __nc_budget],
-            second: [u32; __nc_reader],
-            third: [u32; __nc_fields],
+            first: [u32; nc_budget],
+            second: [u32; nc_reader],
+            third: [u32; nc_fields],
             fourth: [u32; __NC_CASE_COST],
-            fifth: [u32; __nc_require_plain],
-            sixth: [u32; __nc_require_inline],
+            fifth: [u32; nc_require_plain],
+            sixth: [u32; nc_require_inline],
         }
     "#;
     let cases = [false, true].map(|expand| {
@@ -472,9 +480,9 @@ fn value_and_decoder_locals_do_not_capture_authored_const_expressions() {
 #[test]
 fn field_types_keep_application_self_and_opaque_macro_scope() {
     let declaration = r#"
-        const __nc_reader: usize = 2;
+        const nc_reader: usize = 2;
         macro_rules! bytes_for { ($owner:ty) => { [u8; <$owner>::WIDTH] }; }
-        macro_rules! ambient_bytes { () => { [u8; __nc_reader] }; }
+        macro_rules! ambient_bytes { () => { [u8; nc_reader] }; }
         #[derive(neocogi_com_sdk::ComSerialize, neocogi_com_sdk::ComDeserialize)]
         struct Fixed { direct: [u8; Self::WIDTH], opaque: bytes_for!(Self) }
         impl Fixed { const WIDTH: usize = 2; }
@@ -704,15 +712,15 @@ fn value_case(family: ValueFamily, incompatible: bool) -> String {
     format!(
         r#"
         const valid: bool = false;
-        const __nc_layout_valid: bool = false;
-        const __nc_budget: usize = 91;
-        const __nc_field_0: usize = 91;
+        const nc_layout_valid: bool = false;
+        const nc_budget: usize = 91;
+        const nc_field_0: usize = 91;
         // Old helper spellings must be free application items, including public ones.
         pub struct __RecordValueWire;
         pub struct __RecordValuePayload;
         pub struct __RecordValueStorage;
         pub struct __RecordValueCase0;
-        const __nc_Record_abi_signature_bytes: u32 = 91;
+        const nc_Record_abi_signature_bytes: u32 = 91;
         {declaration}
         impl Record {{
             const FIXED_COST: Option<neocogi_com_sdk::ValueCost> = Some(neocogi_com_sdk::ValueCost::SCALAR);
