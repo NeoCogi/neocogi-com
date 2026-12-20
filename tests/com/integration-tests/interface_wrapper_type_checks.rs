@@ -59,8 +59,9 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             ),
         )
         .unwrap();
+        // CI forces terminal colors even in pipes. Match the compiler's plain diagnostic text.
         Command::new(env!("CARGO"))
-            .args(["check", "--offline", "--manifest-path"])
+            .args(["check", "--offline", "--color", "never", "--manifest-path"])
             .arg(project.path().join("Cargo.toml"))
             .args(args)
             .env(
