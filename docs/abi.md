@@ -1,6 +1,6 @@
 # COM ABI v4 (frozen)
 
-**SDK 0.5.0-wip-alpha.1 uses frozen ABI v4.**
+**SDK 0.5.0-alpha.1 uses frozen ABI v4.**
 
 `NC_COM_ABI_VERSION` is the sole native compatibility version. Version 4
 fixes the shared layouts, calling conventions, callback signatures, and

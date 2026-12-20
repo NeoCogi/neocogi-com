@@ -16,7 +16,7 @@
 //! explicit `neocogi-com-serialization` crate. Wire layouts and application
 //! storage remain separate.
 //!
-//! SDK 0.5.0-wip-alpha.1 uses frozen ABI v4. Incompatible native changes
+//! SDK 0.5.0-alpha.1 uses frozen ABI v4. Incompatible native changes
 //! require a new ABI version. Regenerate bindings and rebuild every participant
 //! when migrating from a v4 draft, which can advertise the same version.
 

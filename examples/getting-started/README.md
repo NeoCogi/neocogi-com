@@ -6,7 +6,7 @@ checks addition overflow, direct and fallible optional interface returns,
 and a unit method that invalidates the optional value.
 
 For ABI v2, use the [0.3.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/examples/getting-started/README.md).
-This directory uses development SDK `0.5.0-wip-alpha.1` with the
+This directory uses SDK `0.5.0-alpha.1` with the
 [frozen ABI v4](../../docs/abi.md#abi-identities-and-versions). Each project compiles
 the same IDL into its own Rust bindings. The application selects the static host;
 the plugin receives that host through its bootstrap.
@@ -14,7 +14,7 @@ the plugin receives that host through its bootstrap.
 ## Standalone build
 
 For a crates.io build, copy the [0.4.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md)
-from its release tag. To build this development candidate from the checkout,
+from its release tag. To build `0.5.0-alpha.1` from the checkout,
 use the SDK archive qualification below. Both use Rust 1.85 or newer and a
 native linker.
 
@@ -46,7 +46,7 @@ The host prints `2 + 3 = 5`. The paths assume Cargo's default target directory.
 With a custom target directory, pass the path of the shared library produced
 there. The host loads the explicitly selected plugin and pins it for the process.
 
-Install the matching inspector, then run `neocogi-inspect dump PATH_TO_LIBRARY`
+For the published 0.4.0 example, install its inspector, then run `neocogi-inspect dump PATH_TO_LIBRARY`
 and `neocogi-inspect check PATH_TO_LIBRARY` on the same library:
 
 ```sh

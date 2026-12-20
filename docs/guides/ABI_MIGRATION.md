@@ -1,6 +1,6 @@
 # Migrate an implementation to frozen ABI v4
 
-SDK `0.5.0-wip-alpha.1` uses [ABI v4](../abi.md). The
+SDK `0.5.0-alpha.1` uses [ABI v4](../abi.md). The
 [0.4.0 release](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md)
 uses ABI v3. SDK `0.3.0` uses ABI v2.
 

@@ -197,13 +197,13 @@ module = "example.widgets"
 source = "schemas/example/widgets"
 
 [dependencies]
-neocogi-com-sdk = { version = "=0.4.0", default-features = false }
+neocogi-com-sdk = { version = "=0.5.0-alpha.1", default-features = false }
 
 [build-dependencies]
-neocogi-idl = "=0.4.0"
+neocogi-idl = "=0.5.0-alpha.1"
 ```
 
-The version selectors assume published matching packages; inside this checkout
+These exact pins apply once the alpha packages are published. In this checkout,
 use the corresponding workspace dependencies or local paths. This minimal
 copied-value/interface setup needs no procedural macros; modules with owned values
 need the facade's `alloc` feature (or `std`) for owned value decoding. `build.rs` owns generation:

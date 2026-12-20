@@ -1,6 +1,6 @@
 # NeoCogi COM
 
-SDK `0.5.0-wip-alpha.1` uses **[frozen ABI v4](docs/abi.md)**. When migrating
+The `0.5.0-alpha.1` SDK candidate uses **[frozen ABI v4](docs/abi.md)**. When migrating
 from a v4 draft, regenerate all NCIDL bindings and rebuild the host, plugins,
 implementations and generated consumers together. Earlier drafts also used
 version 4 and can have incompatible layouts.
@@ -16,7 +16,8 @@ The SDK is pre-release software. Hosts and plugins must agree on the target C AB
 native ABI version and exact interface signatures. Loaded plugins stay mapped
 until the process exits.
 
-The **0.4.0** SDK includes eight packages and uses ABI v3.
+Use `cargo xtask packages` to test the eight `0.5.0-alpha.1` packages locally.
+The published **0.4.0** SDK uses ABI v3.
 Follow the [0.4.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md) to build with the published packages.
 Persistence applications explicitly supply their selected serialization plugin;
 see [host persistence](crates/host/PERSISTENCE.md).

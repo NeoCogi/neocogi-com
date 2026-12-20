@@ -12,9 +12,10 @@ exact. Workspace qualification checks Cargo's declared requirements, and archive
 qualification checks the normalized manifests actually shipped. The authoritative package inventory is `PUBLISHED` in
 [packages.rs](../../tools/xtask/src/packages.rs).
 
-The optional host shim was published with `0.4.0-alpha.1`. The current cohort links
-the host rlib into the final application. Preparing this branch leaves earlier
-registry versions and release tags available.
+The optional host shim was published with `0.4.0-alpha.1`. The host rlib
+now links into the final application. For `0.5.0-alpha.1` the native
+serialization plugin package changed from `neocogi-com-serialization-dylib`
+to `nc-serialization`. Check the new name before the first upload.
 
 Check all eight names and the intended version on crates.io. A name available
 during preparation can be claimed before publication; check again at release.

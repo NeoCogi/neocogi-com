@@ -5,7 +5,7 @@ through an explicit C-shaped ABI. Rust-like IDL is the source of public contract
 truth; generated COM interfaces carry calls, and plugins expose one typed root
 factory.
 
-SDK `0.5.0-wip-alpha.1` uses **[frozen ABI v4](abi.md)**. Earlier v4 drafts
+SDK `0.5.0-alpha.1` uses **[frozen ABI v4](abi.md)**. Earlier v4 drafts
 can have incompatible layouts despite matching version numbers. Regenerate
 bindings and rebuild all participants when upgrading from a draft.
 Follow the [plugin migration guide](guides/ABI_MIGRATION.md) for discovery and persistence changes.

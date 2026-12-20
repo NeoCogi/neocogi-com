@@ -5,7 +5,7 @@ runtime. Its default configuration is allocation-free; optional `alloc` helpers
 own decoded values and binary documents. Most authors use the `neocogi-com-sdk`
 facade. The [ABI specification](../../docs/abi.md) defines the native contract.
 
-The `0.5.0-wip-alpha.1` SDK uses **frozen ABI v4**.
+The `0.5.0-alpha.1` SDK uses **frozen ABI v4**.
 Published 0.4.0 uses ABI v3 and 0.3.0 uses ABI v2.
 
 Core defines statuses, GUIDs, exact signatures, plugin metadata, raw object/table pairs

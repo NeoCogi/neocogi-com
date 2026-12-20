@@ -4,7 +4,32 @@ SDK 0.5 uses **[frozen ABI v4](docs/abi.md#abi-identities-and-versions)**.
 Entries below record development, including changes superseded by later revisions.
 Use the SDK release tags for the full historical ABI specifications.
 
-## 0.5.0-wip-alpha.1 (development)
+## 0.5.0-alpha.1 (candidate prepared 2026-12-20)
+
+The eight SDK packages move together to `0.5.0-alpha.1`. This candidate
+freezes ABI v4. The getter, `NCBA` marker and version header stay fixed.
+Future incompatible native changes require a new ABI version.
+
+- **Migration from 0.4.0 or any earlier v4 draft.** Follow the
+  [migration guide](docs/guides/ABI_MIGRATION.md), regenerate all NCIDL
+  bindings and rebuild the host, plugins, implementations and generated
+  consumers together. Some incompatible drafts already report version 4.
+- Generated methods use caller-owned results and explicit `ComResult` errors.
+  Borrowed results follow the receiver lifetime. Shared and boxed ownership
+  use distinct allocation headers.
+- Graph persistence validates input before construction. NCB remains at
+  format version 1. The inspector writes schema 14.
+- The native serialization plugin package is now `nc-serialization`.
+  Replace `neocogi-com-serialization-dylib` in build commands. The
+  [deployment guide](crates/serialization-dylib/README.md) lists the library
+  names for each platform.
+- The [standalone example](examples/getting-started/README.md) can run
+  against local package archives before registry publication.
+
+### Development history leading to the freeze
+
+The entries below include superseded drafts. Use the [v4 specification](docs/abi.md)
+for the frozen contract.
 
 - Regenerate NCIDL bindings with the matching SDK. Integer, float, GUID
   and status arguments and plain results pass directly. Copied method results

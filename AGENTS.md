@@ -1,6 +1,6 @@
 # ABI status
 
-SDK `0.5.0-wip-alpha.1` uses **frozen ABI v4**. Read
+SDK `0.5.0-alpha.1` uses **frozen ABI v4**. Read
 [the current ABI specification](docs/abi.md) before changing ABI-facing code.
 
 Keep `NC_COM_ABI_VERSION` at 4 for this release line. Incompatible changes to

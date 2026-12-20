@@ -456,13 +456,16 @@ mod tests {
         fs::create_dir(root.path().join("src"))?;
         fs::write(root.path().join("src/lib.rs"), "")?;
         let runner = Runner::new(root.path().into());
+        let version = env!("CARGO_PKG_VERSION");
+        let exact = format!("={version}");
+        let caret = format!("^{version}");
         for (table, dependency) in [
             ("dependencies", "neocogi-com"),
             ("build-dependencies", "neocogi-com"),
             ("dev-dependencies", "neocogi-com"),
             ("target.'cfg(windows)'.dependencies", "renamed = { package = 'neocogi-com', optional = true,"),
         ] {
-            for requirement in ["=0.5.0-wip-alpha.1", "0.5.0-wip-alpha.1", "^0.5.0-wip-alpha.1", "*", "=0.4.0"] {
+            for requirement in [exact.as_str(), version, caret.as_str(), "*", "=0.4.0"] {
                 let entry = if dependency == "neocogi-com" {
                     format!("{dependency} = '{requirement}'")
                 } else {
@@ -470,14 +473,14 @@ mod tests {
                 };
                 fs::write(
                     root.path().join("Cargo.toml"),
-                    format!("[package]\nname = 'neocogi-idl'\nversion = '0.5.0-wip-alpha.1'\n[{table}]\n{entry}\nserde = '*'\n"),
+                    format!("[package]\nname = 'neocogi-idl'\nversion = '{version}'\n[{table}]\n{entry}\nserde = '*'\n"),
                 )?;
                 let graph: serde_json::Value = serde_json::from_str(&runner.read(
                     "rustup",
                     words(&["run", "stable", "cargo", "metadata", "--offline", "--no-deps", "--format-version", "1"]),
                 )?)?;
-                let result = require_exact_sdk_dependencies(graph["packages"].as_array().unwrap(), "0.5.0-wip-alpha.1");
-                if requirement == "=0.5.0-wip-alpha.1" {
+                let result = require_exact_sdk_dependencies(graph["packages"].as_array().unwrap(), version);
+                if requirement == exact {
                     result?;
                 } else {
                     assert!(result.unwrap_err().to_string().contains("neocogi-idl requires neocogi-com"));
