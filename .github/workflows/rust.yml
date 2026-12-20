@@ -200,58 +200,16 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: |
-          set -o pipefail
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          check_native() {
-            local title=$1 diagnostic
-            shift
-            if "$@" 2>&1 | tee "$log"; then
-              return 0
-            fi
-            # Keep the last command and failure within the 4 KiB annotation.
-            # Cargo's JSON artifact records remain available in the full log.
-            diagnostic=$(
-              awk '/^\+ / { command = $0 } END { if (command != "") print substr(command, 1, 800) }' "$log"
-              awk '!/^\{"reason":/ && !/^\+ /' "$log" | tail -n 45 | tail -c 3000
-            )
-            diagnostic=${diagnostic//%/%25}
-            diagnostic=${diagnostic//$'\r'/%0D}
-            diagnostic=${diagnostic//$'\n'/%0A}
-            printf '::error title=%s::%s\n' "$title" "$diagnostic"
-            return 1
-          }
           status=0
-          check_native 'Windows linked qualification' cargo xtask compatibility --suite linked --report "${{ runner.temp }}/com-linked-windows.json" || status=1
-          check_native 'Windows deployed serialization plugin' cargo test -p neocogi-com-tests --features runtime --test serialization_plugin --locked || status=1
+          bash .github/windows-check.sh 'Windows linked qualification' cargo xtask compatibility --suite linked --report "${{ runner.temp }}/com-linked-windows.json" || status=1
+          bash .github/windows-check.sh 'Windows deployed serialization plugin' cargo test -p neocogi-com-tests --features runtime --test serialization_plugin --locked || status=1
           exit "$status"
       - name: Extracted SDK and independent first-use tutorial
         if: ${{ !cancelled() }}
         shell: bash
         env:
           CARGO_TERM_COLOR: never
-        run: |
-          set -o pipefail
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          if cargo xtask packages 2>&1 | tee "$log"; then
-            exit 0
-          else
-            statuses=("${PIPESTATUS[@]}")
-          fi
-          if (( statuses[0] == 0 )); then
-            exit "${statuses[1]}"
-          fi
-          # A long compiler or test log can push the failed command out of the tail.
-          diagnostic=$(
-            awk '/^\+ / { command = $0 } END { if (command != "") print command }' "$log"
-            tail -n 45 "$log"
-          ) || true
-          diagnostic=${diagnostic//%/%25}
-          diagnostic=${diagnostic//$'\r'/%0D}
-          diagnostic=${diagnostic//$'\n'/%0A}
-          printf '::error title=Windows SDK archive qualification::%s\n' "$diagnostic" || true
-          exit "${statuses[0]}"
+        run: bash .github/windows-check.sh 'Windows SDK archive qualification' cargo xtask packages
       - name: Retain native qualification receipt
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
