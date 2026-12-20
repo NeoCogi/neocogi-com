@@ -1,6 +1,6 @@
 //! Shared and boxed lifetime algorithms over distinct C allocation headers.
 //!
-//! Development ABI: these headers and callbacks are provisional, not frozen.
+//! ABI v4 freezes these headers and callbacks.
 //! See [`crate::NC_COM_ABI_VERSION`] for the current native ABI version.
 //!
 //! Shared strong counts contain only counts. A boxed prefix carries only implementation

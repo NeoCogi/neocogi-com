@@ -72,7 +72,7 @@ pub(crate) fn quality(runner: &Runner) -> Result<()> {
     }
     let mut abi = words(&["test", "--manifest-path", "tests/abi-spec/Cargo.toml", "--doc", "--locked", "--target-dir"]);
     abi.push(runner.target_dir().join("abi-spec").into_os_string());
-    stable(runner, "Development ABI normative snippets", abi)?;
+    stable(runner, "Frozen ABI normative snippets", abi)?;
     let docs = strict_rustdoc(runner);
     for mode in ["all", "default", "no-default", "alloc"] {
         let mut args = words(&["doc", "--no-deps", "--locked"]);

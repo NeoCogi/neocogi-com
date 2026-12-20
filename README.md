@@ -1,9 +1,9 @@
 # NeoCogi COM
 
-Development SDK `0.5.0-wip-alpha.1` uses **ABI v4 (WIP)**. See the
-[current ABI specification](docs/abi.md). Layouts, callbacks, and ownership
-contracts may change before release. During WIP, build both sides from the same
-source revision. Published 0.3.0 packages use ABI v2.
+SDK `0.5.0-wip-alpha.1` uses **[frozen ABI v4](docs/abi.md)**. When migrating
+from a v4 draft, regenerate all NCIDL bindings and rebuild the host, plugins,
+implementations and generated consumers together. Earlier drafts also used
+version 4 and can have incompatible layouts.
 
 [![Crates.io](https://img.shields.io/crates/v/neocogi-com.svg)](https://crates.io/crates/neocogi-com)
 
@@ -12,8 +12,9 @@ from the application. It provides interface definitions, object ownership,
 plugin loading, and inspection tools through an explicit C-compatible component
 protocol.
 
-This is experimental software. Build the host, plugins and generated interfaces
-with the same SDK release. Loaded plugins stay mapped until the process exits.
+The SDK is pre-release software. Hosts and plugins must agree on the target C ABI,
+native ABI version and exact interface signatures. Loaded plugins stay mapped
+until the process exits.
 
 The **0.4.0** SDK includes eight packages and uses ABI v3.
 Follow the [0.4.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md) to build with the published packages.

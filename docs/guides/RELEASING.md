@@ -12,7 +12,7 @@ exact. Workspace qualification checks Cargo's declared requirements, and archive
 qualification checks the normalized manifests actually shipped. The authoritative package inventory is `PUBLISHED` in
 [packages.rs](../../tools/xtask/src/packages.rs).
 
-The optional host shim was published with alpha.1. The current cohort links
+The optional host shim was published with `0.4.0-alpha.1`. The current cohort links
 the host rlib into the final application. Preparing this branch leaves earlier
 registry versions and release tags available.
 
@@ -26,13 +26,12 @@ publication. [Trusted publishing](https://crates.io/docs/trusted-publishing) can
 replace stored CI tokens for later releases.
 
 The native ABI has its own version. SDK `0.3.0` uses ABI v2, and SDK `0.4.0`
-uses ABI v3. Their release tags document their interfaces. The development
-candidate uses ABI v4 (WIP) with the permanent `NCBA` header marker and stable
-`nc_get_plugin_descriptor` export. During WIP, deploy hosts, plugins, and
-generated bindings from one SDK revision. After freeze, incompatible native
-changes require an ABI version increment. Interface signatures, IDL encoding,
-and NCB persistence format have their own authorities in the
-[development ABI contract](../abi.md).
+uses ABI v3. Their release tags document their interfaces. SDK 0.5 uses
+[frozen ABI v4](../abi.md) with the permanent `NCBA` header marker and stable
+`nc_get_plugin_descriptor` export. Incompatible native changes require an ABI
+version increment. Regenerate all bindings and rebuild every participant when
+migrating from earlier v4 drafts. Interface signatures, IDL encoding and the
+NCB persistence format follow their respective contracts.
 
 
 Prepare a user-facing changelog entry with features, migration instructions,

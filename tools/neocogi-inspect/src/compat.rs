@@ -26,8 +26,8 @@ impl CompatibilityReport {
 }
 
 /// Compares contracts recorded in validated snapshots.
-/// The native ABI version is the sole version of the native contract. WIP
-/// snapshots can share that version even when live builds must be rebuilt together.
+/// A pre-freeze snapshot can advertise v4 even if the live binary uses an
+/// incompatible draft. Comparison covers only the saved metadata.
 pub(crate) fn check_compatibility(old: &InspectionArtifact, new: &InspectionArtifact) -> CompatibilityReport {
     let mut report = CompatibilityReport::default();
 

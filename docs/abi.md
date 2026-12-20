@@ -1,24 +1,23 @@
-# COM ABI v4 (WIP)
+# COM ABI v4 (frozen)
 
-**SDK 0.5.0-wip-alpha.1 uses ABI v4 while the ABI is WORK IN PROGRESS (WIP).**
+**SDK 0.5.0-wip-alpha.1 uses frozen ABI v4.**
 
-`NC_COM_ABI_VERSION` is the sole native compatibility version. It covers shared
-layouts, callback signatures, and ownership contracts. It stays at 4 during WIP,
-including through incompatible development changes. Matching headers alone
-cannot distinguish such drafts. After every ABI change, rebuild the host, all
-plugins and implementations, and all generated consumers from the same source
-revision. A version change or release freeze requires
-explicit maintainer direction. After freeze, incompatible ABI changes advance
-the version.
+`NC_COM_ABI_VERSION` is the sole native compatibility version. Version 4
+fixes the shared layouts, calling conventions, callback signatures, and
+ownership and lifetime contracts specified here. An incompatible native
+change requires a new ABI version. Preserve the descriptor getter and
+the fixed `NCBA` marker and version prefix across versions.
 
-Report every ABI change in the task conversation under **🟥 ABI v4 WIP change**.
-List each changed layout, signature, or contract and state what must be
-regenerated and rebuilt.
+**Upgrading from a v4 draft.** Earlier WIP binaries also advertised version 4.
+Matching headers cannot distinguish every incompatible draft. Regenerate all
+NCIDL bindings and rebuild the host, plugins, implementations and generated
+consumers together against the frozen SDK before deployment. Do not mix
+draft and frozen binaries.
 
 This is an ABI between Rust binaries. The host can be built with Rust compiler
 version X and the plugin with version Y. X and Y may match or differ. The C
 calling convention and documented C layouts define the boundary on a matching
-target. The parties use the same SDK revision and generated contracts and
+target. The parties use frozen ABI v4 and matching generated contracts and
 uphold the types, lifetimes, and ownership declared by those contracts.
 Each compiler keeps its private Rust layouts inside its binary.
 
@@ -66,7 +65,7 @@ signature. Use the existing historical reader registration when those older
 files must load.
 
 The [plugin migration guide](guides/ABI_MIGRATION.md) maps earlier headers,
-metadata, raw tokens and bootstrap names to this development contract.
+metadata, raw tokens and bootstrap names to the frozen v4 contract.
 
 ## Interface identity and calls
 
@@ -1476,8 +1475,8 @@ Do not retain descriptor pointers or panic across the C callback boundary. Once
 opened, the mapping is pinned even if validation or the callback later fails.
 
 `neocogi-inspect diff --compat` compares the saved contract metadata, including
-the numeric ABI version. During WIP, live interoperability requires builds from
-the same revision even when saved snapshots agree.
+the numeric ABI version. Saved snapshots cannot establish that an earlier
+v4 draft implements the frozen contract.
 
 | Operation | Failure policy |
 | --- | --- |
@@ -1857,8 +1856,7 @@ The Rust compiler versions on the two sides can be selected independently.
 The interoperability contract requires a matching target C ABI, native ABI
 version, and exact generated signatures and wire obligations. Different
 SDK policies must accept the same representable matched inline data.
-During ABI v4 WIP rebuild every participant from the same revision after
-each change. Method modes 6 and 8 retain their existing encodings. Retired
+Method modes 6 and 8 retain their existing encodings. Retired
 callback modes 7 and 9 and borrowed callback tag 35 must never be reused
 for a different contract within this ABI.
 Reject stale digests before dispatch. The readable version header alone

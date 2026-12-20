@@ -5,8 +5,8 @@ component ABI. It provides typed COM pointers, generated interface/object
 support, typed plugin roots, and optional API wrappers for
 host-supplied runtime services.
 
-The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
-Published 0.3.0 uses ABI v2.
+The `0.5.0-wip-alpha.1` SDK uses **frozen ABI v4**.
+Published 0.4.0 uses ABI v3 and 0.3.0 uses ABI v2.
 
 The [standalone walkthrough](../../examples/getting-started/README.md)
 includes both dependency manifests, the shared IDL source, build script, implementation

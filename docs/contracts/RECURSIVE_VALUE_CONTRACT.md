@@ -17,7 +17,7 @@ takes one independent weak credit without promotion. Expired typed
 tokens remain valid transport values.
 See the [raw pointer conversions and ownership](COM_RAW_CONVERSIONS.md) for the backing rule.
 Weak fields have distinct design metadata and do not
-acquire copied-buffer or persistence capability. See [development ABI](../abi.md#shared-weak-result-and-value-transport).
+acquire copied-buffer or persistence capability. See [ABI v4](../abi.md#shared-weak-result-and-value-transport).
 
 A value consists of scalar leaves or recursively composed aggregates: records,
 tagged enum alternatives, fixed arrays, and sequences. `ComOption<T>` is a bundled

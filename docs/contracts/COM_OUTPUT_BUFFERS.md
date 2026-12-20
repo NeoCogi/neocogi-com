@@ -107,10 +107,8 @@ publication.
 
 The output migration includes real generated thunks, owner failure injection,
 malformed raw imports, excessive counts, native C, and independently compiled host/plugin checks.
-Output-bearing interfaces use exact contract signatures. The current
-[ABI compatibility rule](../abi.md) also requires rebuilding peers
-from the same checkout; equal discovery versions alone do not establish
-pre-release compatibility.
+Output-bearing interfaces use exact contract signatures. The [ABI compatibility rule](../abi.md)
+requires replacing pre-freeze v4 peers even if their version numbers match.
 
 `NcOutputWriter::forward` provides untouched raw storage through a synchronous
 implementation-to-implementation call, with no intermediate vector. Partial writers cannot
@@ -121,4 +119,4 @@ The final receiver performs any necessary conversion once.
 The built-in `INcBytes` and `INcString` exact-range byte-copy methods retain
 their three-argument pointer protocol. They never read
 old bytes, contain no restricted native elements, and are independent of the
-removed generic mutable buffer. See [development ABI](../abi.md).
+removed generic mutable buffer. See [ABI v4](../abi.md).

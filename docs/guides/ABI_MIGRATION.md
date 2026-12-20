@@ -1,10 +1,10 @@
-# Migrate an implementation to WIP ABI v4
+# Migrate an implementation to frozen ABI v4
 
 SDK `0.5.0-wip-alpha.1` uses [ABI v4](../abi.md). The
 [0.4.0 release](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md)
 uses ABI v3. SDK `0.3.0` uses ABI v2.
 
-| Boundary | SDK 0.4.0 | Development SDK |
+| Boundary | SDK 0.4.0 | SDK 0.5 alpha |
 | --- | --- | --- |
 | Native ABI | v3 | v4 |
 | Plugin discovery | `nc_get_plugin_descriptor_v3` | `nc_get_plugin_descriptor` |
@@ -12,7 +12,8 @@ uses ABI v3. SDK `0.3.0` uses ABI v2.
 
 ### Migrating earlier v4 WIP bindings
 
-**🟥 ABI v4 WIP change** Regenerate all NCIDL bindings, including serialization
+Earlier v4 drafts share the frozen version number. A successful header
+check cannot establish compatibility with those drafts. Regenerate all NCIDL bindings, including serialization
 and persistence, and rebuild the host, every plugin, provider and caller
 together. Keep ABI version 4, the descriptor getter, the `NCBA` prefix and
 four-word type information. Reject stale signatures before calling any slot.
@@ -120,7 +121,7 @@ declaration order and can forward it through an ordinary call. A native
 implementation receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-**🟥 ABI v4 WIP change** Classes declared with `persist = false` use the
+Classes declared with `persist = false` use the
 ordinary class GUID, advertise no `IPersistable` interface and carry no
 schema. This includes the JSON and NCB sessions. Rebuild all providers
 and consumers together. Native signatures and layouts are unchanged.
@@ -145,7 +146,7 @@ The graph document starts with its type GUID table and requires the graph
 reader. Existing files with earlier application envelopes require a reader for
 their original schema.
 
-**🟥 ABI v4 WIP change** Native `register_arc` and `register_box` take a
+Native `register_arc` and `register_box` take a
 context and a pointer to the corresponding `NcArcReadEntry` or
 `NcBoxReadEntry`. Both rows now include `input_schema` and
 `input_schema_len` before the callback. Supply null and zero for the
@@ -219,7 +220,7 @@ the common allocation. Use `owner.downgrade()` to obtain a weak observer.
 ## Borrow stack-backed serialization adapters
 
 SDK `0.4.0` exposes the low-level storage type
-`neocogi_com::serialization::scope::ScopedComProvider<T>`. In ABI v4 WIP, use
+`neocogi_com::serialization::scope::ScopedComProvider<T>`. In ABI v4, use
 `ScopedComObject<T>`, also available through the SDK facade.
 
 <!-- checked-example: scoped-storage -->

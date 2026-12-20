@@ -82,7 +82,7 @@ checks the requested interface when binding the registration. Each acquisition
 forwards the original pair and status. Erasure selects the original allocation's
 IUnknown table at index zero.
 
-The [development COM ABI contract](../abi.md) specifies this layout,
+The [COM ABI v4 contract](../abi.md) specifies this layout,
 calling convention and ownership behavior. Discovery checks that baseline before
 acquisition; exact interface signatures additionally select the callable contract.
 
@@ -493,7 +493,7 @@ ABI v4 derives access from ownership and borrows.
 Final strong release destroys the value and its resources, while weak owners keep
 only the allocation capacity and class metadata alive. Objects always start from
 initialized values; no cyclic constructor or rollback protocol exists. Exact
-promotion semantics are specified in [development ABI](../abi.md#weak-lifetime-references).
+promotion semantics are specified in [ABI v4](../abi.md#weak-lifetime-references).
 
 A historical matched full/Vulkan comparison reduced deployment from 1,536,440 to 1,505,688 bytes: 30,752 fewer bytes (2.00%).
 Instruction/table/relocation changes and allocation-header costs remain distinct

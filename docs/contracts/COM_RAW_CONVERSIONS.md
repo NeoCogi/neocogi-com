@@ -1,8 +1,8 @@
 # Raw COM pointer conversions and ownership
 
 ABI v4 keeps a three-word shared header for every shared allocation, a one-word
-boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and raw borrow records carry the object and selected method table. Rebuild hosts and
-implementations from the same SDK revision. [Current ABI authorities](../abi.md#abi-identities-and-versions)
+boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and raw borrow records carry the object and selected method table. Rebuild all participants
+when migrating from a v4 draft. [Current ABI authorities](../abi.md#abi-identities-and-versions)
 
 ## Ownership is a precondition
 

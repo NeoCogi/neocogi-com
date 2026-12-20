@@ -19,8 +19,8 @@ Commands:
   plan    Inspect artifacts and compute a dependency-first load order
   diff    Compare saved contracts exactly or check old-to-new compatibility
 
-During ABI WIP, rebuild plugins and hosts from the same SDK revision.
-Saved contract comparisons cannot verify that the builds share a revision.
+This inspector targets frozen ABI v4. Rebuild plugins and hosts from v4 drafts.
+Saved contract comparisons cannot distinguish every incompatible v4 draft.
 
 Option values use separate arguments: --output PATH, --format FORMAT.
 

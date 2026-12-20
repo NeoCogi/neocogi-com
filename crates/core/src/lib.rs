@@ -16,10 +16,9 @@
 //! explicit `neocogi-com-serialization` crate. Wire layouts and application
 //! storage remain separate.
 //!
-//! SDK 0.5.0-wip-alpha.1 uses ABI v4, which is WORK IN PROGRESS (WIP).
-//! Keep the native version at 4 through WIP, including incompatible changes.
-//! Rebuild all participants from the same revision. Change or freeze the ABI
-//! version only on explicit maintainer direction.
+//! SDK 0.5.0-wip-alpha.1 uses frozen ABI v4. Incompatible native changes
+//! require a new ABI version. Regenerate bindings and rebuild every participant
+//! when migrating from a v4 draft, which can advertise the same version.
 
 #![no_std]
 #![deny(missing_docs)]

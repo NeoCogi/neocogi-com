@@ -5,8 +5,9 @@ registering or activating its factory. It copies plugin identity/version, hard
 dependencies, the native ABI version, and the exact factory IID and signature.
 Opened libraries remain pinned until the short-lived process exits.
 
-This checkout inspects WIP ABI v4. Build it from the same SDK revision
-as the plugin with `cargo build -p neocogi-inspect`.
+This checkout inspects frozen ABI v4. Build the inspector with
+`cargo build -p neocogi-inspect`. Rebuild plugins from earlier v4 drafts
+before opening them.
 
 Version `0.4.0` inspects plugins using
 [ABI v3](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md#abi-identities-and-versions).
@@ -66,9 +67,8 @@ belong to [local IDL metadata](https://docs.rs/neocogi-com-sdk/0.4.0/neocogi_com
 
 Live inspection validates the fixed native header and
 [current ABI version](../../docs/abi.md#abi-identities-and-versions).
-`diff --compat` compares saved contract metadata. During ABI WIP, rebuild hosts,
-plugins, and generated consumers from the same source revision even when the
-saved snapshots compare as compatible.
+`diff --compat` compares saved contract metadata. An earlier v4 draft
+can compare as compatible despite an incompatible native layout.
 Saved snapshots can describe historical descriptors under their original
 admission rules. Use live inspection to check current native admission.
 

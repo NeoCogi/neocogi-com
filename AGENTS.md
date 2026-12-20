@@ -1,21 +1,21 @@
-# ABI development status
+# ABI status
 
-SDK `0.5.0-wip-alpha.1` uses **ABI v4, WORK IN PROGRESS (WIP)**. Read
+SDK `0.5.0-wip-alpha.1` uses **frozen ABI v4**. Read
 [the current ABI specification](docs/abi.md) before changing ABI-facing code.
 
-`NC_COM_ABI_VERSION` is the shared native compatibility version. Keep it at 4
-throughout this WIP phase, including incompatible changes. After every ABI
-change, rebuild the host, all plugins and implementations, and all generated
-consumers together from the same revision. Keep the descriptor getter signature
-and the fixed marker/version header readable so
-older layouts can be rejected before use. `NC_COM_ABI_MAGIC` is the permanent
-`NCBA` record marker from ABI v4 onward. It identifies the readable prefix and
-does not track layout changes. Change the ABI version or freeze it only on
-explicit maintainer direction.
+Keep `NC_COM_ABI_VERSION` at 4 for this release line. Incompatible changes to
+native layouts, signatures, calling conventions, lifetime or ownership contracts
+require a new ABI version and explicit maintainer direction. Preserve the fixed
+`nc_get_plugin_descriptor` signature and readable marker/version header so
+unsupported layouts can be rejected before use. `NC_COM_ABI_MAGIC` is the
+permanent `NCBA` record marker from ABI v4 onward.
 
-Report every ABI change explicitly in the task conversation under
-**🟥 ABI v4 WIP change**. List each changed layout, signature, or contract and
-state what must be regenerated and rebuilt.
+When upgrading from a pre-freeze v4 draft, regenerate all NCIDL bindings and
+rebuild the host, all plugins and implementations, and all generated consumers
+together. Drafts can advertise the same version as the frozen ABI.
+
+Report every ABI change explicitly in the task conversation. List each changed
+layout, signature or contract and state what must be regenerated and rebuilt.
 
 Published SDK `0.4.0` uses ABI v3. Published SDK `0.3.0` uses ABI v2. Use their
 release-tag specifications.

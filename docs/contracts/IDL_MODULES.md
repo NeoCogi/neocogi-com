@@ -911,7 +911,7 @@ UUID overrides remain errors.
 
 Regenerate the bindings and rebuild hosts, implementations and consumers
 together after a signature change. COM discovery uses ABI v2 for SDK 0.3.0,
-ABI v3 for SDK 0.4.0, and ABI v4 on this development branch.
+ABI v3 for SDK 0.4.0, and frozen ABI v4 for SDK 0.5.
 
 Generated values and interface markers carry a hidden Rust binding proof. A
 consumer checks the actual selected Rust type, including a type reached through

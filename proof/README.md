@@ -1,6 +1,6 @@
 # NeoCogi COM proofs
 
-This Lean 4 project checks boxed, shared, and weak COM ownership and the ABI v4 WIP borrow model.
+This Lean 4 project checks boxed, shared, and weak COM ownership and the ABI v4 borrow model.
 The [ABI specification](../docs/abi.md) describes the native implementation.
 
 ## Run the checks

@@ -7,9 +7,9 @@ use crate::abi_digest::NcAbiDigest;
 /// Native ABI version shared by plugin descriptors, host services, and COM objects.
 ///
 /// Both sides check this before accessing complete records. It is the sole
-/// version for native ABI compatibility. During WIP, hosts and implementations
-/// must be rebuilt from the same revision because incompatible drafts can
-/// share the same version. After freeze, incompatible changes advance this value.
+/// version for native ABI compatibility. ABI v4 is frozen. Incompatible changes
+/// require a new version. Rebuild pre-freeze v4 binaries before deployment
+/// because draft layouts can carry this same number.
 pub const NC_COM_ABI_VERSION: u32 = 4;
 
 /// Permanent `NCBA` marker before the version in plugin descriptors and host APIs.

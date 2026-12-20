@@ -3,10 +3,10 @@
 The C-shaped ABI shared by generated contracts, hosts, plugins, and the process
 runtime. Its default configuration is allocation-free; optional `alloc` helpers
 own decoded values and binary documents. Most authors use the `neocogi-com-sdk`
-facade. The [current object ABI](../../docs/abi.md) remains experimental.
+facade. The [ABI specification](../../docs/abi.md) defines the native contract.
 
-The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
-Published 0.3.0 uses ABI v2.
+The `0.5.0-wip-alpha.1` SDK uses **frozen ABI v4**.
+Published 0.4.0 uses ABI v3 and 0.3.0 uses ABI v2.
 
 Core defines statuses, GUIDs, exact signatures, plugin metadata, raw object/table pairs
 and vtables, `IUnknown`, `ComArc`, `ComRef` and `ComMut`. `ComInterface` owns identity and

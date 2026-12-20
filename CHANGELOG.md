@@ -1,6 +1,6 @@
 # Changelog
 
-Development uses provisional **[ABI v4](docs/abi.md#abi-identities-and-versions)**.
+SDK 0.5 uses **[frozen ABI v4](docs/abi.md#abi-identities-and-versions)**.
 Entries below record development, including changes superseded by later revisions.
 Use the SDK release tags for the full historical ABI specifications.
 

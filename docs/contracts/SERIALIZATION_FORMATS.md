@@ -403,8 +403,8 @@ assignment and the allocation identities in the document. The format
 interfaces control the encoding. See the
 [graph document and constructor contract](../../crates/host/PERSISTENCE.md).
 
-Published `0.3.0` uses ABI v2 discovery. This branch uses unreleased ABI v4, documented in the [development ABI
-specification](../abi.md). NCB documents continue to use format version 1.
+SDK 0.5 uses [frozen ABI v4](../abi.md). NCB documents continue to use
+format version 1.
 
 ## Verification
 
